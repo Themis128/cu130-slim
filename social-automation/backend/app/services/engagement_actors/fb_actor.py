@@ -23,10 +23,40 @@ LOGGED_OUT_JS = (
     " || /Continue as|Use another profile|Log in to Facebook/i.test((document.body && document.body.innerText) || ''))()"
 )
 
+# Post-load page-state probe, evaluated AFTER navigate+settle and BEFORE
+# any click. Returns one of: login_wall | unavailable | checkpoint |
+# rate_limited | ok. Distinct skip reasons let the sweep back off
+# instead of retry-clicking a dead page.
+PAGE_STATE_JS = """(() => {
+  const t = ((document.body && document.body.innerText) || '').slice(0, 30000);
+  if (document.querySelector('input[name=email]')
+      || /Continue as|Use another profile|Log in to Facebook/i.test(t)) return 'login_wall';
+  if (/content isn't available|post unavailable|may have been deleted|link you followed may be broken|sorry, this content/i.test(t)) return 'unavailable';
+  if (/checkpoint|security check|suspicious activity|verify your identity|confirm your identity|unusual activity/i.test(t)) return 'checkpoint';
+  if (/try again later|rate limit|slow down|temporarily blocked|action blocked|you can't use this feature/i.test(t)) return 'rate_limited';
+  return 'ok';
+})()"""
+
+_PAGE_STATE_SKIP = {
+    "login_wall": "facebook session logged out",
+    "unavailable": "post unavailable",
+    "checkpoint": "checkpoint/security check",
+    "rate_limited": "rate limited/blocked",
+}
+
+# Scoped to the post container: the permalink page's own article inside
+# role=main, so comment-like buttons deeper in threads can't be hit.
+# 'already-liked' is a success-equivalent, not a failure.
 LIKE_JS = """(() => {
-  const btn = document.querySelector('[aria-label="Like"], [aria-label*="like" i]');
-  if (!btn) return 'no-btn';
-  (btn.closest('[role=button]') || btn).click();
+  const scope = document.querySelector('div[role=main] [role=article]')
+    || document.querySelector('[role=article]') || document;
+  const btns = [...scope.querySelectorAll('[aria-label]')]
+    .filter(b => /like/i.test(b.getAttribute('aria-label') || ''));
+  const like = btns.find(b => (b.getAttribute('aria-label') || '').toLowerCase() === 'like') || btns[0];
+  if (!like) return 'no-btn';
+  const label = (like.getAttribute('aria-label') || '').toLowerCase();
+  if (label.includes('unlike') || like.getAttribute('aria-pressed') === 'true') return 'already-liked';
+  (like.closest('[role=button]') || like).click();
   return 'liked';
 })()"""
 
@@ -78,14 +108,19 @@ async def act(action, db) -> dict:
         if await navigate(c, url) >= 400:
             return {"error": "browser busy", "skip": True}
         await asyncio.sleep(6)
-        logged_out = await c.post("/session/evaluate", json={"expression": LOGGED_OUT_JS}, headers=HEADERS)
-        if logged_out.json().get("result") is True:
-            return {"error": "facebook session logged out", "skip": True}
+        state = await c.post("/session/evaluate", json={"expression": PAGE_STATE_JS}, headers=HEADERS)
+        page_state = state.json().get("result", "ok")
+        if page_state != "ok":
+            # Dead-end pages (deleted post, checkpoint, rate limit, login
+            # wall) — abort BEFORE any click; the reason is distinct so
+            # the sweep can tell "retry later" from "never actionable".
+            return {"error": _PAGE_STATE_SKIP.get(page_state, f"page state: {page_state}"), "skip": True}
 
         if action.action == "like":
             r = await c.post("/session/evaluate", json={"expression": LIKE_JS}, headers=HEADERS)
             res = r.json().get("result", "")
-            return {"ok": True} if res == "liked" else {"error": res, "skip": True}
+            # 'already-liked' = desired end state already reached.
+            return {"ok": True} if res in ("liked", "already-liked") else {"error": res, "skip": True}
 
         expr = f"""(async () => {{
               const sleep=ms=>new Promise(r=>setTimeout(r,ms));

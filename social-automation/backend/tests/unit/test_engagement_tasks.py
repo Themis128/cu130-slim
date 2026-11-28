@@ -679,6 +679,49 @@ def test_fb_canonical_permalink_and_legacy_ids():
     assert ING_FB.legacy_post_id("https://x/other-link") == "https://x/other-link"
 
 
+def test_fb_posted_at_parsing():
+    now = dt.datetime(2026, 11, 29, 12, 0, tzinfo=dt.UTC)
+    f = ING_FB._fb_posted_at
+    assert f("just now", now) == now
+    assert f("2h", now) == now - dt.timedelta(hours=2)
+    assert f("3d", now) == now - dt.timedelta(days=3)
+    assert f("5 min", now) == now - dt.timedelta(minutes=5)
+    assert f("yesterday", now) == now - dt.timedelta(days=1)
+    assert f("about an hour", now) == now - dt.timedelta(hours=1)
+    assert f("a few minutes", now) == now - dt.timedelta(minutes=3)
+    assert f("2 w", now) == now - dt.timedelta(weeks=2)
+    assert f("", now) is None
+    assert f("sponsored", now) is None
+    assert f(None, now) is None
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_honest_timestamps_and_flags(monkeypatch):
+    # Real relative timestamps become real posted_at; missing/unparseable
+    # stamps fall back to "definitely stale" and flags stay conservative
+    # (no fake connection/followed boosts).
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    before = dt.datetime.now(dt.UTC)
+    posts = [
+        {"href": "/groups/a/posts/1", "author": "Ana", "txt": "t" * 60, "ts": "2h"},
+        {"href": "/groups/a/posts/2", "author": "Bo", "txt": "u" * 60, "ts": "sponsored"},
+        {"href": "/groups/a/posts/3", "author": "Cy", "txt": "v" * 60},
+    ]
+    _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts)))
+    db = _use_db(monkeypatch, _DB([[], [], []]))
+    out = await ING_FB._run()
+    assert out["new_candidates"] == 3
+    by_id = {r.post_id.rsplit("/", 2)[-2]: r for r in db.added}
+    fresh = by_id["1"]
+    assert abs((before - fresh.posted_at).total_seconds() - 2 * 3600) < 60
+    assert fresh.is_connection is False and fresh.is_followed is False
+    for stale_id in ("2", "3"):
+        stale = by_id[stale_id]
+        assert stale.posted_at < before - dt.timedelta(hours=24)
+        assert stale.is_connection is False and stale.is_followed is False
+
+
 @pytest.mark.asyncio
 async def test_ingest_fb_group_unavailable(monkeypatch):
     # Membership-pending / join-wall groups are reported per sweep,

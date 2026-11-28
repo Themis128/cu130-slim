@@ -552,7 +552,7 @@ async def test_ig_like_start_has_no_force_flag(monkeypatch):
 FB_URL = "https://www.facebook.com/groups/1/posts/2/"
 
 
-def _fb_bridge(result, logged_out=False, start_status=200, start_fails=False):
+def _fb_bridge(result, logged_out=False, page_state=None, start_status=200, start_fails=False):
     def h(req):
         if req.url.path == "/session/start":
             if start_fails:
@@ -560,8 +560,9 @@ def _fb_bridge(result, logged_out=False, start_status=200, start_fails=False):
             return httpx.Response(start_status, json={})
         if req.url.path == "/session/evaluate":
             expr = json.loads(req.content)["expression"]
-            if expr == fb_actor.LOGGED_OUT_JS:
-                return httpx.Response(200, json={"result": logged_out})
+            if expr == fb_actor.PAGE_STATE_JS:
+                state = page_state if page_state is not None else ("login_wall" if logged_out else "ok")
+                return httpx.Response(200, json={"result": state})
             return httpx.Response(200, json={"result": result})
         return httpx.Response(200, json={})
 
@@ -653,6 +654,27 @@ async def test_fb_navigate_recovery(monkeypatch):
     assert await fb_actor.act(_action(target_post_id=FB_URL), None) == busy
     _mock_http(monkeypatch, fb_actor, bridge(9))
     assert await fb_actor.act(_action(target_post_id=FB_URL), None) == busy
+
+
+@pytest.mark.asyncio
+async def test_fb_page_state_aborts_before_click(monkeypatch):
+    monkeypatch.setattr(fb_actor.asyncio, "sleep", _nosleep)
+    cases = {
+        "unavailable": "post unavailable",
+        "checkpoint": "checkpoint/security check",
+        "rate_limited": "rate limited/blocked",
+        "login_wall": "facebook session logged out",
+    }
+    for state, err in cases.items():
+        calls = _mock_http(monkeypatch, fb_actor, _fb_bridge("liked", page_state=state))
+        out = await fb_actor.act(_action(target_post_id=FB_URL), None)
+        assert out == {"error": err, "skip": True}
+        # abort happens before any click — only the page-state probe ran
+        exprs = [json.loads(c.content)["expression"] for c in calls if c.url.path == "/session/evaluate"]
+        assert exprs == [fb_actor.PAGE_STATE_JS]
+    # already-liked is the desired end state, not a failure
+    _mock_http(monkeypatch, fb_actor, _fb_bridge("already-liked"))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == {"ok": True}
 
 
 @pytest.mark.asyncio
