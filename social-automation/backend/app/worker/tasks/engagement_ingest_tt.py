@@ -6,8 +6,17 @@ suggestions. Tags from TIKTOK_TARGET_TAGS; hourly :15/:45 sweep.
 
 Uses tiktok-browser-sidecar:9224 (has_session) — the shared engagement
 bridge's TikTok session is logged out and returns the login wall.
-post_id stores the full `/@user/video/<id>` path: bare `/video/<id>`
-URLs 404 on tiktok.com, so the author segment is required.
+post_id stores the canonical ``https://www.tiktok.com/@user/video/<id>``
+permalink: bare ``/video/<id>`` URLs 404 and handles are required, so
+hrefs whose @handle or numeric video id can't be determined (tag links,
+ads, tracking junk) are skipped rather than stored. Older rows stored
+``/@user/video/<id>`` — both forms are checked to avoid re-ingesting.
+
+Extraction is two-lane: the DOM card pass (EXTRACT_JS) plus the
+SIGI_STATE / __UNIVERSAL_DATA_FOR_REHYDRATION__ JSON blob (STATE_JS) as
+fallback — TikTok regularly reshuffles its DOM classes. A login wall,
+captcha or empty page produces an explicit skip instead of silent zero
+rows.
 """
 
 import asyncio
@@ -22,21 +31,52 @@ from celery import shared_task
 logger = logging.getLogger(__name__)
 SIDECAR = os.environ.get("TIKTOK_SIDECAR_URL", "http://tiktok-browser-sidecar:9224")
 DEFAULT_TAGS = "serverless,solofounder,ai,smallbusiness,webdev"
+TT_ORIGIN = "https://www.tiktok.com"
+MAX_POST_ID = 120  # engagement_candidates.post_id is String(120)
 
+_VIDEO = re.compile(r"/@([\w.-]+)/video/(\d+)")
+
+# DOM card pass — tolerant to absolute vs relative hrefs, query strings
+# and container-class reshuffles; always yields the /@h/video/<id> parts.
 EXTRACT_JS = """(() => {
   const out = [];
+  const seen = new Set();
   document.querySelectorAll('a[href*="/video/"]').forEach(a => {
     const href = a.getAttribute('href') || '';
-    const m = href.match(/\\/@([^/\\/]+)\\/video\\/(\\d+)/);
-    if (!m) return;
-    const card = a.closest('div[class*=DivItemContainer], li') || a.parentElement;
+    const m = href.match(/@([^/?\\s]+)\\/video\\/(\\d+)/);
+    if (!m || seen.has(m[2])) return;
+    seen.add(m[2]);
+    const card = a.closest('[data-e2e*=video-item], div[class*=DivItemContainer], div[class*=DivWrapper], li')
+      || a.parentElement;
     const txt = ((card && card.innerText) || '').replace(/\\s+/g, ' ').trim().slice(0, 800);
-    const viewsEl = card && card.querySelector('[data-e2e*="views"], [class*=Count], strong');
+    const viewsEl = card && card.querySelector(
+      '[data-e2e=video-views], [data-e2e*=views], [class*=PlayCount], [class*=play-count], [class*=Count], strong');
     const views = ((viewsEl && viewsEl.innerText) || '').trim();
-    if (!out.some(o => o.href === href))
-      out.push({href, author: m[1], pid: m[2], txt, views});
+    out.push({href: '/@' + m[1] + '/video/' + m[2], author: m[1], pid: m[2], txt, views});
   });
   return JSON.stringify(out.slice(0, 15));
+})()"""
+
+# JSON-blob fallback — tag-page items live in SIGI_STATE.ItemModule or in
+# __UNIVERSAL_DATA_FOR_REHYDRATION__; returns the raw blobs for the
+# Python-side parser so DOM-JSON shape drift is handled in one place.
+STATE_JS = """(() => {
+  const out = [];
+  const u = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
+  if (u && u.textContent) out.push(u.textContent);
+  if (window.SIGI_STATE) { try { out.push(JSON.stringify(window.SIGI_STATE)); } catch (e) {} }
+  const s = document.getElementById('SIGI_STATE');
+  if (s && s.textContent) out.push(s.textContent);
+  return JSON.stringify(out);
+})()"""
+
+# Login wall, captcha or verify interstitial — with a dead session every
+# sweep used to extract zero rows and look like a quiet tag page.
+BLOCKED_JS = """(() => {
+  const t = ((document.body && document.body.innerText) || '').slice(0, 5000);
+  return location.pathname.startsWith('/login')
+    || !!document.querySelector('[class*=captcha], iframe[src*=captcha], #loginContainer, [class*=LoginContainer]')
+    || /verify to continue|slide to verify|log in to TikTok|please log in/i.test(t);
 })()"""
 
 
@@ -53,6 +93,89 @@ def _views(v: str) -> int:
         return 0
     n = float(m.group(1))
     return int(n * {"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m.group(2)])
+
+
+def canonical_video_url(href: str) -> str | None:
+    """Canonical ``https://www.tiktok.com/@user/video/<id>`` permalink.
+
+    Works on relative paths, absolute URLs and hrefs carrying tracking
+    query params. Returns None when the @handle or the numeric video id
+    cannot be determined — tag links, ads and comment anchors are not
+    videos and must not become candidates.
+    """
+    if not href:
+        return None
+    m = _VIDEO.search(href)
+    if not m:
+        return None
+    url = f"{TT_ORIGIN}/@{m.group(1)}/video/{m.group(2)}"
+    return url if len(url) <= MAX_POST_ID else None
+
+
+def legacy_post_id(href: str) -> str:
+    """``/@user/video/<id>`` — the pre-permalink storage form, kept so
+    rows ingested before canonicalisation are not re-added."""
+    m = _VIDEO.search(href or "")
+    return f"/@{m.group(1)}/video/{m.group(2)}" if m else ""
+
+
+def _state_item(v) -> dict | None:
+    """Normalise one video item out of a SIGI/UNIVERSAL JSON node."""
+    if not isinstance(v, dict):
+        return None
+    pid = str(v.get("id") or "")
+    if not pid.isdigit():
+        return None
+    author = v.get("author")
+    if isinstance(author, dict):
+        author = author.get("uniqueId") or author.get("id")
+    if not author:
+        author = v.get("authorName") or v.get("uniqueId")
+    if not isinstance(author, str) or not author:
+        return None
+    stats = v.get("stats") or v.get("statsV2") or {}
+    views = stats.get("playCount", v.get("playCount", 0)) if isinstance(stats, dict) else 0
+    return {
+        "href": f"/@{author}/video/{pid}",
+        "author": author,
+        "pid": pid,
+        "txt": str(v.get("desc") or "")[:800],
+        "views": str(views or 0),
+    }
+
+
+def _walk_state(node, depth: int = 0):
+    """Yield video-item dicts nested anywhere in the rehydration JSON —
+    ItemModule maps under SIGI_STATE, itemList/detail objects under
+    __UNIVERSAL_DATA_FOR_REHYDRATION__."""
+    if depth > 12:
+        return
+    if isinstance(node, dict):
+        item = _state_item(node)
+        if item:
+            yield item
+        for v in node.values():
+            yield from _walk_state(v, depth + 1)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk_state(v, depth + 1)
+
+
+def _posts_from_state(raw: str) -> list[dict]:
+    """Parse the STATE_JS payload (list of JSON blob strings) into
+    extractor-shaped post dicts; unparseable blobs are ignored."""
+    try:
+        blobs = js.loads(raw or "[]")
+    except Exception:
+        return []
+    posts = []
+    for blob in blobs if isinstance(blobs, list) else []:
+        try:
+            data = js.loads(blob)
+        except Exception:
+            continue
+        posts.extend(_walk_state(data))
+    return posts
 
 
 async def _run():
@@ -80,16 +203,34 @@ async def _run():
                 except Exception:
                     continue
                 await asyncio.sleep(6)
+                r = await c.post("/evaluate", json={"expression": BLOCKED_JS})
+                if r.json().get("result") is True:
+                    # Login wall / captcha — explicit failure, not "no
+                    # posts". No point probing the remaining tags.
+                    logger.warning("[tt-ingest] tag %s: TikTok session is at a login/captcha wall — re-login needed", tag)
+                    return {"skipped": "tiktok session blocked: login-or-captcha wall", "new_candidates": new}
                 r = await c.post("/evaluate", json={"expression": EXTRACT_JS})
-                raw = r.json().get("result")
-                posts = js.loads(raw or "[]")
+                try:
+                    posts = js.loads(r.json().get("result") or "[]")
+                except Exception:
+                    posts = []
+                if not posts:
+                    # DOM pass empty — the JSON state blobs usually still
+                    # carry the tag items.
+                    r = await c.post("/evaluate", json={"expression": STATE_JS})
+                    posts = _posts_from_state(r.json().get("result"))
+                if not posts:
+                    logger.warning("[tt-ingest] tag %s: 0 posts extracted (possible DOM change or empty tag page)", tag)
+                seen_pids = set()
                 for p in posts:
-                    href = p.get("href", "")
-                    m = re.search(r"^/@[^/]+/video/\d+$", href)
-                    if not m:
+                    pid = canonical_video_url(p.get("href", "") or f"/@{p.get('author') or ''}/video/{p.get('pid') or ''}")
+                    if not pid or pid in seen_pids:
                         continue
-                    pid = href
-                    if (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == pid))).scalars().first():
+                    seen_pids.add(pid)
+                    keys = [pid]
+                    if legacy := legacy_post_id(p.get("href", "")):
+                        keys.append(legacy)
+                    if (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id.in_(keys)))).scalars().first():
                         continue
                     views = _views(p.get("views", ""))
                     cand = EngagementCandidate(

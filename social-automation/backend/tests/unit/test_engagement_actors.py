@@ -640,9 +640,24 @@ async def test_tiktok_busy_like_comment(monkeypatch):
     assert await tiktok_actor.act(_action(target_post_id=tt_id), None) == {"ok": True}
     browse = [c for c in calls if c.url.path == "/browse"]
     assert browse and json.loads(browse[0].content) == {"url": "https://www.tiktok.com/@someuser/video/42"}
+    # canonical permalink form (what the ingest stores now) works too
+    assert await tiktok_actor.act(_action(target_post_id="https://www.tiktok.com/@someuser/video/42"), None) == {"ok": True}
+    # bare ids, non-video links and foreign URLs have no author to like as
     assert await tiktok_actor.act(_action(target_post_id="42"), None) == {"error": "legacy-id-no-author", "skip": True}
+    assert await tiktok_actor.act(_action(target_post_id="https://www.tiktok.com/tag/ai"), None) == {"error": "legacy-id-no-author", "skip": True}
+    assert await tiktok_actor.act(_action(target_post_id="https://evil.example/@u/video/42"), None) == {"error": "legacy-id-no-author", "skip": True}
     _mock_http(monkeypatch, tiktok_actor, _tt_sidecar("no-btn"))
     assert await tiktok_actor.act(_action(target_post_id=tt_id), None) == {"error": "no-btn", "skip": True}
+
+    def browse_fails(req):
+        if req.url.path == "/health":
+            return httpx.Response(200, json={"has_session": True})
+        if req.url.path == "/browse":
+            raise httpx.ConnectError("refused", request=req)
+        return httpx.Response(200, json={})
+
+    _mock_http(monkeypatch, tiktok_actor, browse_fails)
+    assert await tiktok_actor.act(_action(target_post_id=tt_id), None) == {"error": "browse failed", "skip": True}
 
     _mock_http(monkeypatch, tiktok_actor, _tt_sidecar("commented"))
     assert await tiktok_actor.act(_action(action="comment", target_post_id=tt_id), None) == {"error": "empty draft"}
