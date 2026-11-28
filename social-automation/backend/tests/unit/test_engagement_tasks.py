@@ -528,9 +528,11 @@ async def test_ingest_x_forbidden_records_last_error(monkeypatch, status):
 # ── Facebook groups ingest ─────────────────────────────────────────────
 
 
-def _fb_bridge(posts, logged_out=False, gate="", start_status=200, nav_status=200):
+def _fb_bridge(posts, logged_out=False, gate="", start_status=200, nav_status=200, rect=None, resolved_url=None, click_status=200):
     # logged_out / gate may be lists consumed in eval order; the last
-    # value repeats once the sequence is exhausted.
+    # value repeats once the sequence is exhausted. rect is the
+    # RESOLVE_RECT_JS result (viewport point for the trusted click),
+    # resolved_url the location.href read after the click.
     out_seq = list(logged_out) if isinstance(logged_out, list | tuple) else None
     gate_seq = list(gate) if isinstance(gate, list | tuple) else None
 
@@ -546,12 +548,18 @@ def _fb_bridge(posts, logged_out=False, gate="", start_status=200, nav_status=20
             return httpx.Response(nav_status, json={})
         if req.url.path == "/session/cookies":
             return httpx.Response(200, json={"added": 1})
+        if req.url.path == "/session/mouse-click":
+            return httpx.Response(click_status, json={})
         if req.url.path == "/session/evaluate":
             expr = json.loads(req.content)["expression"]
             if expr == ING_FB.LOGGED_OUT_JS:
                 return httpx.Response(200, json={"result": _next(out_seq, logged_out)})
             if expr == ING_FB.GROUP_GATE_JS:
                 return httpx.Response(200, json={"result": _next(gate_seq, gate)})
+            if expr == "location.href":
+                return httpx.Response(200, json={"result": resolved_url})
+            if expr.startswith("(async (sig)"):
+                return httpx.Response(200, json={"result": rect})
             return httpx.Response(200, json={"result": posts})
         return httpx.Response(200, json={})
 
@@ -688,6 +696,8 @@ def test_fb_posted_at_parsing():
     assert f("5 min", now) == now - dt.timedelta(minutes=5)
     assert f("yesterday", now) == now - dt.timedelta(days=1)
     assert f("about an hour", now) == now - dt.timedelta(hours=1)
+    assert f("about a hour", now) == now - dt.timedelta(hours=1)
+    assert f("about a day", now) == now - dt.timedelta(days=1)
     assert f("a few minutes", now) == now - dt.timedelta(minutes=3)
     assert f("2 w", now) == now - dt.timedelta(weeks=2)
     assert f("", now) is None
@@ -879,6 +889,102 @@ async def test_ingest_fb_chat_noise_dropped(monkeypatch):
     out = await ING_FB._run()
     assert out == {"new_candidates": 1, "groups": 1, "no_permalink": 0, "groups_unavailable": []}
     assert db.added[0].post_id.endswith("/posts/8/")
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_resolves_permalink_via_trusted_click(monkeypatch):
+    # Logged-in SPA anchors keep ?__cft__-only hrefs; the resolver
+    # relocates the post by text signature, trusted-clicks the timestamp
+    # anchor, and reads the canonical permalink off location.href.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [{"href": "?__cft__[0]=abc", "author": "Ana", "txt": "post body " + "t" * 90, "ts": "2h"}]
+    canon = "https://www.facebook.com/groups/a/posts/4809951859233402"
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts), rect={"x": 10, "y": 20}, resolved_url=canon))
+    db = _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 1, "groups": 1, "no_permalink": 0, "groups_unavailable": []}
+    clicks = [r for r in calls if r.url.path == "/session/mouse-click"]
+    assert len(clicks) == 1
+    assert json.loads(clicks[0].content) == {"x": 10, "y": 20}
+    navs = [r for r in calls if r.url.path == "/session/navigate"]
+    assert len(navs) == 2  # group nav + feed restore after the click
+    assert db.added[0].post_id == canon + "/"
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_resolve_post_not_relocated(monkeypatch):
+    # RESOLVE_RECT_JS can't find the post (null rect) → no click, row skipped.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [{"href": "?__cft__[0]=abc", "author": "Ana", "txt": "post body " + "t" * 90, "ts": "2h"}]
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts), rect=None))
+    _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 0, "groups": 1, "no_permalink": 1, "groups_unavailable": []}
+    assert not any(r.url.path == "/session/mouse-click" for r in calls)
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_resolve_click_refused(monkeypatch):
+    # mouse-click HTTP error → candidate counted unusable, no location read.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [{"href": "?__cft__[0]=abc", "author": "Ana", "txt": "post body " + "t" * 90, "ts": "2h"}]
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts), rect={"x": 1, "y": 2}, click_status=400))
+    _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 0, "groups": 1, "no_permalink": 1, "groups_unavailable": []}
+    assert not any(r.url.path == "/session/evaluate" and json.loads(r.content)["expression"] == "location.href" for r in calls)
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_resolve_lands_noncanonical(monkeypatch):
+    # Click lands somewhere without a post id (member page etc.) →
+    # candidate unusable, feed re-navigated for the next resolve.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [{"href": "?__cft__[0]=abc", "author": "Ana", "txt": "post body " + "t" * 90, "ts": "2h"}]
+    calls = _mock_http(
+        monkeypatch,
+        ING_FB,
+        _fb_bridge(json.dumps(posts), rect={"x": 1, "y": 2}, resolved_url="https://www.facebook.com/some.user"),
+    )
+    _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 0, "groups": 1, "no_permalink": 1, "groups_unavailable": []}
+    assert len([r for r in calls if r.url.path == "/session/navigate"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_resolve_click_cap(monkeypatch):
+    # _RESOLVE_MAX bounds trusted clicks per group: 10 unresolved
+    # candidates → exactly 8 clicks, all 10 counted unusable.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [{"href": f"?__cft__[0]=t{i}", "author": "Ana", "txt": f"body {i} " + "t" * 90, "ts": "2h"} for i in range(10)]
+    calls = _mock_http(
+        monkeypatch,
+        ING_FB,
+        _fb_bridge(json.dumps(posts), rect={"x": 1, "y": 2}, resolved_url="https://www.facebook.com/some.user"),
+    )
+    _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 0, "groups": 1, "no_permalink": 10, "groups_unavailable": []}
+    assert len([r for r in calls if r.url.path == "/session/mouse-click"]) == ING_FB._RESOLVE_MAX
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_resolve_skipped_without_signature(monkeypatch):
+    # No txt → no signature → no resolve attempt even though href is unusable.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [{"href": "?__cft__[0]=abc", "author": "Ana", "txt": "", "ts": "2h"}]
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts), rect={"x": 1, "y": 2}))
+    _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 0, "groups": 1, "no_permalink": 1, "groups_unavailable": []}
+    assert not any(r.url.path == "/session/mouse-click" for r in calls)
 
 
 # ── Instagram feed ingest ──────────────────────────────────────────────
