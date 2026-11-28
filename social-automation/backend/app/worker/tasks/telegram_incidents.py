@@ -106,8 +106,18 @@ _EMAIL_ALERT_RE = re.compile(
     re.IGNORECASE,
 )
 # Content/digest channels stay archived but never classify — their
-# posts are reports, not alerts.
-_SKIP_CHANNELS = {"intel", "digest", "slack:socialauto", "slack:socialauto-telegram"}
+# posts are reports, not alerts. telegram-tips forwards and the
+# technology-news relay produced ~19 false infra_alert incidents on
+# 2026-11-28 (tips matching "alerts"/"errors" needles, headlines
+# matching "ALERT"/"BREAKING"/"EXPOSED").
+_SKIP_CHANNELS = {
+    "intel",
+    "digest",
+    "slack:socialauto",
+    "slack:socialauto-telegram",
+    "telegram-tips",
+    "technology-news",
+}
 # The ops-agent's own alert posts re-ingested here create a NEW incident row
 # per alert (fresh fingerprint) — the self-feeding loop behind the duplicate
 # "auto-resolved" chains seen 2026-11-21. Their incidents already exist; skip.
