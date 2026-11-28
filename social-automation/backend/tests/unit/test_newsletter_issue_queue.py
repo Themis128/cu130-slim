@@ -297,12 +297,13 @@ async def test_verify_issue_article_miss_and_sidecar_error(monkeypatch):
             return {"status": "ok"}
 
         async def page_text(self):
-            return {"url": url, "text": "unrelated page content"}
+            return {"url": issue.article_url, "text": "unrelated page content"}
 
     monkeypatch.setattr("app.services.linkedin_sidecar.LinkedInSidecarClient", lambda *a, **k: _Client())
     monkeypatch.setattr(q.asyncio, "sleep", lambda *_: _noop())
     result = await q.verify_issue_article(db, issue)
     assert result["verified"] is False
+    assert "title not found" in result["detail"]
     assert issue.verified_at is None and issue.verify_count == 1
 
     class _Dead:
