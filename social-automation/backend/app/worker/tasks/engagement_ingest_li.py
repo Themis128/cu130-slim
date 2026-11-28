@@ -100,7 +100,21 @@ async def _run():
     from app.worker._async import task_session
 
     async with httpx.AsyncClient(base_url=SIDECAR, timeout=90) as c:
-        h = (await c.get("/health")).json()
+        try:
+            h = (await c.get("/health")).json()
+        except Exception:
+            # The sidecar is idle-sleep managed: a dead DNS/connect is
+            # "asleep", not "gone". Wake it through stack-ops and retry
+            # once — only then is it genuinely unreachable.
+            from app.services import stack_ops
+
+            if not await stack_ops.wake("linkedin-browser-sidecar"):
+                logger.warning("[li-ingest] sidecar asleep and stack-ops wake failed")
+                return {"skipped": "sidecar unreachable"}
+            try:
+                h = (await c.get("/health")).json()
+            except Exception as e:
+                return {"skipped": f"sidecar unreachable: {type(e).__name__}"}
         if h.get("rate_limited"):
             return {"skipped": "rate_limited", "until": h.get("rate_limit_until")}
         if not h.get("has_session"):
