@@ -29,6 +29,34 @@ class LinkedInSidecarError(Exception):
         super().__init__(f"LinkedIn sidecar error {status_code}: {detail}")
 
 
+class _WakeTransport(httpx.AsyncHTTPTransport):
+    """Wakes the idle-sleep-managed sidecar on connect failure, retries once.
+
+    stack-ops stops linkedin-browser-sidecar when idle; the first call after
+    a sleep hits a dead DNS/connect error ("[Errno -2] Name or service not
+    known"). Only ConnectError/ConnectTimeout are retried — the connection
+    fails before the request body is sent, so replaying the request is safe.
+    Same pattern as engagement_ingest_li's wake+retry (PR #2828).
+    """
+
+    def __init__(self, container: str, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._container = container
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return await super().handle_async_request(request)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            import asyncio
+
+            from app.services import stack_ops
+
+            if not await stack_ops.wake(self._container):
+                raise
+            await asyncio.sleep(3)  # fresh container needs a moment to bind
+            return await super().handle_async_request(request)
+
+
 class LinkedInSidecarClient:
     """HTTP client for the linkedin-browser-sidecar service."""
 
@@ -38,7 +66,12 @@ class LinkedInSidecarClient:
 
     @property
     def _client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self.base_url, timeout=self._timeout)
+        container = httpx.URL(self.base_url).host or "linkedin-browser-sidecar"
+        return httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=self._timeout,
+            transport=_WakeTransport(container=container),
+        )
 
     async def health(self) -> dict[str, Any]:
         async with self._client as c:

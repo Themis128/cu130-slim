@@ -1017,3 +1017,92 @@ async def test_list_brand_mentions_with_platform_filter():
     db = _DB(results=[_Res(first=brand), _Res(all=[mention])], team=_team())
     out = await B.list_brand_mentions(TEAM_ID, platform="twitter", limit=50, current_user=None, db=db)
     assert list(out) == [mention]
+
+
+# ── linkedin_sidecar._WakeTransport — idle-sleep wake+retry ──────────────────
+
+
+@pytest.mark.asyncio
+async def test_li_wake_transport_wakes_and_retries(monkeypatch):
+    import httpx
+
+    from app.services.linkedin_sidecar import LinkedInSidecarClient
+
+    calls = []
+
+    async def fake_handle(self, request):
+        calls.append(request.url)
+        if len(calls) == 1:
+            raise httpx.ConnectError("[Errno -2] Name or service not known")
+        return httpx.Response(200, json={"ok": True})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake_handle)
+    wake = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.services.stack_ops.wake", wake)
+    sleep = AsyncMock()
+    monkeypatch.setattr("asyncio.sleep", sleep)
+
+    client = LinkedInSidecarClient("http://linkedin-browser-sidecar:9225")
+    async with client._client as c:
+        r = await c.get("/health")
+
+    assert r.status_code == 200
+    wake.assert_awaited_once_with("linkedin-browser-sidecar")
+    assert len(calls) == 2  # retried after wake
+
+
+@pytest.mark.asyncio
+async def test_li_wake_transport_wake_fails_propagates(monkeypatch):
+    import httpx
+
+    from app.services.linkedin_sidecar import LinkedInSidecarClient
+
+    async def fake_handle(self, request):
+        raise httpx.ConnectError("dns dead")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake_handle)
+    monkeypatch.setattr("app.services.stack_ops.wake", AsyncMock(return_value=False))
+
+    client = LinkedInSidecarClient("http://localhost:1")
+    with pytest.raises(httpx.ConnectError):
+        async with client._client as c:
+            await c.get("/health")
+
+
+@pytest.mark.asyncio
+async def test_li_wake_transport_second_failure_propagates(monkeypatch):
+    import httpx
+
+    from app.services.linkedin_sidecar import LinkedInSidecarClient
+
+    async def fake_handle(self, request):
+        raise httpx.ConnectTimeout("slow")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake_handle)
+    monkeypatch.setattr("app.services.stack_ops.wake", AsyncMock(return_value=True))
+    monkeypatch.setattr("asyncio.sleep", AsyncMock())
+
+    client = LinkedInSidecarClient("http://localhost:1")
+    with pytest.raises(httpx.ConnectTimeout):
+        async with client._client as c:
+            await c.get("/health")
+
+
+@pytest.mark.asyncio
+async def test_li_wake_transport_non_connect_error_no_wake(monkeypatch):
+    import httpx
+
+    from app.services.linkedin_sidecar import LinkedInSidecarClient
+
+    async def fake_handle(self, request):
+        raise httpx.ReadError("mid-body")
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", fake_handle)
+    wake = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.services.stack_ops.wake", wake)
+
+    client = LinkedInSidecarClient("http://localhost:1")
+    with pytest.raises(httpx.ReadError):
+        async with client._client as c:
+            await c.get("/health")
+    wake.assert_not_awaited()
