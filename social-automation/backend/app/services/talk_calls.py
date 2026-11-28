@@ -131,14 +131,16 @@ async def ingest_call_events(*, session_factory=None) -> dict[str, Any]:
         if default_team is None:
             return {"skipped": "no teams"}
 
-        # Parallel fetch — 42+ rooms sequential at 25s/timeout worst-case
-        # exceeds the task soft limit; a bounded gather keeps the sweep
-        # inside the call budget.
+        # Parallel fetch — 42+ rooms sequential would blow the task soft
+        # limit; a bounded gather keeps the sweep inside the call budget.
+        # 15s/call: omv outage worst case is ceil(rooms/6)*15s — well
+        # under the 240s soft limit even at 80+ rooms (25s pushed
+        # 42 rooms to ~175s and tripped SoftTimeLimitExceeded 2026-11-28).
         sem = asyncio.Semaphore(6)
 
         async def _fetch(token: str) -> list[dict] | None:
             try:
-                async with sem, httpx.AsyncClient(timeout=25, auth=_auth()) as client:
+                async with sem, httpx.AsyncClient(timeout=15, auth=_auth()) as client:
                     return await _chat_messages(client, base, token)
             except Exception:
                 stats["errors"] += 1
