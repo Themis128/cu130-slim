@@ -498,13 +498,18 @@ async def _bridge_call(
     platform: str,
     body: dict | None = None,
     timeout: float = 60.0,
+    base_url: str | None = None,
 ) -> tuple[int, dict]:
-    """POST (or GET) a bridge endpoint, tagged with X-Platform."""
+    """POST (or GET) a bridge endpoint, tagged with X-Platform.
+
+    ``base_url`` overrides the shared bridge — e.g. the dedicated
+    facebook-engagement-browser — without changing default behavior.
+    """
     method = "POST" if body is not None else "GET"
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.request(
             method,
-            f"{BRIDGE_URL}{path}",
+            f"{base_url or BRIDGE_URL}{path}",
             json=body,
             headers={"X-Platform": platform},
         )
@@ -633,8 +638,12 @@ async def _bridge_login(platform: str, username: str, password: str) -> bool:
     return status in ("logged_in", "active", "done") or bool(data.get("logged_in"))
 
 
-async def _bridge_inject_cookies(platform: str, cookies: list[dict]) -> bool:
-    code, data = await _bridge_call("/session/cookies", platform, {"cookies": cookies}, timeout=30.0)
+async def _bridge_inject_cookies(
+    platform: str,
+    cookies: list[dict],
+    base_url: str | None = None,
+) -> bool:
+    code, data = await _bridge_call("/session/cookies", platform, {"cookies": cookies}, timeout=30.0, base_url=base_url)
     return code == 200 and bool(data.get("added") or data.get("status") == "ok")
 
 

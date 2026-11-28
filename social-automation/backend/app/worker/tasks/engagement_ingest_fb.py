@@ -1,4 +1,4 @@
-"""Facebook group-feed ingestion via browser bridge.
+"""Facebook group-feed ingestion via the dedicated Facebook browser bridge.
 
 Scrapes whitelisted group feeds for new discussion posts. Groups come
 from FACEBOOK_GROUP_URLS (comma-separated full URLs); empty = skip.
@@ -23,9 +23,10 @@ from celery import shared_task
 from app.services.engagement_actors.fb_actor import navigate
 
 logger = logging.getLogger(__name__)
-# Dedicated ingestion browser by default (same sidecar the IG ingest uses) —
-# the shared browser-novnc bridge is routinely busy-held by other platforms.
-BRIDGE = os.environ.get("FB_BROWSER_URL") or os.environ.get("ENGAGEMENT_BROWSER_URL", "http://engagement-browser:9223")
+# Dedicated Facebook engagement browser — FB ingest/actor must not share
+# the engagement-browser bridge with Instagram (every /session/start on the
+# shared bridge kills the other platform's session).
+BRIDGE = os.environ.get("FB_BROWSER_URL") or "http://facebook-engagement-browser:9223"
 HEADERS = {"X-Platform": "facebook"}
 FB_ORIGIN = "https://www.facebook.com"
 MAX_POST_ID = 120  # engagement_candidates.post_id is String(120)
@@ -36,29 +37,67 @@ LOGGED_OUT_JS = (
     " || /Continue as|Use another profile|Log in to Facebook/i.test((document.body && document.body.innerText) || ''))()"
 )
 
+# Empty string on a normal feed page; a short reason on logged-in-but-
+# no-access group gate pages (join wall, members-only, pending membership).
+GROUP_GATE_JS = """(() => {
+  if (document.querySelector('div[role=feed]')) return '';
+  const txt = (document.body && document.body.innerText) || '';
+  if (/membership (request )?(is )?pending|request sent|pending approval|awaiting approval/i.test(txt)) return 'membership pending';
+  const join = [...document.querySelectorAll('div[role=button],button,a[role=button]')]
+    .some(b => /^(join group|request to join)$/i.test((b.innerText || '').trim()));
+  if (join) return 'join required';
+  if (/only members can see/i.test(txt)) return 'members only';
+  return '';
+})()"""
+
+# Feed posts on the current group layout are plain `div[role=feed] > div`
+# children — NOT div[role=article] (those only appear for nested comments
+# inside a post and for Messenger chat-dock messages outside the feed).
+# The feed is virtualized: scrolling hydrates posts, and the timestamp
+# anchor's href materialises from a ?__cft__-only link into the canonical
+# /groups/<g>/posts/<id>/ permalink once the post is fully rendered.
 EXTRACT_JS = """(async () => {
   const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-  // wait for real hydrated articles (FB lazy-loads; skeleton divs have no text)
-  const realArts = () => [...document.querySelectorAll('div[role=article]')]
-    .filter(el => (el.innerText || '').trim().length > 40);
-  for (let w = 0; w < 15 && realArts().length === 0; w++) {
-    window.scrollBy(0, 900);
+  const feed = () => document.querySelector('div[role=feed]');
+  const REAL = /\\/groups\\/[^/]+\\/(?:posts|permalink)\\/\\d+|story_fbid=\\d+|multi_permalinks=\\d+|\\/permalink\\.php/;
+  const ANYLINK = /__cft__|permalink|story_fbid|multi_permalinks|\\/posts\\//;
+  const TS = /^(\\d+\\s?[smhdwy]\\b|just now|yesterday|a few|about an? |\\d+\\s?min)/i;
+  const acc = new Map();  // text signature -> {href, author, txt}
+  const collect = () => {
+    const f = feed();
+    if (!f) return;
+    // Nudge timestamp anchors so FB materialises real permalink hrefs.
+    f.querySelectorAll('a').forEach(a => {
+      if (TS.test((a.innerText || '').trim()))
+        a.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+    });
+    [...f.children].forEach(el => {
+      const txt = (el.innerText || '').trim().slice(0, 1200);
+      if (txt.length < 20) return;
+      let perma = '';
+      const links = [...el.querySelectorAll('a[href]')];
+      for (const a of links) {
+        const h = a.getAttribute('href') || '';
+        if (REAL.test(h)) { perma = h; break; }
+      }
+      if (!perma) for (const a of links) {
+        const h = a.getAttribute('href') || '';
+        if (ANYLINK.test(h)) { perma = h; break; }
+      }
+      const author = (el.querySelector('h2 a, h3 a, h4 a, strong a')?.innerText || '').trim();
+      const key = txt.slice(0, 100);
+      const prev = acc.get(key);
+      if (!prev) acc.set(key, {href: perma.slice(0, 300), author, txt});
+      else if (perma && !prev.href) prev.href = perma.slice(0, 300);
+    });
+  };
+  for (let i = 0; i < 6; i++) {
+    collect();
+    window.scrollBy(0, 1600);
     await sleep(2000);
   }
-  const out = [];
-  for (let s = 0; s < 5; s++) {
-    realArts().forEach(el => {
-      const link = el.querySelector('a[href*="/posts/"], a[href*="permalink"], a[href*="story_fbid"], a[href*="multi_permalinks"], a[href*="__cft__"]');
-      const href = link ? link.getAttribute('href') : '';
-      const author = el.querySelector('h3 a, strong a, a[role=link]')?.innerText?.trim() || '';
-      const txt = (el.innerText || '').trim().slice(0, 1200);
-      if (href && !out.some(o => o.href === href))
-        out.push({href: href.slice(0, 300), author, txt});
-    });
-    window.scrollBy(0, 1500);
-    await sleep(2200);
-  }
-  return JSON.stringify(out.slice(0, 10));
+  collect();
+  return JSON.stringify([...acc.values()].slice(0, 15));
 })()"""
 
 _GROUP_POST = re.compile(r"/groups/([\w.-]+)/(?:posts|permalink)/(\d+)")
@@ -69,6 +108,10 @@ _STORY_OWNER = re.compile(r"[?&]id=(\d+)")
 # Legacy fragment extraction — only used to avoid re-ingesting rows that
 # were stored before permalinks were canonicalised.
 _LEGACY = re.compile(r"(?:posts/|permalink/|story_fbid=|multi_permalinks=|__cft__\[\d+\]=)([\w.%&=-]+)")
+# Messenger chat-dock messages can't reach EXTRACT_JS (it only scans the
+# group feed container), but keep a cheap guard for DOM variants that do
+# leak them through.
+_CHAT_NOISE = re.compile(r"thanks for reaching out|i'?m the \S+ bot\b|typically replies", re.I)
 
 
 def canonical_permalink(href: str) -> str | None:
@@ -110,6 +153,34 @@ async def _ev(c, expr):
     return r.json().get("result")
 
 
+async def _restore_fb_session(c, url: str) -> bool:
+    """One-shot session transplant into THIS bridge.
+
+    Injects the stored facebook ``browser_storage_state`` cookies via
+    ``/session/cookies``, re-navigates and re-checks the logged-out
+    marker. Cookie values are never logged.
+    """
+    from app.services.session_healer import (
+        _bridge_inject_cookies,
+        _load_storage_state,
+    )
+
+    try:
+        state = await _load_storage_state("facebook")
+    except Exception:
+        logger.warning("[fb-ingest] storage_state load failed", exc_info=True)
+        return False
+    cookies = (state or {}).get("cookies") or []
+    if not cookies:
+        return False
+    if not await _bridge_inject_cookies("facebook", cookies, base_url=BRIDGE):
+        return False
+    if await navigate(c, url) >= 400:
+        return False
+    await asyncio.sleep(5)
+    return (await _ev(c, LOGGED_OUT_JS)) is not True
+
+
 async def _run():
     import datetime as dt
 
@@ -124,6 +195,8 @@ async def _run():
 
     new = 0
     unusable = 0
+    unavailable: list[str] = []
+    heal_attempted = False
     async with httpx.AsyncClient(base_url=BRIDGE, timeout=90) as c:
         try:
             started = await c.post("/session/start", json={"platform": "facebook"}, headers=HEADERS)
@@ -136,17 +209,31 @@ async def _run():
             return {"skipped": f"browser busy: HTTP {started.status_code}"}
         async with task_session() as db:
             for gurl in groups[:3]:  # cap: 3 groups per sweep
-                nav_status = await navigate(c, gurl + ("&" if "?" in gurl else "?") + "sorting_setting=CHRONOLOGICAL")
+                nav_url = gurl + ("&" if "?" in gurl else "?") + "sorting_setting=CHRONOLOGICAL"
+                nav_status = await navigate(c, nav_url)
                 if nav_status >= 400:
                     logger.warning("[fb-ingest] navigate refused: HTTP %s", nav_status)
                     return {"skipped": f"browser busy: HTTP {nav_status}", "new_candidates": new}
                 await asyncio.sleep(8)
                 if (await _ev(c, LOGGED_OUT_JS)) is True:
-                    logger.warning("[fb-ingest] Facebook browser session is logged out — re-login needed")
-                    return {"skipped": "facebook session logged out", "new_candidates": new}
+                    if heal_attempted:
+                        logger.warning("[fb-ingest] Facebook session still logged out — re-login needed")
+                        return {"skipped": "facebook session logged out", "new_candidates": new}
+                    heal_attempted = True
+                    logger.warning("[fb-ingest] Facebook session logged out — attempting stored-cookie restore")
+                    if not await _restore_fb_session(c, nav_url):
+                        logger.warning("[fb-ingest] Facebook session restore failed — re-login needed")
+                        return {"skipped": "facebook session logged out", "new_candidates": new}
+                gate = await _ev(c, GROUP_GATE_JS)
+                if gate:
+                    unavailable.append(gurl)
+                    logger.warning("[fb-ingest] group %s unavailable (%s) — skipping", gurl, gate)
+                    continue
                 raw = await _ev(c, EXTRACT_JS)
                 posts = js.loads(raw or "[]")
                 for p in posts:
+                    if _CHAT_NOISE.search(p.get("txt") or ""):
+                        continue
                     href = p.get("href", "")
                     pid = canonical_permalink(href)
                     if not pid:
@@ -170,5 +257,11 @@ async def _run():
                     )
                     new += 1
             await db.commit()
-    logger.info("[fb-ingest] %d new candidates from %d groups (%d posts without a stable permalink skipped)", new, len(groups), unusable)
-    return {"new_candidates": new, "groups": len(groups), "no_permalink": unusable}
+    logger.info(
+        "[fb-ingest] %d new candidates from %d groups (%d posts without a stable permalink skipped, %d groups unavailable)",
+        new,
+        len(groups),
+        unusable,
+        len(unavailable),
+    )
+    return {"new_candidates": new, "groups": len(groups), "no_permalink": unusable, "groups_unavailable": unavailable}

@@ -268,7 +268,7 @@ LOCAL_IMAGE_CTX=(
   "tiktok-browser-sidecar/:tiktok-browser-sidecar"
   "messenger-sidecar/:messenger-sidecar"
   "facebook-browser-sidecar/:facebook-browser-sidecar"
-  "browser-novnc/:browser-novnc engagement-browser"
+  "browser-novnc/:browser-novnc engagement-browser facebook-engagement-browser"
   "instagram-private-api/:instagram-private-api"
   "airbyte-mcp-server/:airbyte-mcp-server"
   "stack-ops/:stack-ops"

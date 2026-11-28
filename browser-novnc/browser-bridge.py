@@ -1452,6 +1452,31 @@ async def update_instagram_profile(req: ProfileUpdateRequest):
         raise HTTPException(500, f"Failed to update profile: {e}")
 
 
+def _clear_stale_singleton_locks(user_data_dir: str) -> None:
+    """Remove Chromium Singleton* files left behind by a crashed container.
+
+    A hard-killed container leaves SingletonLock/SingletonCookie/
+    SingletonSocket in the persistent profile dir, and the next Chromium
+    launch fails with "profile appears to be in use by another Chromium
+    process". Deleting is only safe when no chrome process is actually
+    running in the container, so this is a no-op if one is found.
+    """
+    import subprocess
+
+    if (
+        subprocess.run(["pgrep", "-f", "chrom"], capture_output=True).returncode
+        == 0
+    ):
+        return
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        try:
+            os.unlink(os.path.join(user_data_dir, name))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+
 async def _run_browser(platform: str):
     """Background task: open browser, wait for login, extract cookies."""
     site = SITES[platform]
@@ -1460,6 +1485,7 @@ async def _run_browser(platform: str):
             # Use persistent context so cookies survive between sessions
             user_data_dir = "/app/browser-profile"
             os.makedirs(user_data_dir, exist_ok=True)
+            _clear_stale_singleton_locks(user_data_dir)
             launch_kwargs = dict(
                 headless=False,
                 viewport={
@@ -1480,8 +1506,17 @@ async def _run_browser(platform: str):
             except Exception as launch_err:
                 # A preempted session can leave an orphaned Chromium
                 # holding the profile dir ("Opening in existing browser
-                # session"). Kill strays and retry once before giving up.
-                if "existing browser session" not in str(launch_err):
+                # session"), or a crashed container can leave stale
+                # Singleton locks ("profile appears to be in use by another
+                # Chromium process"). Kill strays, drop stale locks, and
+                # retry once before giving up.
+                _launch_retry_markers = (
+                    "existing browser session",
+                    "profile appears to be in use",
+                    "ProcessSingleton",
+                    "SingletonLock",
+                )
+                if not any(m in str(launch_err) for m in _launch_retry_markers):
                     raise
                 import subprocess
 
@@ -1489,6 +1524,7 @@ async def _run_browser(platform: str):
                     ["pkill", "-f", "chromium"], capture_output=True
                 )
                 await asyncio.sleep(2)
+                _clear_stale_singleton_locks(user_data_dir)
                 context = await p.chromium.launch_persistent_context(
                     user_data_dir, **launch_kwargs
                 )

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- Anonymized model of the live Facebook group feed layout (2026-12).
+     Real posts are `div[role=feed] > div` children; `div[role=article]`
+     only appears for nested comments and Messenger chat-dock messages.
+     The timestamp anchor carries the canonical /posts/<id>/ href once the
+     virtualized post is hydrated; fresh posts show a ?__cft__-only href. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Group feed fixture</title></head>
+<body>
+<div role="main">
+  <h1>Example Group</h1>
+  <div role="feed">
+    <div>
+      <h3><a href="https://www.facebook.com/profile.php?id=100001">Ana Writer</a></h3>
+      <div>3d</div>
+      <a aria-label="3 days ago" href="https://www.facebook.com/groups/testgroup/posts/4811588362403085/?__cft__[0]=AZabc&amp;__tn__=R%5D-R">3d</a>
+      <div>Looking for feedback on a small side project that helps freelancers track unpaid invoices and send polite reminders automatically.</div>
+      <div><a href="https://www.facebook.com/groups/testgroup/posts/4811588362403085/">Like</a></div>
+    </div>
+    <div>
+      <h2><a href="https://www.facebook.com/profile.php?id=100002">Bob Maker</a></h2>
+      <a href="?__cft__[0]=AZdef">2h</a>
+      <div>Bob Maker is with Ana Writer and three others at Cowork Athens launching a new studio space for local founders this weekend.</div>
+    </div>
+    <div>
+      <h3><a href="https://www.facebook.com/profile.php?id=100003">Cleo Founder</a></h3>
+      <a href="https://www.facebook.com/groups/testgroup/permalink/1234567890/?__cft__[0]=AZghi&amp;__tn__=R%5D-R">1w</a>
+      <div>Shared a link: an open-source churn dashboard template. Clone the repo, point it at Postgres, get cohorts in minutes. Lorem ipsum dolor sit amet consectetur.</div>
+      <a href="https://example.org/churn-dashboard">example.org/churn-dashboard</a>
+    </div>
+  </div>
+</div>
+<!-- Messenger chat dock — article-like bubbles that must be ignored. -->
+<div>
+  <div role="complementary">
+    <div role="article">
+      <span><a href="https://www.facebook.com/cloudless.gr">Cloudless</a></span>
+      <div>Hi! Thanks for reaching out. I&#39;m the Cloudless bot, ready to help with questions about services and pricing.</div>
+    </div>
+    <div role="article">
+      <div>Typically replies within a few minutes</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

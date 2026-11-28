@@ -528,16 +528,30 @@ async def test_ingest_x_forbidden_records_last_error(monkeypatch, status):
 # ── Facebook groups ingest ─────────────────────────────────────────────
 
 
-def _fb_bridge(posts, logged_out=False, start_status=200, nav_status=200):
+def _fb_bridge(posts, logged_out=False, gate="", start_status=200, nav_status=200):
+    # logged_out / gate may be lists consumed in eval order; the last
+    # value repeats once the sequence is exhausted.
+    out_seq = list(logged_out) if isinstance(logged_out, list | tuple) else None
+    gate_seq = list(gate) if isinstance(gate, list | tuple) else None
+
+    def _next(seq, fallback):
+        if seq is None:
+            return fallback
+        return seq.pop(0) if len(seq) > 1 else seq[-1]
+
     def h(req):
         if req.url.path == "/session/start":
             return httpx.Response(start_status, json={})
         if req.url.path == "/session/navigate":
             return httpx.Response(nav_status, json={})
+        if req.url.path == "/session/cookies":
+            return httpx.Response(200, json={"added": 1})
         if req.url.path == "/session/evaluate":
             expr = json.loads(req.content)["expression"]
             if expr == ING_FB.LOGGED_OUT_JS:
-                return httpx.Response(200, json={"result": logged_out})
+                return httpx.Response(200, json={"result": _next(out_seq, logged_out)})
+            if expr == ING_FB.GROUP_GATE_JS:
+                return httpx.Response(200, json={"result": _next(gate_seq, gate)})
             return httpx.Response(200, json={"result": posts})
         return httpx.Response(200, json={})
 
@@ -592,16 +606,19 @@ async def test_ingest_fb_recovers_dead_browser(monkeypatch):
 
     calls = _mock_http(monkeypatch, ING_FB, h)
     _use_db(monkeypatch, _DB())
-    assert await ING_FB._run() == {"new_candidates": 0, "groups": 1, "no_permalink": 0}
+    assert await ING_FB._run() == {"new_candidates": 0, "groups": 1, "no_permalink": 0, "groups_unavailable": []}
     starts = [json.loads(c.content) for c in calls if c.url.path == "/session/start"]
     assert starts == [{"platform": "facebook"}, {"platform": "facebook", "force": True}]
 
 
 @pytest.mark.asyncio
 async def test_ingest_fb_logged_out(monkeypatch):
+    import app.services.session_healer as sh
+
     monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
     monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
     _mock_http(monkeypatch, ING_FB, _fb_bridge("[]", logged_out=True))
+    monkeypatch.setattr(sh, "_load_storage_state", AsyncMock(return_value=None))
     _use_db(monkeypatch, _DB())
     assert await ING_FB._run() == {"skipped": "facebook session logged out", "new_candidates": 0}
 
@@ -625,7 +642,7 @@ async def test_ingest_fb_groups(monkeypatch):
     # group a: 111,222 new, 333 dup, 444, pfbid, 555 new; group b: every lookup dups
     db = _use_db(monkeypatch, _DB([[], [], [object()], [], [], []] + [[object()]] * 6))
     out = await ING_FB._run()
-    assert out == {"new_candidates": 5, "groups": 2, "no_permalink": 4}
+    assert out == {"new_candidates": 5, "groups": 2, "no_permalink": 4, "groups_unavailable": []}
     assert [r.post_id for r in db.added] == [
         "https://www.facebook.com/groups/a/posts/111/",
         "https://www.facebook.com/permalink.php?story_fbid=222&id=1",
@@ -647,7 +664,7 @@ async def test_ingest_fb_empty_eval(monkeypatch):
     monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
     _mock_http(monkeypatch, ING_FB, _fb_bridge(None))
     _use_db(monkeypatch, _DB())
-    assert await ING_FB._run() == {"new_candidates": 0, "groups": 1, "no_permalink": 0}
+    assert await ING_FB._run() == {"new_candidates": 0, "groups": 1, "no_permalink": 0, "groups_unavailable": []}
 
 
 def test_fb_canonical_permalink_and_legacy_ids():
@@ -660,6 +677,165 @@ def test_fb_canonical_permalink_and_legacy_ids():
     assert cp("/photo.php?fbid=1") is None
     assert ING_FB.legacy_post_id("/groups/a/posts/111/?x=1") == "111"
     assert ING_FB.legacy_post_id("https://x/other-link") == "https://x/other-link"
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_group_unavailable(monkeypatch):
+    # Membership-pending / join-wall groups are reported per sweep,
+    # not silently counted as zero posts and never treated as an error.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    g1, g2 = "https://fb.com/groups/pending", "https://fb.com/groups/ok"
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", f"{g1},{g2}")
+    posts = [{"href": "/groups/ok/posts/777", "author": "Ana", "txt": "t" * 60}]
+    _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts), gate=["membership pending", ""]))
+    db = _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 1, "groups": 2, "no_permalink": 0, "groups_unavailable": [g1]}
+    assert db.added[0].post_id == "https://www.facebook.com/groups/ok/posts/777/"
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_logged_out_restore(monkeypatch):
+    # Logged-out → ONE storage_state cookie transplant into the FB bridge
+    # → re-navigate → scrape continues in the same sweep.
+    import app.services.session_healer as sh
+
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [{"href": "/groups/a/posts/42", "author": "Ana", "txt": "t" * 60}]
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts), logged_out=[True, False]))
+    monkeypatch.setattr(sh, "_load_storage_state", AsyncMock(return_value={"cookies": [{"name": "c_user", "value": "x"}]}))
+    db = _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 1, "groups": 1, "no_permalink": 0, "groups_unavailable": []}
+    assert db.added[0].post_id == "https://www.facebook.com/groups/a/posts/42/"
+    cookie_calls = [json.loads(c.content) for c in calls if c.url.path == "/session/cookies"]
+    assert cookie_calls == [{"cookies": [{"name": "c_user", "value": "x"}]}]
+    navs = [json.loads(c.content)["url"] for c in calls if c.url.path == "/session/navigate"]
+    assert navs[-1] == "https://fb.com/groups/a?sorting_setting=CHRONOLOGICAL"
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_logged_out_restore_no_state(monkeypatch):
+    # No stored storage_state → nothing injected, existing skip reason.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge("[]", logged_out=True))
+    import app.services.session_healer as sh
+
+    monkeypatch.setattr(sh, "_load_storage_state", AsyncMock(return_value=None))
+    _use_db(monkeypatch, _DB())
+    assert await ING_FB._run() == {"skipped": "facebook session logged out", "new_candidates": 0}
+    assert not any(c.url.path == "/session/cookies" for c in calls)
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_logged_out_inject_fails(monkeypatch):
+    import app.services.session_healer as sh
+
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    base = _fb_bridge("[]", logged_out=True)
+
+    def h(req):
+        if req.url.path == "/session/cookies":
+            return httpx.Response(500, json={})
+        return base(req)
+
+    _mock_http(monkeypatch, ING_FB, h)
+    monkeypatch.setattr(sh, "_load_storage_state", AsyncMock(return_value={"cookies": [{"name": "c", "value": "v"}]}))
+    _use_db(monkeypatch, _DB())
+    assert await ING_FB._run() == {"skipped": "facebook session logged out", "new_candidates": 0}
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_logged_out_second_group_after_restore(monkeypatch):
+    # Restore succeeds for group 1, but group 2 lands on a logged-out page
+    # again → only ONE restore per sweep, then the skip reason.
+    import app.services.session_healer as sh
+
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    g1, g2 = "https://fb.com/groups/a", "https://fb.com/groups/b"
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", f"{g1},{g2}")
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge("[]", logged_out=[True, False, True]))
+    monkeypatch.setattr(sh, "_load_storage_state", AsyncMock(return_value={"cookies": [{"name": "c", "value": "v"}]}))
+    _use_db(monkeypatch, _DB())
+    assert await ING_FB._run() == {"skipped": "facebook session logged out", "new_candidates": 0}
+    assert [c.url.path for c in calls].count("/session/cookies") == 1
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_logged_out_persists_after_restore(monkeypatch):
+    # Only ONE restore attempt per sweep — still logged out afterwards
+    # returns the skip reason (the restore re-check already failed).
+    import app.services.session_healer as sh
+
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge("[]", logged_out=True))
+    monkeypatch.setattr(sh, "_load_storage_state", AsyncMock(return_value={"cookies": [{"name": "c", "value": "v"}]}))
+    _use_db(monkeypatch, _DB())
+    assert await ING_FB._run() == {"skipped": "facebook session logged out", "new_candidates": 0}
+    assert [c.url.path for c in calls].count("/session/cookies") == 1
+
+
+@pytest.mark.asyncio
+async def test_restore_fb_session_branches(monkeypatch):
+    import app.services.session_healer as sh
+
+    async def _boom(_):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(sh, "_load_storage_state", _boom)
+    assert await ING_FB._restore_fb_session(object(), "u") is False
+
+    async def _none(_):
+        return None
+
+    monkeypatch.setattr(sh, "_load_storage_state", _none)
+    assert await ING_FB._restore_fb_session(object(), "u") is False
+
+    async def _state(_):
+        return {"cookies": [{"name": "c", "value": "v"}]}
+
+    monkeypatch.setattr(sh, "_load_storage_state", _state)
+
+    async def _inj_fail(*a, **k):
+        return False
+
+    monkeypatch.setattr(sh, "_bridge_inject_cookies", _inj_fail)
+    assert await ING_FB._restore_fb_session(object(), "u") is False
+
+    async def _inj_ok(*a, **k):
+        return True
+
+    monkeypatch.setattr(sh, "_bridge_inject_cookies", _inj_ok)
+    monkeypatch.setattr(ING_FB, "navigate", AsyncMock(return_value=500))
+    assert await ING_FB._restore_fb_session(object(), "u") is False
+
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setattr(ING_FB, "navigate", AsyncMock(return_value=200))
+    monkeypatch.setattr(ING_FB, "_ev", AsyncMock(return_value=True))
+    assert await ING_FB._restore_fb_session(object(), "u") is False
+    monkeypatch.setattr(ING_FB, "_ev", AsyncMock(return_value=False))
+    assert await ING_FB._restore_fb_session(object(), "u") is True
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_chat_noise_dropped(monkeypatch):
+    # Messenger chat-dock bubbles can't reach EXTRACT_JS (it only scans
+    # the feed container), but any that leak through are dropped here.
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    posts = [
+        {"href": "/groups/a/posts/9", "author": "Bot", "txt": "Hi! Thanks for reaching out. I'm the Cloudless bot"},
+        {"href": "/groups/a/posts/8", "author": "Ana", "txt": "real post " + "t" * 50},
+    ]
+    _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts)))
+    db = _use_db(monkeypatch, _DB([[]]))
+    out = await ING_FB._run()
+    assert out == {"new_candidates": 1, "groups": 1, "no_permalink": 0, "groups_unavailable": []}
+    assert db.added[0].post_id.endswith("/posts/8/")
 
 
 # ── Instagram feed ingest ──────────────────────────────────────────────
