@@ -6,6 +6,7 @@ Updated 2026-11-12: reflects the gate-capture system + the new gate watchers
 import json
 import os
 import subprocess
+from pathlib import Path
 
 HOME = os.path.expanduser("~")
 
