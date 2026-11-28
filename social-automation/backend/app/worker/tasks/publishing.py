@@ -981,7 +981,7 @@ async def _process_publish_queue_async(
                         prev_error = (target.error_message or "").strip() if target else ""
                         if target:
                             target.status = "failed"
-                            target.error_message = pub.error
+                            target.error_message = pub.error or "publish failed (no detail recorded)"
                             target.error_class = classify_publish_error(pub.error, account.platform)
                             if pub.platform_post_id:
                                 target.platform_post_id = pub.platform_post_id

@@ -433,6 +433,23 @@ def test_split_thread():
     assert all(len(t) <= 20 for t in tweets)
 
 
+def test_split_thread_uses_weighted_length():
+    """Emoji/URL-heavy chunks must fit X's weighted 280, not len()."""
+    heavy = " ".join(["word"] * 40 + ["\U0001f600"] * 120)
+    tweets = P._split_thread(heavy)
+    assert len(tweets) > 1
+    assert all(P._x_weighted_len(t) <= 275 for t in tweets)
+
+
+def test_split_thread_url_counts_as_23():
+    """A chunk under 275 chars can still exceed the limit via t.co."""
+    url = "https://social.cloudless.gr/pricing"
+    text = " ".join(["word"] * 240) + " " + url
+    tweets = P._split_thread(text)
+    assert len(tweets) > 1
+    assert all(P._x_weighted_len(t) <= 275 for t in tweets)
+
+
 def test_linkedin_author_urn():
     acc = SimpleNamespace(meta_data={"author_urn": "urn:li:organization:9"}, account_id="x")
     assert P._linkedin_author_urn(acc, SimpleNamespace()) == "urn:li:organization:9"

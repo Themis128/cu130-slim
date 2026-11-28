@@ -189,7 +189,11 @@ async def _day_signals(db: AsyncSession, team_id, day: date) -> dict:
                 if target.published_at is None or start <= target.published_at < end:
                     published[platform] = published.get(platform, 0) + 1
             elif target.status == "failed":
-                reason = (target.error_message or post.failure_reason or "unknown").splitlines()[0][:120]
+                # Never fall back to post.failure_reason here — it is rolled
+                # up from the FIRST failed target's message, i.e. always some
+                # other platform's error. Attributing it to this platform is
+                # how one X rejection lands on every channel in the journal.
+                reason = (target.error_message or "unknown").splitlines()[0][:120]
                 failed.setdefault(platform, []).append(reason)
                 failure_counted = True
         if post.status == PostStatus.FAILED and not failure_counted:
