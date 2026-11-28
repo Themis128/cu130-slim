@@ -96,3 +96,38 @@ blocks): `FACEBOOK_GROUP_URLS`, `TIKTOK_TARGET_TAGS`,
 - Page/context closed mid-eval → retryable; check
   `docker logs engagement-browser`.
 - `post-not-visible` (IG) → post scrolled out; retryable by design.
+
+## facebook-engagement-browser — FB-dedicated twin
+
+Facebook group ingest (`ingest_fb_groups`) and the FB comment actor
+(`fb_actor`) run against a **separate** pod so an Instagram
+`/session/start` can no longer kill the Facebook session (and vice
+versa). Same `cu130-slim-browser-novnc` image, own volumes
+(`facebook_engagement_profile`, `facebook_engagement_cookies`), backend
+network only — workers reach the bridge at
+`http://facebook-engagement-browser:9223` via `FB_BROWSER_URL`
+(x-worker-env). noVNC is loopback-only on host `127.0.0.1:6083`
+(`6082` stays reserved for the engagement-browser rescue docker-run);
+the bridge port is NOT host-published.
+
+Bring-up (external volumes must exist first):
+
+```bash
+docker volume create facebook_engagement_profile
+docker volume create facebook_engagement_cookies
+docker compose -f docker-compose.yml up -d facebook-engagement-browser
+docker exec facebook-engagement-browser curl -sf http://localhost:9223/health
+```
+
+Login seeding — the fresh profile starts logged out, and the ingest
+task self-heals once per sweep: when the logged-out marker fires it
+injects the stored `facebook` `browser_storage_state` cookies into THIS
+bridge via `/session/cookies`, re-navigates and re-checks. If the stored
+cookies are stale too, log in once by hand at
+`http://localhost:6083/vnc.html`, or inject storage_state the same way
+as engagement-browser above (swap the container name).
+
+Stale Chromium Singleton locks: `browser-bridge.py` removes
+`SingletonLock/SingletonCookie/SingletonSocket` from the profile dir
+before launch when no chrome process exists, so a hard-killed container
+can boot again without a volume wipe.

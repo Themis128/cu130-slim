@@ -68,6 +68,9 @@ x-worker-env: &worker-env
   # healer, Skool watcher, publish fallbacks) died with ConnectError
   # '[Errno -2] Name or service not known' until these were proxied.
   - BROWSER_BRIDGE_URL=http://stack-ops:9223
+  # Dedicated Facebook engagement browser — always-up like engagement-browser
+  # (not idle-slept), so workers reach it directly, not via stack-ops.
+  - FB_BROWSER_URL=http://facebook-engagement-browser:9223
   - SYNIGOROS_MAIL=${SYNIGOROS_MAIL:-}
   - SYNIGOROS_KPA=${SYNIGOROS_KPA:-}
   - TIKTOK_BROWSER_SIDECAR_URL=http://stack-ops:9224
@@ -2002,6 +2005,48 @@ services:
     memswap_limit: 4096m
     cpus: '2'
 
+  # ── Dedicated Facebook engagement browser (isolated from IG) ──
+  # FB group ingest + comment actor live here so every /session/start from
+  # Instagram no longer kills the Facebook session (and vice versa). Own
+  # profile/cookie volumes — engagement_profile is IG's.
+  facebook-engagement-browser:
+    image: cu130-slim-browser-novnc:latest
+    build:
+      context: ./browser-novnc
+      dockerfile: Dockerfile
+    ports:
+      # noVNC only, loopback — manual login seeding. The bridge API (9223)
+      # stays internal: workers reach it on the backend network.
+      # Host 6082 is reserved for the engagement-browser rescue docker-run.
+      - "127.0.0.1:6083:6080"
+    container_name: facebook-engagement-browser
+    init: true
+    networks:
+      - backend
+    environment:
+      - SCREEN_WIDTH=1280
+      - SCREEN_HEIGHT=800
+      - SCREEN_DEPTH=24
+      - VNC_PORT=5900
+      - NOVNC_PORT=6080
+      - BRIDGE_PORT=9223
+      - AUDIO_WS_PORT=6081
+      - TZ=Europe/Athens
+    volumes:
+      - facebook_engagement_cookies:/app/cookies
+      - facebook_engagement_profile:/app/browser-profile
+      - ./social-automation/uploads:/app/uploads:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9223/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+    mem_limit: 1536m
+    memswap_limit: 4096m
+    cpus: '2'
+
   # ── TikTok Browser Automation sidecar (Playwright) ───────────────────────
   # RESTful HTTP wrapper around Playwright for TikTok profile settings that
   # the official Display API does not expose: privacy toggles, notification
@@ -2963,6 +3008,12 @@ volumes:
   engagement_profile:
     external: true
     name: engagement_profile
+  facebook_engagement_cookies:
+    external: true
+    name: facebook_engagement_cookies
+  facebook_engagement_profile:
+    external: true
+    name: facebook_engagement_profile
   minio_data: null
   instagram_sessions: null
   warp_data: null

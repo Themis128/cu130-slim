@@ -52,6 +52,7 @@ CRITICAL = {
     "chroma",
     "chroma-rescue",
     "engagement-browser",
+    "facebook-engagement-browser",
     "social-media-comfyui-gpu",
     "docker-socket-proxy",
 }
