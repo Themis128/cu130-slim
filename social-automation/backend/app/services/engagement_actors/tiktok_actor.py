@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 
 import httpx
 
@@ -42,10 +43,17 @@ async def act(action, db) -> dict:
                 return {"error": "no-session", "skip": True}
         except Exception:
             return {"error": "sidecar unreachable", "skip": True}
-        path = action.target_post_id or ""
-        if not path.startswith("/"):
+        target = action.target_post_id or ""
+        if target.startswith("https://"):
+            url = target
+        elif target.startswith("/"):
+            url = f"https://www.tiktok.com{target}"
+        else:
+            url = ""
+        if not url.startswith("https://www.tiktok.com/") or not re.search(r"/@[\w.-]+/video/\d+", url):
+            # Bare numeric ids have no author segment and 404 on
+            # tiktok.com — they came from the pre-handle extractor era.
             return {"error": "legacy-id-no-author", "skip": True}
-        url = f"https://www.tiktok.com{path}"
         try:
             await c.post("/browse", json={"url": url})
         except Exception:
@@ -81,4 +89,4 @@ async def act(action, db) -> dict:
             if res == "commented":
                 return {"ok": True}
             return {"error": str(res or "eval failed"), "skip": res == "no-comment-box"}
-    return {"error": "unreachable"}
+    return {"error": "unreachable"}  # pragma: no cover — like/comment both return inside the client block

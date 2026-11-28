@@ -743,16 +743,31 @@ def test_tt_views_parser():
     assert ING_TT._views(None) == 0
 
 
-def _tt_sidecar(posts_result=None, has_session=True):
-    """Mock the dedicated tiktok-browser-sidecar API (/health + /browse + /evaluate)."""
+def _tt_sidecar(posts_result=None, has_session=True, blocked=False, state_result=None, extract_result=None, browse_fails=None):
+    """Mock the dedicated tiktok-browser-sidecar API (/health + /browse + /evaluate).
+
+    ``posts_result`` is a shortcut for ``extract_result``; ``state_result``
+    feeds the SIGI/UNIVERSAL fallback eval. ``browse_fails`` is an optional
+    predicate on the browse URL — truthy → the POST raises.
+    """
+
+    if extract_result is None:
+        extract_result = posts_result
 
     def h(req):
         if req.url.path == "/health":
             return httpx.Response(200, json={"has_session": has_session})
         if req.url.path == "/browse":
+            if browse_fails and browse_fails(json.loads(req.content)["url"]):
+                raise httpx.ConnectError("refused", request=req)
             return httpx.Response(200, json={})
         if req.url.path == "/evaluate":
-            return httpx.Response(200, json={"result": posts_result})
+            expr = json.loads(req.content)["expression"]
+            if expr == ING_TT.BLOCKED_JS:
+                return httpx.Response(200, json={"result": blocked})
+            if expr == ING_TT.STATE_JS:
+                return httpx.Response(200, json={"result": state_result})
+            return httpx.Response(200, json={"result": extract_result})
         return httpx.Response(200, json={})
 
     return h
@@ -779,20 +794,101 @@ async def test_ingest_tt_tags(monkeypatch):
     monkeypatch.setenv("TIKTOK_TARGET_TAGS", "#serverless, ,ai")
     posts = [
         {"href": "/@a/video/111", "author": "a", "txt": "hot", "views": "12K"},
-        {"href": "/@b/video/222", "author": "b", "views": "900"},
-        {"href": "/@c/photo/9"},
+        # absolute href with tracking params — the old regex dropped these
+        {"href": "https://www.tiktok.com/@b/video/222?_r=1&_t=zzz", "author": "b", "views": "900"},
+        {"href": "/@c/photo/9"},  # not a video
         {"href": "/@d/video/333"},
+        {"href": "/tag/serverless"},  # tag link, no video id
     ]
     calls = _mock_http(monkeypatch, ING_TT, _tt_sidecar(json.dumps(posts)))
     # tag1: 111 new, 222 new, 333 dup; tag2: all dup
     db = _use_db(monkeypatch, _DB([[], [], [object()], [object()], [object()], [object()]]))
     assert await ING_TT._run() == {"new_candidates": 2}
     a, b = db.added
-    assert a.post_id == "/@a/video/111"
+    assert a.post_id == "https://www.tiktok.com/@a/video/111"
+    assert a.author_handle == "a"
     assert a.meta_data == {"views": 12000, "viral": True, "source_tag": "serverless"}
+    assert b.post_id == "https://www.tiktok.com/@b/video/222"
     assert b.meta_data["viral"] is False
     browses = [json.loads(c.content)["url"] for c in calls if c.url.path == "/browse"]
     assert browses == ["https://www.tiktok.com/tag/serverless", "https://www.tiktok.com/tag/ai"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_tt_legacy_dedup(monkeypatch):
+    """A row stored pre-permalink (/@u/video/<id>) is not re-ingested."""
+    monkeypatch.setattr(ING_TT.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("TIKTOK_TARGET_TAGS", "one")
+    posts = [{"href": "/@a/video/111", "author": "a"}]
+    _mock_http(monkeypatch, ING_TT, _tt_sidecar(json.dumps(posts)))
+    db = _use_db(monkeypatch, _DB([[object()]]))  # legacy-form row already exists
+    assert await ING_TT._run() == {"new_candidates": 0}
+    assert db.added == []
+
+
+@pytest.mark.asyncio
+async def test_ingest_tt_blocked_wall(monkeypatch):
+    monkeypatch.setattr(ING_TT.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("TIKTOK_TARGET_TAGS", "one,two")
+    _mock_http(monkeypatch, ING_TT, _tt_sidecar(blocked=True))
+    _use_db(monkeypatch, _DB())
+    assert await ING_TT._run() == {"skipped": "tiktok session blocked: login-or-captcha wall", "new_candidates": 0}
+
+
+@pytest.mark.asyncio
+async def test_ingest_tt_state_fallback(monkeypatch):
+    """Empty DOM pass → items recovered from SIGI_STATE JSON blob."""
+    monkeypatch.setattr(ING_TT.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("TIKTOK_TARGET_TAGS", "one")
+    sigi = {
+        "ItemModule": {
+            "444": {"id": "444", "desc": "state vid", "author": "carol", "stats": {"playCount": 7700}},
+            "555": {"id": "555", "desc": "obj author", "author": {"uniqueId": "dan"}},
+            "x": {"id": "notanid", "author": "no"},
+        }
+    }
+    universal = {
+        "__DEFAULT_SCOPE__": {
+            "webapp.tag-detail": {
+                "itemList": [{"id": "666", "authorName": "erin", "statsV2": {"playCount": 12}}],
+            }
+        }
+    }
+    state = json.dumps([json.dumps(sigi), json.dumps(universal)])
+    _mock_http(monkeypatch, ING_TT, _tt_sidecar("[]", state_result=state))
+    db = _use_db(monkeypatch, _DB([[], [], []]))
+    assert await ING_TT._run() == {"new_candidates": 3}
+    assert [r.post_id for r in db.added] == [
+        "https://www.tiktok.com/@carol/video/444",
+        "https://www.tiktok.com/@dan/video/555",
+        "https://www.tiktok.com/@erin/video/666",
+    ]
+    assert db.added[0].meta_data["views"] == 7700 and db.added[0].meta_data["viral"] is True
+    assert db.added[1].meta_data["views"] == 0
+
+
+@pytest.mark.asyncio
+async def test_ingest_tt_browse_failure_continues(monkeypatch):
+    """A tag page that refuses to load is skipped, not fatal."""
+    monkeypatch.setattr(ING_TT.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("TIKTOK_TARGET_TAGS", "dead,alive")
+    posts = [{"href": "/@a/video/111", "author": "a"}]
+    _mock_http(monkeypatch, ING_TT, _tt_sidecar(json.dumps(posts), browse_fails=lambda u: "dead" in u))
+    db = _use_db(monkeypatch, _DB([[]]))
+    assert await ING_TT._run() == {"new_candidates": 1}
+    assert db.added[0].meta_data["source_tag"] == "alive"
+
+
+@pytest.mark.asyncio
+async def test_ingest_tt_unparseable_extract_falls_back(monkeypatch):
+    """Broken EXTRACT_JS output drops to the state-blob lane."""
+    monkeypatch.setattr(ING_TT.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("TIKTOK_TARGET_TAGS", "one")
+    state = json.dumps([json.dumps({"ItemModule": {"7": {"id": "7", "author": "g"}}})])
+    _mock_http(monkeypatch, ING_TT, _tt_sidecar("{broken", state_result=state))
+    db = _use_db(monkeypatch, _DB([[]]))
+    assert await ING_TT._run() == {"new_candidates": 1}
+    assert db.added[0].post_id == "https://www.tiktok.com/@g/video/7"
 
 
 @pytest.mark.asyncio
@@ -803,6 +899,49 @@ async def test_ingest_tt_default_tags_empty_eval(monkeypatch):
     _use_db(monkeypatch, _DB())
     assert await ING_TT._run() == {"new_candidates": 0}
     assert sum(1 for c in calls if c.url.path == "/browse") == 3  # capped
+
+
+def test_tt_canonical_video_url_and_legacy():
+    cv = ING_TT.canonical_video_url
+    assert cv("") is None
+    assert cv("/@u.ser/video/123") == "https://www.tiktok.com/@u.ser/video/123"
+    assert cv("https://www.tiktok.com/@u/video/123?_r=1&_t=x") == "https://www.tiktok.com/@u/video/123"
+    assert cv("/@u/photo/1") is None
+    assert cv("/tag/x") is None
+    assert cv("/@u/video/abc") is None  # non-numeric id
+    assert cv("/@" + "x" * 100 + "/video/1") is None  # permalink over the column cap
+    assert ING_TT.legacy_post_id("/@u/video/123") == "/@u/video/123"
+    assert ING_TT.legacy_post_id("https://www.tiktok.com/@u/video/123?x=1") == "/@u/video/123"
+    assert ING_TT.legacy_post_id("/tag/x") == ""
+
+
+def test_tt_posts_from_state_fixtures():
+    assert ING_TT._posts_from_state(None) == []
+    assert ING_TT._posts_from_state("not-json") == []
+    assert ING_TT._posts_from_state(json.dumps({"o": 1})) == []  # not a list
+    assert ING_TT._posts_from_state(json.dumps(["{broken"])) == []  # bad blob skipped
+    items = ING_TT._posts_from_state(json.dumps([json.dumps({"ItemModule": {"1": {"id": "1", "author": "h", "stats": {"playCount": 5}}}})]))
+    assert items == [{"href": "/@h/video/1", "author": "h", "pid": "1", "txt": "", "views": "5"}]
+
+
+def test_tt_state_item_edge_cases():
+    si = ING_TT._state_item
+    assert si("not-a-dict") is None
+    assert si({"id": "abc", "author": "h"}) is None  # non-numeric id
+    assert si({"id": "1"}) is None  # no author at all
+    assert si({"id": "1", "author": {"name": "no-uid"}}) is None  # author obj without uniqueId/id
+    assert si({"id": "1", "author": 42}) is None  # non-str author survives
+    assert si({"id": "1", "stats": "broken", "author": "h"})["views"] == "0"  # non-dict stats
+
+
+def test_tt_walk_state_depth_guard():
+    deep = cur = {}
+    for _ in range(20):
+        cur["n"] = {}
+        cur = cur["n"]
+    cur["id"] = "9"
+    cur["author"] = "deep"
+    assert ING_TT._posts_from_state(json.dumps([json.dumps(deep)])) == []
 
 
 # ── tiers + ledger ─────────────────────────────────────────────────────
