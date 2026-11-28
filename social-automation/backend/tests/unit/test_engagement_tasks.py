@@ -448,7 +448,7 @@ async def test_ingest_x_timeline(monkeypatch):
     import app.core.security as sec
 
     monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
-    acct = SimpleNamespace(access_token_enc="e", meta_data={"user_id": "u9"})
+    acct = SimpleNamespace(access_token_enc="e", account_id="9", meta_data={"user_id": "9"})
     tweets = [
         {"id": "t1", "author_id": "a1", "text": "hello", "created_at": "2026-10-01T10:00:00Z"},
         {"id": "t2", "created_at": "2026-10-01T11:00:00Z"},
@@ -456,7 +456,7 @@ async def test_ingest_x_timeline(monkeypatch):
     calls = _mock_http(monkeypatch, ING_X, lambda r: httpx.Response(200, json={"data": tweets}))
     db = _use_db(monkeypatch, _DB([[acct], [], [SimpleNamespace()]]))
     assert await ING_X._x() == {"new_candidates": 1}
-    assert calls[0].url.path == "/2/users/u9/timelines/reverse_chronological"
+    assert calls[0].url.path == "/2/users/9/timelines/reverse_chronological"
     row = db.added[0]
     assert (row.platform, row.author_handle, row.post_id, row.post_text) == ("twitter", "a1", "t1", "hello")
     assert row.posted_at == dt.datetime(2026, 10, 1, 10, tzinfo=dt.UTC)
@@ -464,6 +464,65 @@ async def test_ingest_x_timeline(monkeypatch):
     _mock_http(monkeypatch, ING_X, lambda r: httpx.Response(429))
     _use_db(monkeypatch, _DB([[acct]]))
     assert await ING_X._x() == {"error": "x timeline 429"}
+
+
+@pytest.mark.asyncio
+async def test_ingest_x_user_id_fallback_chain(monkeypatch):
+    """meta_data.user_id missing → numeric account_id resolves + persists."""
+    import app.core.security as sec
+
+    monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
+    acct = SimpleNamespace(access_token_enc="e", account_id="4242", meta_data={})
+    calls = _mock_http(monkeypatch, ING_X, lambda r: httpx.Response(200, json={"data": []}))
+    db = _use_db(monkeypatch, _DB([[acct]]))
+    assert await ING_X._x() == {"new_candidates": 0}
+    assert calls[0].url.path == "/2/users/4242/timelines/reverse_chronological"
+    assert acct.meta_data["user_id"] == "4242"  # persisted — resolved once
+    assert db.commits >= 1
+
+    # /2/users/me fallback when nothing else resolves, also persisted
+    acct2 = SimpleNamespace(access_token_enc="e", account_id="not-numeric", meta_data=None)
+
+    def h(req):
+        if req.url.path == "/2/users/me":
+            return httpx.Response(200, json={"data": {"id": "77"}})
+        return httpx.Response(200, json={"data": []})
+
+    calls = _mock_http(monkeypatch, ING_X, h)
+    _use_db(monkeypatch, _DB([[acct2]]))
+    assert await ING_X._x() == {"new_candidates": 0}
+    assert calls[0].url.path == "/2/users/me"
+    assert calls[1].url.path == "/2/users/77/timelines/reverse_chronological"
+    assert acct2.meta_data["user_id"] == "77"
+
+
+@pytest.mark.asyncio
+async def test_ingest_x_no_user_id(monkeypatch):
+    """Nothing resolvable → clear error, no /users/None/ request."""
+    import app.core.security as sec
+
+    monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
+    acct = SimpleNamespace(access_token_enc="e", account_id="not-numeric", meta_data={})
+    calls = _mock_http(monkeypatch, ING_X, lambda r: httpx.Response(401))
+    _use_db(monkeypatch, _DB([[acct]]))
+    assert await ING_X._x() == {"error": "no x user id — set meta_data.user_id or a numeric account_id"}
+    assert all("users/None" not in c.url.path for c in calls)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [401, 403])
+async def test_ingest_x_forbidden_records_last_error(monkeypatch, status):
+    """401/403 → graceful error + last_error recorded on the account."""
+    import app.core.security as sec
+
+    monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
+    acct = SimpleNamespace(access_token_enc="e", account_id="9", meta_data={})
+    _mock_http(monkeypatch, ING_X, lambda r: httpx.Response(status))
+    db = _use_db(monkeypatch, _DB([[acct]]))
+    out = await ING_X._x()
+    assert out == {"error": f"x timeline {status} (token lacks access — re-auth needed)"}
+    assert acct.meta_data["last_error"] == out["error"]
+    assert db.commits == 2  # user_id persist + last_error persist
 
 
 # ── Facebook groups ingest ─────────────────────────────────────────────
