@@ -550,8 +550,7 @@ def test_sweep_no_dead_posts_leaves_targets(monkeypatch):
 # ── sweep: transient storage-skip targets ───────────────────────────────
 
 
-def _skipped_target(post_id, error="Post media incomplete: only 0/1 media assets "
-                    "could be resolved from storage", account_id=None):
+def _skipped_target(post_id, error="Post media incomplete: only 0/1 media assets could be resolved from storage", account_id=None):
     return SimpleNamespace(
         post_id=post_id,
         status="skipped",

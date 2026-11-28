@@ -62,6 +62,8 @@ def _cf_token() -> str:
         if tok:
             return tok
     return ""
+
+
 DMR_BASE_URL = os.getenv("DMR_BASE_URL", "http://host.docker.internal:12435")
 DEFAULT_MODEL = os.getenv("MESSENGER_AI_MODEL", "@cf/meta/llama-4-scout-17b-16e-instruct")
 

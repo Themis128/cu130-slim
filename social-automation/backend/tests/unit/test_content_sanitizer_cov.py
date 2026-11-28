@@ -37,5 +37,5 @@ def test_unwrap_embedded_json():
     blob = '{"text": "raw\nnewline body", "hashtags": ["x"]}'
     assert "raw\nnewline body" == CS.sanitize_post_text(blob)
     assert CS.sanitize_post_text('{"content": "alt key"}') == "alt key"
-    assert CS.sanitize_post_text('{not json brace}') == '{not json brace}'
+    assert CS.sanitize_post_text("{not json brace}") == "{not json brace}"
     assert CS.sanitize_post_text("plain copy") == "plain copy"
