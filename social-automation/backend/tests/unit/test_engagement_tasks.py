@@ -468,6 +468,22 @@ async def test_ingest_x_timeline(monkeypatch):
 # ── Facebook groups ingest ─────────────────────────────────────────────
 
 
+def _fb_bridge(posts, logged_out=False, start_status=200, nav_status=200):
+    def h(req):
+        if req.url.path == "/session/start":
+            return httpx.Response(start_status, json={})
+        if req.url.path == "/session/navigate":
+            return httpx.Response(nav_status, json={})
+        if req.url.path == "/session/evaluate":
+            expr = json.loads(req.content)["expression"]
+            if expr == ING_FB.LOGGED_OUT_JS:
+                return httpx.Response(200, json={"result": logged_out})
+            return httpx.Response(200, json={"result": posts})
+        return httpx.Response(200, json={})
+
+    return h
+
+
 @pytest.mark.asyncio
 async def test_ingest_fb_no_groups(monkeypatch):
     monkeypatch.setenv("FACEBOOK_GROUP_URLS", " , ")
@@ -482,22 +498,59 @@ async def test_ingest_fb_browser_busy(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_ingest_fb_bridge_refuses_start(monkeypatch):
+    # 409 "Browser busy with twitter session" used to be ignored → silent zero rows
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge("[]", start_status=409))
+    assert await ING_FB._run() == {"skipped": "browser busy: HTTP 409"}
+    assert calls[0].headers["x-platform"] == "facebook"
+    assert json.loads(calls[0].content) == {"platform": "facebook"}  # no force=True tear-down
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_navigate_refused(monkeypatch):
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    _mock_http(monkeypatch, ING_FB, _fb_bridge("[]", nav_status=409))
+    _use_db(monkeypatch, _DB())
+    assert await ING_FB._run() == {"skipped": "browser busy: HTTP 409", "new_candidates": 0}
+
+
+@pytest.mark.asyncio
+async def test_ingest_fb_logged_out(monkeypatch):
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    _mock_http(monkeypatch, ING_FB, _fb_bridge("[]", logged_out=True))
+    _use_db(monkeypatch, _DB())
+    assert await ING_FB._run() == {"skipped": "facebook session logged out", "new_candidates": 0}
+
+
+@pytest.mark.asyncio
 async def test_ingest_fb_groups(monkeypatch):
     monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
     monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a,https://fb.com/groups/b?x=1")
     posts = [
-        {"href": "/groups/a/posts/111", "author": "Ana", "txt": "t" * 50},
+        {"href": "/groups/a/posts/111/?__cft__[0]=AZtoken", "author": "Ana", "txt": "t" * 50},
         {"href": "/permalink.php?story_fbid=222&id=1", "author": "Bo", "txt": "u"},
         {"href": "/groups/a/posts/333", "author": "Dup", "txt": "dup"},
+        {"href": "/groups/a/?multi_permalinks=444&x=1", "author": "Di", "txt": "d"},
+        {"href": "/cloudless.gr/posts/pfbid0abc", "author": "Page", "txt": "p"},
+        {"href": "/permalink.php?story_fbid=555", "author": "Ed", "txt": "e"},
         {"href": "", "author": "", "txt": ""},
         {"href": "https://x/other-link", "author": "Cy"},
+        {"href": "/profile.php?__cft__[0]=tok", "author": "Profile"},
     ]
-    calls = _mock_http(monkeypatch, ING_FB, _bridge(json.dumps(posts)))
-    # per group: lookups for 111, 222, 333 (dup), other-link; 2nd group all dups
-    db = _use_db(monkeypatch, _DB([[], [], [object()], [], [object()], [object()], [object()], [object()]]))
+    calls = _mock_http(monkeypatch, ING_FB, _fb_bridge(json.dumps(posts)))
+    # group a: 111,222 new, 333 dup, 444, pfbid, 555 new; group b: every lookup dups
+    db = _use_db(monkeypatch, _DB([[], [], [object()], [], [], []] + [[object()]] * 6))
     out = await ING_FB._run()
-    assert out == {"new_candidates": 3, "groups": 2}
-    assert [r.post_id for r in db.added] == ["111", "222&id=1", "https://x/other-link"]
+    assert out == {"new_candidates": 5, "groups": 2, "no_permalink": 4}
+    assert [r.post_id for r in db.added] == [
+        "https://www.facebook.com/groups/a/posts/111/",
+        "https://www.facebook.com/permalink.php?story_fbid=222&id=1",
+        "https://www.facebook.com/groups/a/posts/444/",
+        "https://www.facebook.com/cloudless.gr/posts/pfbid0abc/",
+        "https://www.facebook.com/permalink.php?story_fbid=555",
+    ]
     assert db.added[0].author_name == "Ana" and db.added[0].platform == "facebook"
     navs = [json.loads(c.content)["url"] for c in calls if c.url.path == "/session/navigate"]
     assert navs == [
@@ -510,9 +563,21 @@ async def test_ingest_fb_groups(monkeypatch):
 async def test_ingest_fb_empty_eval(monkeypatch):
     monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
     monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
-    _mock_http(monkeypatch, ING_FB, _bridge(None))
+    _mock_http(monkeypatch, ING_FB, _fb_bridge(None))
     _use_db(monkeypatch, _DB())
-    assert await ING_FB._run() == {"new_candidates": 0, "groups": 1}
+    assert await ING_FB._run() == {"new_candidates": 0, "groups": 1, "no_permalink": 0}
+
+
+def test_fb_canonical_permalink_and_legacy_ids():
+    cp = ING_FB.canonical_permalink
+    assert cp("") is None
+    assert cp("/groups/g.1/permalink/99/") == "https://www.facebook.com/groups/g.1/posts/99/"
+    assert cp("/groups/g/?sorting=x&multi_permalinks=7") == "https://www.facebook.com/groups/g/posts/7/"
+    assert cp("https://www.facebook.com/someone/posts/pfbid1?comment_id=3") == "https://www.facebook.com/someone/posts/pfbid1/"
+    assert cp("/groups/" + "x" * 130 + "/posts/1") is None
+    assert cp("/photo.php?fbid=1") is None
+    assert ING_FB.legacy_post_id("/groups/a/posts/111/?x=1") == "111"
+    assert ING_FB.legacy_post_id("https://x/other-link") == "https://x/other-link"
 
 
 # ── Instagram feed ingest ──────────────────────────────────────────────
