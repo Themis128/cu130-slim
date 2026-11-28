@@ -225,7 +225,7 @@ def build_3c_prompt(
     pinned_block = ""
     if pinned_media:
         pinned_block = (
-            "- PINNED MEDIA: the ingest data shows the author has pinned media " f"({str(pinned_media)[:300]}). You may reference it once, accurately.\n"
+            f"- PINNED MEDIA: the ingest data shows the author has pinned media ({str(pinned_media)[:300]}). You may reference it once, accurately.\n"
         )
     return f"""Write a LinkedIn comment replying to {author_name}'s post. Rules:
 {override}{pinned_block}- COMPLIMENT one specific point (quote or paraphrase it — prove you read it)

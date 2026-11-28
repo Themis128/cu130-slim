@@ -202,9 +202,7 @@ def test_version_sunset_same_month_next_year():
 
 
 def test_collect_linkedin_versions_finds_literals_and_constants(tmp_path):
-    (tmp_path / "svc.py").write_text(
-        'HDRS = {"Linkedin-Version": "202610"}\n', encoding="utf-8"
-    )
+    (tmp_path / "svc.py").write_text('HDRS = {"Linkedin-Version": "202610"}\n', encoding="utf-8")
     li = tmp_path / "linkedin_foo.py"
     li.write_text('API_VERSION = "202604"\n', encoding="utf-8")
     other = tmp_path / "other_api.py"
@@ -234,9 +232,9 @@ async def test_check_version_sunset_alerts_only_inside_runway(monkeypatch):
         task,
         "_collect_linkedin_versions",
         lambda: {
-            "202610": ["app/services/x.py"],   # sunsets 2027-10-15 — outside runway
-            "299912": ["app/services/y.py"],   # far future — outside runway
-            "202312": ["app/services/z.py"],   # past nominal sunset — skipped
+            "202610": ["app/services/x.py"],  # sunsets 2027-10-15 — outside runway
+            "299912": ["app/services/y.py"],  # far future — outside runway
+            "202312": ["app/services/z.py"],  # past nominal sunset — skipped
         },
     )
     stats = {"version_alerts": 0}

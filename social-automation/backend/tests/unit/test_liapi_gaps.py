@@ -181,10 +181,7 @@ async def test_create_comment_v2_fallback(client):
 @pytest.mark.asyncio
 async def test_create_comment_group_post_thread_urn_retry(client):
     """Group posts 400 with 'actual threadUrn: urn:li:groupPost:…' — retry once."""
-    bad = (
-        '{"message":"Provided threadUrn: urn:li:activity:111 is not the same as '
-        'the actual threadUrn: urn:li:groupPost:961087-222","status":400}'
-    )
+    bad = '{"message":"Provided threadUrn: urn:li:activity:111 is not the same as the actual threadUrn: urn:li:groupPost:961087-222","status":400}'
     _use(
         _Resp(400, {}, text=bad),
         _Resp(200, {"id": "comment-9"}),

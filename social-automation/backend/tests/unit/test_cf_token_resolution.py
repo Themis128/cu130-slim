@@ -4,6 +4,7 @@ Covers resolve_cf_token() in core/config.py and the Settings backfill
 validator — the absent-token shadowing failure mode where a valid token
 provisioned under an alternate name never reached consumers.
 """
+
 import os
 from unittest.mock import patch
 

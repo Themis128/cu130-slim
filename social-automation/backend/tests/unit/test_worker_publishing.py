@@ -1755,11 +1755,13 @@ async def test_pq_run_budget_releases_unstarted_items(monkeypatch):
     """
     i1 = _qitem()
     i2 = _qitem()
-    db = _FakeDB([
-        _res(scalars_all=[i1, i2]),
-        _res(one=_post(id=i1.post_id)),
-        _res(one=_acct(id=i1.social_account_id)),
-    ])
+    db = _FakeDB(
+        [
+            _res(scalars_all=[i1, i2]),
+            _res(one=_post(id=i1.post_id)),
+            _res(one=_acct(id=i1.social_account_id)),
+        ]
+    )
     _patch_db(monkeypatch, db)
     monkeypatch.setattr(W, "_RUN_BUDGET_S", 0.0)
     await W._process_publish_queue_async()

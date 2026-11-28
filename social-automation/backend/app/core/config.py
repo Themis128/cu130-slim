@@ -936,6 +936,7 @@ def resolve_cf_token() -> str:
     Order: canonical first, then provisioning alternates.
     """
     import os as _os
+
     for name in ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AI_API_TOKEN", "CLOUDFLARE_WORKERS_AI_TOKEN"):
         tok = (_os.getenv(name, "") or "").strip()
         if tok:
