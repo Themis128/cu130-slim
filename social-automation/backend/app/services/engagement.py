@@ -55,6 +55,36 @@ def min_draft_score() -> int:
     return _env_int("DRAFT_MIN_SCORE", 65)
 
 
+# Platforms whose actor can actually perform a 'like'. Threads has no
+# like/repost API endpoint and skool is post-only, so extra likes are
+# never queued for them.
+LIKE_PLATFORMS = {"facebook", "linkedin", "instagram", "twitter", "tiktok"}
+
+
+def like_daily_cap(platform: str) -> int:
+    """ENGAGE_LIKE_DAILY_CAP — per-platform daily like ceiling (default 15).
+
+    A bare integer caps every platform; comma-separated ``platform=int``
+    pairs override per platform, e.g. ``facebook=30,instagram=10``.
+    """
+    raw = (os.environ.get("ENGAGE_LIKE_DAILY_CAP") or "").strip()
+    if not raw:
+        return 15
+    if "=" in raw:
+        for part in raw.split(","):
+            key, _, val = part.partition("=")
+            if key.strip() == platform:
+                try:
+                    return max(0, int(val.strip()))
+                except ValueError:
+                    return 15
+        return 15
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 15
+
+
 def quality_gate(text: str, platform: str, floor: int | None = None) -> tuple[bool, int, int]:
     """SEO + NLP floor for auto-engage — both scores must clear the minimum.
 
@@ -320,6 +350,31 @@ async def queue_engagement(candidate: EngagementCandidate, db) -> dict:
     if candidate.platform == "tiktok" and (candidate.meta_data or {}).get("viral"):
         action_name = "duet_flag"
         gated = True
+
+    # 'like' is first-class and auto-dispatchable: a gated comment/repost
+    # still earns a low-risk like on the same post (on platforms whose actor
+    # supports it). Mass-liking is impossible — likes are capped per platform
+    # per 24h via ENGAGE_LIKE_DAILY_CAP (default 15).
+    want_like = action_name == "like" or (plan.action in ("comment", "repost") and candidate.platform in LIKE_PLATFORMS)
+    like_ok = False
+    if want_like:
+        likes_today = (
+            await db.execute(
+                select(func.count())
+                .select_from(EngagementAction)
+                .where(
+                    EngagementAction.platform == candidate.platform,
+                    EngagementAction.action == "like",
+                    EngagementAction.created_at > day_ago,
+                )
+            )
+        ).scalar() or 0
+        cap = like_daily_cap(candidate.platform)
+        if likes_today < cap:
+            like_ok = True
+        elif action_name == "like":
+            return {"skipped": f"like daily cap {cap} reached", "queued_for_tomorrow": True}
+
     row = EngagementAction(
         platform=candidate.platform,
         target_post_id=candidate.post_id,
@@ -331,5 +386,22 @@ async def queue_engagement(candidate: EngagementCandidate, db) -> dict:
         status="pending_human_gate" if gated else "pending",
     )
     db.add(row)
+    like_queued = False
+    if like_ok and action_name != "like":
+        db.add(
+            EngagementAction(
+                platform=candidate.platform,
+                target_post_id=candidate.post_id,
+                target_author=candidate.author_handle,
+                action="like",
+                score=plan.score,
+                jitter_seconds=plan.jitter_seconds,
+                status="pending",
+            )
+        )
+        like_queued = True
     await db.commit()
-    return {"queued": action_name, "score": plan.score, "needs_approval": gated}
+    out = {"queued": action_name, "score": plan.score, "needs_approval": gated}
+    if like_queued:
+        out["like_queued"] = True
+    return out
