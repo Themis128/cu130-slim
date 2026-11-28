@@ -128,8 +128,42 @@ async def _api_comment(action, db) -> dict | None:
         return None
 
 
+async def _guard_comment(action, db) -> str | None:
+    """Last-line check before a comment reaches LinkedIn.
+
+    Normalises stored LLM wrappers in place (``{"comment": ...}``, code
+    fences) and re-checks groundedness against the source post when the
+    candidate row is reachable. Returns a skip reason, or ``None``.
+    """
+    from app.services.engagement_grounding import groundedness_check, normalize_llm_comment
+
+    draft = normalize_llm_comment(action.comment_draft or "")
+    if draft is None:
+        return "malformed draft"
+    action.comment_draft = draft
+    source, pinned = "", None
+    if db is not None:
+        try:
+            from sqlalchemy import select
+
+            from app.models.engagement import EngagementCandidate
+
+            cand = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == action.target_post_id))).scalars().first()
+            if cand is not None:
+                source = getattr(cand, "post_text", "") or ""
+                pinned = (getattr(cand, "meta_data", None) or {}).get("pinned_media")
+        except Exception:  # noqa: BLE001 — grounding still runs on canned/empty source
+            logger.debug("[li-actor] candidate lookup failed", exc_info=True)
+    ok, reason = groundedness_check(draft, source, pinned_media=pinned)
+    return None if ok else f"ungrounded: {reason}"
+
+
 async def act(action, db) -> dict:
     if action.action == "comment" and action.comment_draft:
+        guard_reason = await _guard_comment(action, db)
+        if guard_reason:
+            logger.warning("[li-actor] comment blocked: %s", guard_reason)
+            return {"error": guard_reason, "skip": True}
         api_res = await _api_comment(action, db)
         if api_res is not None:
             return api_res

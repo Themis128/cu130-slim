@@ -26,6 +26,21 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
+def comment_require_approval() -> bool:
+    """COMMENT_REQUIRE_APPROVAL (default true): comments, reposts and
+    duet_flags always wait for a human click — AUTONOMY_LEVEL 2/3 can never
+    auto-post them. Set COMMENT_REQUIRE_APPROVAL=false to restore the old
+    autonomy-dial behaviour."""
+    return _env_bool("COMMENT_REQUIRE_APPROVAL", True)
+
+
 def min_engage_score() -> int:
     """SEO+NLP floor for inbound target posts (ENGAGE_MIN_SCORE, default 80)."""
     return _env_int("ENGAGE_MIN_SCORE", 80)
@@ -191,17 +206,37 @@ def classify_vector(author_bio: str, post_text: str) -> tuple[str, str]:
     )
 
 
-def build_3c_prompt(post_text: str, author_name: str, voice_hints: list[str], vector_override: str | None = None) -> str:
-    """Prompt for the DMR LLM to write a 3C comment — never generic."""
+def build_3c_prompt(
+    post_text: str,
+    author_name: str,
+    voice_hints: list[str],
+    vector_override: str | None = None,
+    pinned_media: dict | None = None,
+) -> str:
+    """Prompt for the DMR LLM to write a 3C comment — never generic.
+
+    ``pinned_media`` is the ingest-provided pinned-media payload. No
+    ingestor supplies one today (meta_data carries only source/actor/views),
+    so callers pass nothing and the prompt forbids pinned-post references
+    outright. The parameter exists so a future ingestor can opt in — the
+    prompt then allows ONE accurate reference to the real pinned asset.
+    """
     override = f"- VECTOR FOCUS: {vector_override}\n" if vector_override else ""
+    pinned_block = ""
+    if pinned_media:
+        pinned_block = (
+            "- PINNED MEDIA: the ingest data shows the author has pinned media " f"({str(pinned_media)[:300]}). You may reference it once, accurately.\n"
+        )
     return f"""Write a LinkedIn comment replying to {author_name}'s post. Rules:
-{override}
-- COMPLIMENT one specific point (quote or paraphrase it — prove you read it)
-- CONTRIBUTION: add one net-new expert insight or data point
+{override}{pinned_block}- COMPLIMENT one specific point (quote or paraphrase it — prove you read it)
+- CONTRIBUTION: add one net-new expert insight or a genuine question
 - CONVERSATION: end with an open question inviting reply
-- QUALIFIED-VIEW HOOK: where natural, seed a cliffhanger pointing to the
-  author's pinned media ("the 5s teardown in your pinned post nails this")
-  — drives >5s qualified views on the reader's own video assets
+- GROUNDING: refer ONLY to things actually present in the post text below.
+  Do NOT invent statistics, percentages, durations, product names, studies,
+  or personal experience ("in my experience", "studies show"). Never mention
+  a pinned post or pinned media unless the PINNED MEDIA rule above applies.
+  If you are unsure about a detail, ask a genuine question about something
+  the post states instead of guessing.
 - 15–45 words. Conversational, first-person. NO "Great post!", no filler,
   no emoji spam, no hashtags. Sound like a human colleague, not a bot.
 Author's brand voice: {voice_hints or "professional, technical"}
@@ -265,6 +300,19 @@ async def queue_engagement(candidate: EngagementCandidate, db) -> dict:
         ).scalar() or 0
         if this_hour >= 5:
             return {"skipped": "fb hourly comment cap (5/h)"}
+
+    # Defensive: a pre-drafted comment must be grounded in this post —
+    # canned hooks and invented stats never reach the gate queue.
+    if plan.comment_draft:
+        from app.services.engagement_grounding import groundedness_check
+
+        g_ok, g_reason = groundedness_check(
+            plan.comment_draft,
+            candidate.post_text or "",
+            pinned_media=(candidate.meta_data or {}).get("pinned_media"),
+        )
+        if not g_ok:
+            return {"skipped": f"ungrounded draft: {g_reason}"}
 
     # viral tiktok candidates surface as duet/stitch flags for the phone
     action_name = plan.action

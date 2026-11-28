@@ -19,6 +19,9 @@ x-worker-env: &worker-env
   # ModuleNotFoundError until /app was on PYTHONPATH.
   - PYTHONPATH=/app
   - AUTONOMY_LEVEL=${AUTONOMY_LEVEL:-0}
+  # Human gate for engagement comments/reposts — default true; AUTONOMY_LEVEL
+  # cannot bypass it. Set false only to restore level>=2 auto-posting.
+  - COMMENT_REQUIRE_APPROVAL=${COMMENT_REQUIRE_APPROVAL:-true}
   - DMR_BASE_URL=${DMR_BASE_URL:-http://ollama:11434/v1/chat/completions}
   - DMR_EMBED_URL=${DMR_EMBED_URL:-http://ollama:11434/v1/embeddings}
   - DMR_MODEL=${DMR_MODEL:-smollm2}

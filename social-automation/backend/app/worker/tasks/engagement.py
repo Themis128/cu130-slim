@@ -13,6 +13,28 @@ from app.worker._async import task_session
 logger = logging.getLogger(__name__)
 
 
+async def _preflight_comment(action, db) -> str | None:
+    """Last-line guard for a stored comment draft before any actor posts it.
+
+    Normalises LLM wrappers (``{"comment": ...}``, code fences) in place and
+    re-checks groundedness against the source post. Returns a skip reason,
+    or ``None`` when the draft is safe to post.
+    """
+    from app.models.engagement import EngagementCandidate
+    from app.services.engagement_grounding import groundedness_check, normalize_llm_comment
+
+    draft = normalize_llm_comment(action.comment_draft or "")
+    if draft is None:
+        return "malformed draft"
+    if draft != action.comment_draft:
+        action.comment_draft = draft
+    cand = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == action.target_post_id))).scalars().first()
+    source = getattr(cand, "post_text", "") or ""
+    pinned = (getattr(cand, "meta_data", None) or {}).get("pinned_media")
+    ok, reason = groundedness_check(draft, source, pinned_media=pinned)
+    return None if ok else f"ungrounded: {reason}"
+
+
 @shared_task(name="app.worker.tasks.engagement.dispatch_engagements", bind=True, max_retries=1)
 def dispatch_engagements(self, limit: int = 10):
     from app.worker._async import run_async
@@ -28,8 +50,10 @@ async def _run(limit: int):
     )
     from app.services.engagement import (
         build_3c_prompt,
+        comment_require_approval,
         queue_engagement,
     )
+    from app.services.engagement_grounding import groundedness_check, normalize_llm_comment
     from app.worker._async import task_session
 
     async with task_session() as db:
@@ -79,7 +103,9 @@ async def _run(limit: int):
             await db.commit()
 
         # auto-approve repost actions scoring >= the gate threshold — high-
-        # confidence reposts skip the human review queue (post_autoapprove pattern)
+        # confidence reposts skip the human review queue (post_autoapprove pattern).
+        # COMMENT_REQUIRE_APPROVAL (default on) disables the promotion:
+        # reposts are outward-facing and always need a human click.
         hi = (
             (
                 await db.execute(
@@ -91,9 +117,9 @@ async def _run(limit: int):
             .scalars()
             .all()
         )
-        for a in hi:
-            a.status = "approved"
-        if hi:
+        if hi and not comment_require_approval():
+            for a in hi:
+                a.status = "approved"
             await db.commit()
 
         # 2. draft 3C comments for gated comment actions
@@ -116,34 +142,62 @@ async def _run(limit: int):
 
             vector, override = classify_vector(cand.author_name + " " + cand.author_handle, cand.post_text)
             prompt = build_3c_prompt(
-                cand.post_text, cand.author_name or cand.author_handle, voice_hints=["professional", "technical", "direct"], vector_override=override
+                cand.post_text,
+                cand.author_name or cand.author_handle,
+                voice_hints=["professional", "technical", "direct"],
+                vector_override=override,
+                pinned_media=(cand.meta_data or {}).get("pinned_media"),
             )
             draft, seo, nlp = None, 0, 0
+            quality_ok, ground_reason = False, ""
             for attempt in range(2):
+                hint = ""
+                if attempt:
+                    hint = (
+                        f"\nPrevious draft scored SEO {seo}/100, NLP {nlp}/100"
+                        + (f" and failed grounding: {ground_reason}" if ground_reason else "")
+                        + " — raise both well above the floor by tightening wording "
+                        "and adding one concrete detail. Reference ONLY facts stated "
+                        "in the post; never invent stats, durations, product names, "
+                        "studies, or pinned-post references."
+                    )
                 resp = await call_dmr_chat(
-                    prompt
-                    + (
-                        f"\nPrevious draft scored SEO {seo}/100, NLP {nlp}/100 — "
-                        "raise both well above the floor by tightening wording "
-                        "and adding one concrete detail."
-                        if attempt
-                        else ""
-                    ),
+                    prompt + hint,
                     platform="linkedin",
                     temperature=0.6,
                     max_tokens=120,
                 )
-                draft = (resp.get("text") or "").strip().strip('"') or None
+                draft = normalize_llm_comment(resp.get("text") or "")
                 if not draft:
                     break
-                ok, seo, nlp = quality_gate(draft, a.platform, floor=min_draft_score())
+                quality_ok, seo, nlp = quality_gate(draft, a.platform, floor=min_draft_score())
+                ground_reason = ""
+                ok = quality_ok
+                if quality_ok:
+                    ok, ground_reason = groundedness_check(
+                        draft,
+                        cand.post_text or "",
+                        pinned_media=(cand.meta_data or {}).get("pinned_media"),
+                    )
                 if ok:
                     break
             a.comment_draft = draft
             if draft and not ok:
-                logger.info("engagement draft failed quality gate: seo=%s nlp=%s post=%s", seo, nlp, a.target_post_id)
-                a.status = "quality_failed"
-                a.comment_draft = None
+                if not quality_ok:
+                    logger.info("engagement draft failed quality gate: seo=%s nlp=%s post=%s", seo, nlp, a.target_post_id)
+                    a.status = "quality_failed"
+                    a.comment_draft = None
+                else:
+                    # Groundedness failed after the retry — park the row for
+                    # audit instead of letting an invented detail reach a human
+                    # or (worse) an auto-approved actor.
+                    md = dict(a.meta_data or {})
+                    md["skip_reason"] = f"ungrounded: {ground_reason}"
+                    md["rejected_draft"] = draft
+                    a.meta_data = md
+                    a.status = "skipped"
+                    a.comment_draft = None
+                    logger.info("engagement draft failed grounding: %s post=%s", ground_reason, a.target_post_id)
         await db.commit()
 
         # real-time per-item gate pings — dedicated channel webhook with
@@ -238,6 +292,25 @@ async def _run(limit: int):
                 r.status = "pending_actor"
                 failed.append(f"{r.platform}:no-actor")
                 continue
+            # Human gate: with COMMENT_REQUIRE_APPROVAL on (default), gated
+            # actions only reach an actor when a human approved them via
+            # POST /engagement/{id}/approve (stamps meta_data.approved_via).
+            if comment_require_approval() and r.action in ("comment", "repost", "duet_flag") and (r.meta_data or {}).get("approved_via") != "human":
+                r.status = "pending_human_gate"
+                continue
+            # Last-line draft guard: normalise stored wrappers and re-check
+            # grounding against the source post before any actor posts it.
+            if r.action == "comment" and r.comment_draft:
+                guard_reason = await _preflight_comment(r, db)
+                if guard_reason:
+                    md = dict(r.meta_data or {})
+                    md["skip_reason"] = guard_reason
+                    md["rejected_draft"] = r.comment_draft
+                    r.meta_data = md
+                    r.status = "skipped"
+                    r.comment_draft = None
+                    failed.append(f"{r.target_author}:{guard_reason[:60]}")
+                    continue
             res = await actor(r, db)
             if res.get("ok"):
                 r.status = "acted"

@@ -41,10 +41,27 @@ Files: `services/engagement.py`, `models/engagement.py`,
   posts, post_id dedup, lone-surrogate strip (asyncpg rejects them).
 - Stale `scored=true` candidates are never re-evaluated — reset
   `scored=false` for candidates without actions to re-queue under new rules.
+- Groundedness gate (2026-11-28, `services/engagement_grounding.py`):
+  drafts are rejected when they contain canned phrases (the old prompt's
+  copyable "5s teardown in your pinned post nails this" hook is gone from
+  `build_3c_prompt`), reference pinned media no ingestor provides,
+  invent numbers/percentages/durations/entities absent from the post
+  text, or make unsourced "in my experience / studies show" claims.
+  Failing drafts retry once, then the action parks as `skipped` with
+  `meta_data.skip_reason` + `rejected_draft` for audit. The same check
+  re-runs in dispatch and inside `linkedin_actor` before posting.
+- `normalize_llm_comment` unwraps `{"comment": ...}` JSON / code-fence /
+  `Comment:`-label LLM output before it is stored or posted.
 
 ## Human gates
 
 - Comments + reposts always `pending_human_gate` — approve before act.
+- `COMMENT_REQUIRE_APPROVAL` (default **true**) makes the human gate
+  non-bypassable: `AUTONOMY_LEVEL` 2/3 can never auto-approve or dispatch
+  comment/repost/duet_flag rows — only likes stay automatic. The approve
+  API stamps `meta_data.approved_via="human"`; dispatch refuses gated
+  actions without it. To restore auto-posting set
+  `COMMENT_REQUIRE_APPROVAL=false` plus `AUTONOMY_LEVEL=2` or `3`.
 - Sentiment kill-switch (job loss, health, grief) — auto-skip, no override.
 - Sidecar `rate_limited` — tasks skip cleanly; never force.
 
