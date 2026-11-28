@@ -606,3 +606,130 @@ async def test_mark_project_testimonial_no_ask_no_stamp(monkeypatch):
     monkeypatch.setattr(A, "get_session_factory", lambda: _factory(db))
     hit = await E._mark_project_testimonial("c@x.co", {"subject": "hi", "message_id": "m", "uid": "1"})
     assert hit is False
+
+
+# ── budget ordering: already-marked items must not consume the call budget ──
+
+
+def _espo_lead(lid, **kw):
+    d = {
+        "id": lid,
+        "name": f"Lead {lid}",
+        "emailAddress": f"{lid}@gmail.com",
+        "website": None,
+        "description": "we need marketing help for our shop",
+        "status": "New",
+        "createdAt": "2026-11-01T00:00:00Z",
+    }
+    d.update(kw)
+    return d
+
+
+def _parent_id(where):
+    for w in where or []:
+        if isinstance(w, dict) and w.get("attribute") == "parentId":
+            return w.get("value")
+    return None
+
+
+@pytest.mark.asyncio
+async def test_triage_espo_marked_leads_do_not_consume_budget(monkeypatch):
+    """N already-triaged Espo leads + 1 new lead with budget=N → new lead triaged."""
+    marked = {"m1", "m2", "m3"}
+    leads = [_espo_lead(i) for i in sorted(marked)] + [_espo_lead("new1")]
+
+    async def _list(entity, where=None, **kw):
+        if entity == "Lead":
+            return leads
+        if entity == "Note":
+            return [{"id": "n", "post": f"{P.TRIAGE_MARKER} services=seo"}] if _parent_id(where) in marked else []
+        return []
+
+    async def _note(lid, text):
+        return True
+
+    monkeypatch.setattr(P.espo, "list_all", _list)
+    monkeypatch.setattr(P.espo, "add_lead_note", _note)
+    stats = await P._triage_espo_leads(_DB(), uuid.uuid4(), budget=len(marked))
+    assert stats["triaged"] == 1 and stats["spent"] == 1
+    assert stats["skipped"] == len(marked) and stats["deferred"] == 0
+
+
+@pytest.mark.asyncio
+async def test_triage_espo_over_budget_counts_deferred(monkeypatch):
+    """Leads that still need triage past the count cap are deferred, not skipped."""
+    leads = [_espo_lead("a1"), _espo_lead("a2")]
+
+    async def _list(entity, where=None, **kw):
+        return leads if entity == "Lead" else []
+
+    async def _note(lid, text):
+        return True
+
+    monkeypatch.setattr(P.espo, "list_all", _list)
+    monkeypatch.setattr(P.espo, "add_lead_note", _note)
+    stats = await P._triage_espo_leads(_DB(), uuid.uuid4(), budget=1)
+    assert stats["triaged"] == 1 and stats["spent"] == 1
+    assert stats["deferred"] == 1 and stats["skipped"] == 0
+
+
+@pytest.mark.asyncio
+async def test_post_consult_marked_opps_do_not_consume_budget(monkeypatch):
+    """N already-followed-up opps + 1 new consult with budget=N → mail sent."""
+    monkeypatch.setattr(P, "get_settings", lambda: _settings(AGENCY_POST_CONSULT_MAX_PER_RUN=3))
+    monkeypatch.setattr(P.espo, "configured", lambda: True)
+    sent = _mail_capture(monkeypatch)
+    marked = {"m1", "m2", "m3"}
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    opps = [_opp(id=m, stage=P.CONSULT_STAGE, closeDate=yesterday) for m in sorted(marked)]
+    opps.append(_opp(id="new1", name="Fresh consult", stage=P.CONSULT_STAGE, closeDate=yesterday))
+
+    async def _list(entity, where=None, **kw):
+        if entity == "Opportunity":
+            return opps
+        if entity == "Note":
+            return [{"id": "n", "post": f"{P.POST_CONSULT_MARKER} sent"}] if _parent_id(where) in marked else []
+        return []
+
+    async def _espo_get(path, params=None):
+        return {"list": [{"id": "c1", "name": "Kostas", "emailAddress": "k@acme.example"}]}
+
+    async def _note(oid, text, *, entity="Lead"):
+        return True
+
+    monkeypatch.setattr(P.espo, "list_all", _list)
+    monkeypatch.setattr(P.espo, "espo_get", _espo_get)
+    monkeypatch.setattr(P.espo, "add_lead_note", _note)
+    r = await P.post_consult_sweep(session_factory=_factory(_DB()))
+    assert r["sent"] == 1 and r["spent"] == 1
+    assert r["skipped"] == len(marked) and r["deferred"] == 0
+    assert sent and sent[0]["to_addrs"] == ["k@acme.example"]
+
+
+@pytest.mark.asyncio
+async def test_post_consult_over_budget_counts_deferred(monkeypatch):
+    """Opps that still need the follow-up past the cap are deferred."""
+    monkeypatch.setattr(P, "get_settings", lambda: _settings(AGENCY_POST_CONSULT_MAX_PER_RUN=1))
+    monkeypatch.setattr(P.espo, "configured", lambda: True)
+    _mail_capture(monkeypatch)
+    yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+    opps = [
+        _opp(id="p1", stage=P.CONSULT_STAGE, closeDate=yesterday),
+        _opp(id="p2", stage=P.CONSULT_STAGE, closeDate=yesterday),
+    ]
+
+    async def _list(entity, where=None, **kw):
+        return opps if entity == "Opportunity" else []
+
+    async def _espo_get(path, params=None):
+        return {"list": [{"id": "c1", "name": "K", "emailAddress": "k@acme.example"}]}
+
+    async def _note(oid, text, *, entity="Lead"):
+        return True
+
+    monkeypatch.setattr(P.espo, "list_all", _list)
+    monkeypatch.setattr(P.espo, "espo_get", _espo_get)
+    monkeypatch.setattr(P.espo, "add_lead_note", _note)
+    r = await P.post_consult_sweep(session_factory=_factory(_DB()))
+    assert r["sent"] == 1 and r["spent"] == 1
+    assert r["deferred"] == 1 and r["skipped"] == 0

@@ -198,10 +198,12 @@ async def _triage_espo_leads(
         if exists:
             stats["skipped"] += 1
             continue
-        if _budget_exhausted(stats, budget, deadline):
+        # The marker check below is gated by the wall-clock deadline only —
+        # already-triaged leads must not consume the count budget, or they
+        # would starve new leads out of every sweep.
+        if deadline is not None and time.monotonic() > deadline:
             stats["deferred"] += 1
             continue
-        stats["spent"] += 1
         notes = await espo.list_all(
             "Note",
             select=["id", "post"],
@@ -214,6 +216,10 @@ async def _triage_espo_leads(
         if any(TRIAGE_MARKER in (n.get("post") or "") for n in notes):
             stats["skipped"] += 1
             continue
+        if _budget_exhausted(stats, budget, deadline):
+            stats["deferred"] += 1
+            continue
+        stats["spent"] += 1
 
         blob = _lead_blob(lead)
         ranked = classify_services(blob)
@@ -1341,13 +1347,19 @@ async def post_consult_sweep(*, session_factory=None) -> dict[str, Any]:
             oid = opp.get("id") or ""
             if not oid:
                 continue
+            # Marker check is deadline-gated only — already-followed-up opps
+            # must not consume the count budget or new consults would be
+            # deferred forever.
+            if deadline is not None and time.monotonic() > deadline:
+                stats["deferred"] += 1
+                continue
+            if await _opp_has_note(oid, POST_CONSULT_MARKER):
+                stats["skipped"] += 1
+                continue
             if _budget_exhausted(stats, budget, deadline):
                 stats["deferred"] += 1
                 continue
             stats["spent"] += 1
-            if await _opp_has_note(oid, POST_CONSULT_MARKER):
-                stats["skipped"] += 1
-                continue
             email, client_name = await _opportunity_contact_email(oid, opp.get("accountId"))
             if not email:
                 await espo.add_lead_note(
