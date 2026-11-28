@@ -5156,7 +5156,7 @@ Follow-ups:
   services: flower healthcheck hit a basic-auth'd `/` (now sends Authorization
   header); warp-proxy probe dialed IPv6 which isn't routed through WARP (now `-4`).
 - [x] **slack-token-sync rc=1** — Infisical lost its :8090 publish; restored
-  `127.0.0.1:8090` + `${INFISICAL_TAILNET_IP}:8090` → 8080 in standalone compose.
+  `127.0.0.1:8090` + `${INFISICAL_TAILNET_IP:?set INFISICAL_TAILNET_IP}:8090` → 8080 in standalone compose.
 - [x] **Synigoros OTP mails** — all 3 trashed via the Windows
   `gmail-send-token.json` (gmail.modify); client creds live in
   `secrets/gcp-oauth.keys.json` for refresh when the access token expires.

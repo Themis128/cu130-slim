@@ -706,3 +706,13 @@ async def test_send_digest_wrong_hour_second_check_and_dedup_created(monkeypatch
     cfg["digest_hour"] = 9
     out = await gw.send_digest_for_account(client=client, account_id="a", cfg=cfg, hour_filter=9)
     assert out["sent"] == 0 and out["chats"][0]["reason"] == "empty"
+
+
+@pytest.mark.asyncio
+async def test_notify_owner_fans_out_to_ntfy_ops(monkeypatch):
+    """notify_owner must twin the DM into the ntfy 'ops' lane (#2783)."""
+    client = SimpleNamespace(send_message=AsyncMock())
+    ntfy = AsyncMock()
+    monkeypatch.setattr(gw, "_post_ntfy_alert", ntfy)
+    assert await gw.notify_owner(client, "owner1", "disk alert") is True
+    ntfy.assert_awaited_once_with("ops", "disk alert")
