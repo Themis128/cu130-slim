@@ -11,6 +11,7 @@ the actor then tried to "navigate" to, so every comment failed.)
 """
 
 import asyncio
+import datetime as dt
 import json as js
 import logging
 import os
@@ -85,10 +86,18 @@ EXTRACT_JS = """(async () => {
         if (ANYLINK.test(h)) { perma = h; break; }
       }
       const author = (el.querySelector('h2 a, h3 a, h4 a, strong a')?.innerText || '').trim();
+      let ts = '';
+      for (const a of el.querySelectorAll('a')) {
+        const tt = (a.innerText || '').trim();
+        if (TS.test(tt)) { ts = tt.slice(0, 40); break; }
+      }
       const key = txt.slice(0, 100);
       const prev = acc.get(key);
-      if (!prev) acc.set(key, {href: perma.slice(0, 300), author, txt});
-      else if (perma && !prev.href) prev.href = perma.slice(0, 300);
+      if (!prev) acc.set(key, {href: perma.slice(0, 300), author, txt, ts});
+      else {
+        if (perma && !prev.href) prev.href = perma.slice(0, 300);
+        if (ts && !prev.ts) prev.ts = ts;
+      }
     });
   };
   for (let i = 0; i < 6; i++) {
@@ -112,6 +121,47 @@ _LEGACY = re.compile(r"(?:posts/|permalink/|story_fbid=|multi_permalinks=|__cft_
 # group feed container), but keep a cheap guard for DOM variants that do
 # leak them through.
 _CHAT_NOISE = re.compile(r"thanks for reaching out|i'?m the \S+ bot\b|typically replies", re.I)
+
+# FB renders post age as relative text ("2h", "3d", "just now",
+# "yesterday", "about an hour", "5 min"). Parse it honestly — an
+# unparseable/missing stamp falls back to "definitely not fresh" so the
+# scorer never grants the <90min freshness bonus on a guess.
+_FB_TS_REL = re.compile(r"(\d+)\s*([smhdwy])\b", re.I)
+_FB_TS_MIN = re.compile(r"(\d+)\s*min", re.I)
+
+
+def _fb_posted_at(ts_text: str | None, now: dt.datetime | None = None) -> dt.datetime | None:
+    """Parse FB's relative timestamp into an absolute datetime, or None."""
+    t = (ts_text or "").strip().lower()
+    if not t:
+        return None
+    now = now or dt.datetime.now(dt.UTC)
+    if "just now" in t or t.startswith("a few seconds"):
+        return now
+    if t.startswith("a few minutes"):
+        return now - dt.timedelta(minutes=3)
+    if "yesterday" in t:
+        return now - dt.timedelta(days=1)
+    if "about an hour" in t or "about a hour" in t:
+        return now - dt.timedelta(hours=1)
+    if "about a day" in t:
+        return now - dt.timedelta(days=1)
+    m = _FB_TS_MIN.search(t)
+    if m:
+        return now - dt.timedelta(minutes=int(m.group(1)))
+    m = _FB_TS_REL.search(t)
+    if m:
+        n, unit = int(m.group(1)), m.group(2).lower()
+        delta = {
+            "s": dt.timedelta(seconds=n),
+            "m": dt.timedelta(minutes=n),
+            "h": dt.timedelta(hours=n),
+            "d": dt.timedelta(days=n),
+            "w": dt.timedelta(weeks=n),
+            "y": dt.timedelta(days=365 * n),
+        }[unit]
+        return now - delta
+    return None
 
 
 def canonical_permalink(href: str) -> str | None:
@@ -231,6 +281,10 @@ async def _run():
                     continue
                 raw = await _ev(c, EXTRACT_JS)
                 posts = js.loads(raw or "[]")
+                now = dt.datetime.now(dt.UTC)
+                # Unknown age → assume stale (>24h): freshness scoring
+                # must reflect the real post age, not ingest time.
+                unknown_age = now - dt.timedelta(hours=25)
                 for p in posts:
                     if _CHAT_NOISE.search(p.get("txt") or ""):
                         continue
@@ -250,9 +304,9 @@ async def _run():
                             author_name=p.get("author", "")[:120],
                             post_id=pid,
                             post_text=p.get("txt", "")[:1500],
-                            posted_at=dt.datetime.now(dt.UTC),
-                            is_connection=True,
-                            is_followed=True,
+                            posted_at=_fb_posted_at(p.get("ts"), now) or unknown_age,
+                            is_connection=False,
+                            is_followed=False,
                         )
                     )
                     new += 1
