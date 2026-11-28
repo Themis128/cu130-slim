@@ -322,9 +322,13 @@ celery_app.conf.update(
             "soft_time_limit": 900,
             "time_limit": 1200,
         },
+        # Talk chat sweep fetches every room in parallel waves of 6 —
+        # with the omv endpoint unreachable each wave burns the full
+        # httpx timeout, so the limit must cover rooms/6 x timeout with
+        # headroom; 120s was under-budget and fired SoftTimeLimitExceeded.
         "app.worker.tasks.talk_call_ingest.talk_call_ingest": {
-            "soft_time_limit": 120,
-            "time_limit": 180,
+            "soft_time_limit": 240,
+            "time_limit": 300,
         },
         "app.worker.tasks.telegram_digest.send_telegram_group_digests": {
             "soft_time_limit": 300,

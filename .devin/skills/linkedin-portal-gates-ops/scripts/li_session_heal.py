@@ -552,6 +552,28 @@ def _credential_login(base):
         _close_tab(base, tab.get("id", ""))
 
 
+def _watch_backoff():
+    """Defer while cdp-debug-watch reports a :9229 wedge/restart.
+
+    The watch (*/10) writes ~/.local/state/cdp-debug-watch.json: down=true
+    while its restart loop runs; last_ok is the last healthy roundtrip
+    epoch. A stale last_ok (>12min) means the watch is mid-restart — a
+    heal driving CDP then piles tabs onto a wedging chrome and triggers
+    the wedge->restart->wedge loop (26 cycles on 2026-11-28).
+    """
+    try:
+        st = json.loads(open(os.path.expanduser(
+            "~/.local/state/cdp-debug-watch.json")).read())
+    except Exception:
+        return None
+    if st.get("down"):
+        return "watch: down (restart in progress)"
+    last_ok = float(st.get("last_ok") or 0)
+    if last_ok and time.time() - last_ok > 12 * 60:
+        return f"watch: last_ok {int(time.time() - last_ok)}s stale"
+    return None
+
+
 def cmd_heal(args):
     # 429/http-error backoff: each consecutive error-page result doubles
     # the probe interval (30m -> 1h -> 2h -> 4h cap) so we stop poking a
@@ -565,6 +587,10 @@ def cmd_heal(args):
             print(f"http-error backoff: next probe in "
                   f"{int(backoff - since)}s (streak={streak})")
             return 0
+    wb = _watch_backoff()
+    if wb:
+        print(f"{wb} — deferring heal")
+        return 0
     base = _cdp_base()
     if not base:
         print("no-cdp")
