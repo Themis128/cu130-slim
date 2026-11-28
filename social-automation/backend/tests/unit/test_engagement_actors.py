@@ -407,34 +407,110 @@ async def test_ig_browser_busy(monkeypatch):
     assert await ig_actor.act(_action(), None) == {"error": "browser busy", "skip": True}
 
 
+FB_URL = "https://www.facebook.com/groups/1/posts/2/"
+
+
+def _fb_bridge(result, logged_out=False, start_status=200, start_fails=False):
+    def h(req):
+        if req.url.path == "/session/start":
+            if start_fails:
+                raise httpx.ConnectError("busy", request=req)
+            return httpx.Response(start_status, json={})
+        if req.url.path == "/session/evaluate":
+            expr = json.loads(req.content)["expression"]
+            if expr == fb_actor.LOGGED_OUT_JS:
+                return httpx.Response(200, json={"result": logged_out})
+            return httpx.Response(200, json={"result": result})
+        return httpx.Response(200, json={})
+
+    return h
+
+
 @pytest.mark.asyncio
-async def test_fb_busy_like_and_unsupported(monkeypatch):
-    _mock_http(monkeypatch, fb_actor, _bridge("liked", start_fails=True))
-    assert await fb_actor.act(_action(), None) == {"error": "browser busy", "skip": True}
-    _mock_http(monkeypatch, fb_actor, _bridge("liked"))
-    assert await fb_actor.act(_action(), None) == {"ok": True}
-    _mock_http(monkeypatch, fb_actor, _bridge("no-btn"))
-    assert await fb_actor.act(_action(), None) == {"error": "no-btn", "skip": True}
+async def test_fb_unsupported_and_non_permalink_targets():
     out = await fb_actor.act(_action(action="repost"), None)
     assert out == {"error": "fb: repost not auto-acted", "skip": True}
+    # pre-fix candidates stored an href fragment; there is nothing to open
+    for target in ("AZhprHrD7mJf", "4777853072443281", None):
+        out = await fb_actor.act(_action(target_post_id=target), None)
+        assert out == {"error": "target is not a post permalink"}
+
+
+@pytest.mark.asyncio
+async def test_fb_busy_and_logged_out(monkeypatch):
+    monkeypatch.setattr(fb_actor.asyncio, "sleep", _nosleep)
+    _mock_http(monkeypatch, fb_actor, _fb_bridge("liked", start_fails=True))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == {"error": "browser busy", "skip": True}
+    _mock_http(monkeypatch, fb_actor, _fb_bridge("liked", start_status=409))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == {"error": "browser busy", "skip": True}
+    _mock_http(monkeypatch, fb_actor, _fb_bridge("liked", logged_out=True))
+    out = await fb_actor.act(_action(target_post_id=FB_URL), None)
+    assert out == {"error": "facebook session logged out", "skip": True}
+
+
+@pytest.mark.asyncio
+async def test_fb_like_navigates_to_the_post_first(monkeypatch):
+    monkeypatch.setattr(fb_actor.asyncio, "sleep", _nosleep)
+    calls = _mock_http(monkeypatch, fb_actor, _fb_bridge("liked"))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == {"ok": True}
+    paths = [c.url.path for c in calls]
+    assert paths.index("/session/navigate") < paths.index("/session/evaluate")
+    nav = next(c for c in calls if c.url.path == "/session/navigate")
+    assert json.loads(nav.content) == {"url": FB_URL}
+    assert all(c.headers["x-platform"] == "facebook" for c in calls)
+    _mock_http(monkeypatch, fb_actor, _fb_bridge("no-btn"))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == {"error": "no-btn", "skip": True}
 
 
 @pytest.mark.asyncio
 async def test_fb_comment_paths(monkeypatch):
     monkeypatch.setattr(fb_actor.asyncio, "sleep", _nosleep)
-    _mock_http(monkeypatch, fb_actor, _bridge("commented"))
-    assert await fb_actor.act(_action(action="comment"), None) == {"error": "empty draft"}
-    calls = _mock_http(monkeypatch, fb_actor, _bridge("commented"))
-    url = "https://facebook.com/groups/1/posts/2"
-    out = await fb_actor.act(_action(action="comment", comment_draft="great", target_post_id=url), None)
+    _mock_http(monkeypatch, fb_actor, _fb_bridge("commented"))
+    assert await fb_actor.act(_action(action="comment", target_post_id=FB_URL), None) == {"error": "empty draft"}
+    out = await fb_actor.act(_action(action="comment", target_post_id=FB_URL, comment_draft='{"broken":'), None)
+    assert out == {"error": "malformed draft"}
+    calls = _mock_http(monkeypatch, fb_actor, _fb_bridge("commented"))
+    out = await fb_actor.act(_action(action="comment", comment_draft="great", target_post_id=FB_URL), None)
     assert out == {"ok": True}
-    assert json.loads(calls[1].content) == {"url": url}
-    _mock_http(monkeypatch, fb_actor, _bridge("no-comment-box"))
-    out = await fb_actor.act(_action(action="comment", comment_draft="x"), None)
+    nav = next(c for c in calls if c.url.path == "/session/navigate")
+    assert json.loads(nav.content) == {"url": FB_URL}
+    _mock_http(monkeypatch, fb_actor, _fb_bridge("no-comment-box"))
+    out = await fb_actor.act(_action(action="comment", comment_draft="x", target_post_id=FB_URL), None)
     assert out == {"error": "no-comment-box", "skip": True}
-    _mock_http(monkeypatch, fb_actor, _bridge(""))
-    out = await fb_actor.act(_action(action="comment", comment_draft="x"), None)
+    _mock_http(monkeypatch, fb_actor, _fb_bridge(""))
+    out = await fb_actor.act(_action(action="comment", comment_draft="x", target_post_id=FB_URL), None)
     assert out == {"error": "eval failed", "skip": False}
+
+
+@pytest.mark.asyncio
+async def test_fb_navigate_recovery(monkeypatch):
+    monkeypatch.setattr(fb_actor.asyncio, "sleep", _nosleep)
+
+    def bridge(nav_400s, force_status=200):
+        seen = {"nav": 0}
+        base = _fb_bridge("liked")
+
+        def h(req):
+            if req.url.path == "/session/navigate":
+                seen["nav"] += 1
+                if seen["nav"] <= nav_400s:
+                    return httpx.Response(400, json={})
+            if req.url.path == "/session/start" and json.loads(req.content).get("force"):
+                return httpx.Response(force_status, json={})
+            return base(req)
+
+        return h
+
+    # dead browser: 400 → forced restart → retry succeeds
+    calls = _mock_http(monkeypatch, fb_actor, bridge(1))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == {"ok": True}
+    assert [c.url.path for c in calls].count("/session/navigate") == 2
+    # restart refused, or still 400 after the restart → treated as busy
+    busy = {"error": "browser busy", "skip": True}
+    _mock_http(monkeypatch, fb_actor, bridge(9, force_status=409))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == busy
+    _mock_http(monkeypatch, fb_actor, bridge(9))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == busy
 
 
 @pytest.mark.asyncio
