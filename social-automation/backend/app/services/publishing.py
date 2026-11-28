@@ -1930,15 +1930,21 @@ def _fit_x_limit(text: str, limit: int = 280) -> str:
 
 
 def _split_thread(text: str, limit: int = 275) -> list[str]:
-    """Split long text into tweet-sized chunks that form a thread."""
-    if len(text) <= limit:
+    """Split long text into tweet-sized chunks that form a thread.
+
+    Chunk sizing uses X's weighted count (emoji/CJK weigh 2, URLs 23 via
+    t.co) — plain ``len()`` undercounts heavy copy and the chunk lands over
+    X's limit, which is the [186] "Tweet needs to be a bit shorter"
+    rejection.
+    """
+    if _x_weighted_len(text) <= limit:
         return [text]
     words = text.split()
     tweets: list[str] = []
     current = ""
     for word in words:
         test = f"{current} {word}".strip()
-        if len(test) > limit:
+        if _x_weighted_len(test) > limit:
             if current:
                 tweets.append(current)
             current = word

@@ -284,6 +284,29 @@ def classify_x_web_error(exc: BaseException) -> str | None:
     return None
 
 
+_TERMINAL_POST_MARKERS = (
+    "needs to be a bit shorter",
+    "tweet is too long",
+    "status is too long",
+)
+
+
+def _is_terminal_post_rejection(exc: BaseException) -> bool:
+    """True when X rejected the post content outright — not a transport or
+    session failure, so the tweet provably did NOT go live. Error 186
+    ("Tweet needs to be a bit shorter") is the canonical case: treating it
+    as ambiguous lets the resurrect loop re-queue content X will refuse
+    every single time."""
+    code = getattr(exc, "error_code", None)
+    try:
+        if code is not None and int(code) == 186:
+            return True
+    except (TypeError, ValueError):
+        pass
+    low = str(exc)[:300].lower()
+    return any(m in low for m in _TERMINAL_POST_MARKERS)
+
+
 def _is_tweety_bool_get_bug(exc: BaseException) -> bool:
     """Upstream mahrtayyab/tweety#268 — X sometimes returns ``false`` where
     tweety's parsers expect a dict (``data.user`` and friends), crashing with
@@ -864,6 +887,12 @@ async def publish_via_x_web(
                 )
             return XWebOutcome(status="tripped", error=f"{detail} — circuit breaker tripped for {hours:g}h")
         if stage == "post":
+            if _is_terminal_post_rejection(exc):
+                # X definitively rejected the content (e.g. [186] text over
+                # the limit) — nothing was posted and no retry will help.
+                # Report too_long (permanent), never the ambiguous
+                # "may or may not be live" outcome.
+                return XWebOutcome(status="too_long", error=detail)
             # The request crossed the publish boundary: X may have accepted
             # the tweet even though we saw an error / no id. Reconcile before
             # anything (another provider, a retry) could post it again.

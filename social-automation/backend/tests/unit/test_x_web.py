@@ -411,6 +411,22 @@ async def test_publish_via_x_web_lost_response_unconfirmed_is_ambiguous(settings
 
 
 @pytest.mark.asyncio
+async def test_publish_via_x_web_186_rejection_is_terminal_not_ambiguous(settings):
+    """A [186] 'Tweet needs to be a bit shorter' rejection provably never
+    posted — it must come back too_long/permanent, not ambiguous."""
+    fake = _FakeTweety(fail_on=(0, Exception("[186] Authorization: Tweet needs to be a bit shorter. (186)")))
+    out = await x_web.publish_via_x_web(
+        expected_username="tbaltzakis",
+        chunks=["x" * 400],
+        media_paths=[],
+        guard=_guard(),
+        client_factory=_factory(fake),
+    )
+    assert out.status == "too_long"
+    assert "may or may not be live" not in (out.error or "")
+
+
+@pytest.mark.asyncio
 async def test_thread_counts_every_tweet_against_daily_cap(settings):
     settings.X_WEB_MAX_POSTS_PER_DAY = 3
     g = _guard()

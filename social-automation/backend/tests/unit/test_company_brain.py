@@ -121,8 +121,8 @@ async def test_day_signals_attributes_outcomes_per_target(brain_on):
         [
             _target("facebook", "published", published_at=when),
             _target("twitter", "failed", error="Tweet needs to be a bit shorter\nsecond line"),
-            _target("linkedin", "failed"),  # falls back to post-level reason
-            _target("instagram", "failed"),  # same post-level fallback
+            _target("linkedin", "failed"),  # no own error → "unknown", never the X error
+            _target("instagram", "failed"),  # same — post-level reason is another platform's
         ],
         failure="publish partially failed",
         when=when,
@@ -132,8 +132,8 @@ async def test_day_signals_attributes_outcomes_per_target(brain_on):
 
     assert signals["published"] == {"facebook": 1}
     assert signals["failed"]["twitter"] == ["Tweet needs to be a bit shorter"]
-    assert signals["failed"]["linkedin"] == ["publish partially failed"]
-    assert signals["failed"]["instagram"] == ["publish partially failed"]
+    assert signals["failed"]["linkedin"] == ["unknown"]
+    assert signals["failed"]["instagram"] == ["unknown"]
     assert "facebook" not in signals["failed"]
     assert signals["post_count"] == 1
 
