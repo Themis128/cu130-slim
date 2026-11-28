@@ -426,6 +426,17 @@ async def test_publish_via_x_web_186_rejection_is_terminal_not_ambiguous(setting
     assert "may or may not be live" not in (out.error or "")
 
 
+def test_is_terminal_post_rejection_variants():
+    err = Exception("rejected")
+    err.error_code = 186
+    assert x_web._is_terminal_post_rejection(err)
+    weird = Exception("mystery")
+    weird.error_code = "not-a-number"  # non-numeric code must not crash
+    assert not x_web._is_terminal_post_rejection(weird)
+    assert x_web._is_terminal_post_rejection(Exception("Tweet is too long"))
+    assert not x_web._is_terminal_post_rejection(Exception("read timeout"))
+
+
 @pytest.mark.asyncio
 async def test_thread_counts_every_tweet_against_daily_cap(settings):
     settings.X_WEB_MAX_POSTS_PER_DAY = 3
