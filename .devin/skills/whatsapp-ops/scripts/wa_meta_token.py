@@ -71,11 +71,19 @@ def _live_token() -> str:
             capture_output=True, text=True, timeout=40,
         )
         tok = ""
-        for line in out.stdout.splitlines():
-            if line.startswith("TOK:"):
-                tok = line[4:].strip()
-        if not tok and out.stdout.strip():
-            tok = out.stdout.strip().splitlines()[-1].strip()
+        if out.returncode == 0:
+            for line in out.stdout.splitlines():
+                if not line.startswith("TOK:"):
+                    continue
+                cand = line[4:].strip()
+                # Reject empty values and anything that looks like a
+                # traceback/error dump rather than a token.
+                if (
+                    cand
+                    and not any(ch.isspace() for ch in cand)
+                    and not any(bad in cand for bad in ("Traceback", "Error", "Exception"))
+                ):
+                    tok = cand
     except Exception:
         tok = ""
     if tok:
