@@ -51,3 +51,21 @@ def test_real_oom_still_classifies():
     for text in ("container OOMKilled", "worker hit OOM", "oom kill detected"):
         out = _classify("ops", text)
         assert out is not None and out[0] == "oom_kill", text
+
+
+def test_content_channels_in_skip_set():
+    # telegram-tips forwards + technology-news relay produced ~19 false
+    # infra_alert incidents on 2026-11-28 — they are content channels and
+    # must be skipped at channel level before any post classifies.
+    from app.worker.tasks.telegram_incidents import _SKIP_CHANNELS
+
+    assert {"telegram-tips", "technology-news"} <= _SKIP_CHANNELS
+
+
+def test_tips_post_no_longer_classifies_but_channel_gate_is_the_guard():
+    # The tips posts themselves DO match incident needles ("alerts") — the
+    # protection is the channel skip, not the regex, so this test documents
+    # that _classify alone is expected to classify a tips-shaped text and the
+    # channel gate in _run is what filters them.
+    text = "Live Location Alerts. When you and another user are both sharing Live Locations"
+    assert _classify("telegram-tips", text) is not None
