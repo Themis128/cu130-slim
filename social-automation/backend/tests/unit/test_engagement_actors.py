@@ -66,8 +66,8 @@ class _DB:
         return _Res(self.row)
 
 
-def _acct(meta=None):
-    return SimpleNamespace(access_token_enc="enc", account_id="uid-th", meta_data=meta)
+def _acct(meta=None, account_id="uid-th"):
+    return SimpleNamespace(access_token_enc="enc", account_id=account_id, meta_data=meta)
 
 
 # ── X ──────────────────────────────────────────────────────────────────
@@ -89,14 +89,14 @@ async def test_x_empty_decrypted_token(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "kind,path",
-    [("like", "/2/users/u1/likes"), ("repost", "/2/users/u1/retweets"), ("comment", "/2/tweets")],
+    [("like", "/2/users/1/likes"), ("repost", "/2/users/1/retweets"), ("comment", "/2/tweets")],
 )
 async def test_x_actions_success(monkeypatch, kind, path):
     import app.core.security as sec
 
     monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
     calls = _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(201, json={"data": {"id": "9"}}))
-    out = await x_actor.act(_action(action=kind, comment_draft="hi"), _DB(_acct({"user_id": "u1"})))
+    out = await x_actor.act(_action(action=kind, comment_draft="hi"), _DB(_acct({"user_id": "1"})))
     assert out == {"ok": True, "resp": {"id": "9"}}
     assert calls[0].url.path == path
     assert calls[0].headers["Authorization"] == "Bearer tok"
@@ -113,7 +113,7 @@ async def test_x_comment_empty_and_unknown_action(monkeypatch):
 
     monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
     _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(200, json={}))
-    db = _DB(_acct(None))
+    db = _DB(_acct(None, account_id="7"))
     assert await x_actor.act(_action(action="comment"), db) == {"error": "empty comment draft"}
     assert await x_actor.act(_action(action="dance"), db) == {"error": "unknown action dance"}
 
@@ -124,10 +124,72 @@ async def test_x_credit_depleted_and_failure(monkeypatch):
 
     monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
     _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(402, text="pay"))
-    db = _DB(_acct({"user_id": "u"}))
+    db = _DB(_acct({"user_id": "8"}))
     assert await x_actor.act(_action(), db) == {"error": "x credits depleted", "skip": True}
     _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(403, text="forbidden"))
     assert await x_actor.act(_action(), db) == {"error": "403: forbidden"}
+
+
+# ── X user-id resolution ──────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_x_resolve_user_id_meta_and_account_id(monkeypatch):
+    acct = _acct({"user_id": "55"})
+    assert await x_actor.resolve_user_id(acct) == "55"
+    assert acct.meta_data == {"user_id": "55"}  # valid id left untouched
+
+    acct = _acct({"other": 1}, account_id="66")
+    assert await x_actor.resolve_user_id(acct) == "66"
+    assert acct.meta_data["user_id"] == "66"  # persisted for next time
+
+    # malformed meta user_id falls through to a numeric account_id
+    acct = _acct({"user_id": "u1"}, account_id="77")
+    assert await x_actor.resolve_user_id(acct) == "77"
+    assert acct.meta_data["user_id"] == "77"
+
+    # malformed meta + non-numeric account_id + no token → unresolvable
+    acct = _acct({"user_id": "u1"}, account_id="uid-th")
+    assert await x_actor.resolve_user_id(acct) is None
+
+
+@pytest.mark.asyncio
+async def test_x_resolve_user_id_via_users_me(monkeypatch):
+    calls = _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(200, json={"data": {"id": "88"}}))
+    acct = _acct(None, account_id="")
+    assert await x_actor.resolve_user_id(acct, token="tok") == "88"
+    assert acct.meta_data["user_id"] == "88"
+    assert calls[0].url.path == "/2/users/me"
+    assert calls[0].headers["Authorization"] == "Bearer tok"
+
+
+@pytest.mark.asyncio
+async def test_x_resolve_user_id_users_me_failures(monkeypatch):
+    # refused → None; http error → None; malformed id in body → None
+    _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(401))
+    assert await x_actor.resolve_user_id(_acct(None, account_id=""), token="tok") is None
+
+    def boom(req):
+        raise httpx.ConnectError("down", request=req)
+
+    _mock_http(monkeypatch, x_actor, boom)
+    assert await x_actor.resolve_user_id(_acct(None, account_id=""), token="tok") is None
+
+    _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(200, json={"data": {"id": "abc"}}))
+    acct = _acct(None, account_id="")
+    assert await x_actor.resolve_user_id(acct, token="tok") is None
+    assert (acct.meta_data or {}).get("user_id") is None
+
+
+@pytest.mark.asyncio
+async def test_x_act_no_user_id(monkeypatch):
+    import app.core.security as sec
+
+    monkeypatch.setattr(sec, "decrypt_token", lambda v: "tok")
+    calls = _mock_http(monkeypatch, x_actor, lambda r: httpx.Response(401))
+    out = await x_actor.act(_action(), _DB(_acct({"user_id": "bad"}, account_id="bad")))
+    assert out == {"error": "no x user id — set meta_data.user_id or a numeric account_id"}
+    assert all(c.url.path == "/2/users/me" for c in calls)  # never posts to /users/None/
 
 
 # ── Threads ────────────────────────────────────────────────────────────

@@ -35,13 +35,30 @@ async def _x():
         token = decrypt_token(acct.access_token_enc)
         if not token:
             return {"error": "empty token"}
-        uid = (acct.meta_data or {}).get("user_id")
+        from app.services.engagement_actors.x_actor import resolve_user_id
+
+        uid = await resolve_user_id(acct, token)
+        if not uid:
+            return {"error": "no x user id — set meta_data.user_id or a numeric account_id"}
+        # Persist the resolved user_id before any early return below —
+        # it was missing from meta_data, which is why /users/None/* used
+        # to go out and this task never ingested a post.
+        await db.commit()
         async with httpx.AsyncClient(timeout=20) as h:
             r = await h.get(
                 f"https://api.twitter.com/2/users/{uid}/timelines/reverse_chronological",
                 headers={"Authorization": f"Bearer {token}"},
                 params={"max_results": 20, "tweet.fields": "author_id,text,created_at"},
             )
+            if r.status_code in (401, 403):
+                # Token lacks timeline scope or the account is suspended —
+                # record on the account so the silent stall is visible,
+                # instead of crashing the job.
+                msg = f"x timeline {r.status_code} (token lacks access — re-auth needed)"
+                logger.warning("[x-ingest] %s", msg)
+                acct.meta_data = {**(acct.meta_data or {}), "last_error": msg}
+                await db.commit()
+                return {"error": msg}
             if r.status_code != 200:
                 return {"error": f"x timeline {r.status_code}"}
             tweets = r.json().get("data", [])
