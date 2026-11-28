@@ -746,6 +746,20 @@ async def test_get_me_and_validation(client):
     assert out["user_id"] == "2"
     assert "user_id" in fake.calls[0]["params"]["fields"]
 
+    # Facebook-Graph tokens reject the user_id field (#100) — get_me
+    # retries once without it instead of erroring every sweep.
+    err = _FakeResponse(
+        400,
+        '{"error":{"message":"(#100) Tried accessing nonexisting field (user_id)","type":"OAuthException"}}',
+    )
+    ok = _FakeResponse(200, {"id": "1", "username": "ig"})
+    fake = _FakeAsyncClient([err, ok])
+    with patch.object(api.httpx, "AsyncClient", return_value=fake):
+        out = await client.get_me()
+    assert out == {"id": "1", "username": "ig"}
+    assert len(fake.calls) == 2
+    assert "user_id" not in fake.calls[1]["params"]["fields"]
+
     with pytest.raises(ValueError):
         api._validate_id("")
     with pytest.raises(ValueError):
