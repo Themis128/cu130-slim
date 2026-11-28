@@ -14,7 +14,7 @@ import httpx
 
 logger = logging.getLogger(__name__)
 # Same dedicated browser as the FB group ingest (see engagement_ingest_fb).
-BRIDGE = os.environ.get("FB_BROWSER_URL") or os.environ.get("ENGAGEMENT_BROWSER_URL", "http://engagement-browser:9223")
+BRIDGE = os.environ.get("FB_BROWSER_URL") or "http://facebook-engagement-browser:9223"
 HEADERS = {"X-Platform": "facebook"}
 
 # True only on the logged-out / account-chooser pages.
