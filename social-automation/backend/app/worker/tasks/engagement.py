@@ -3,6 +3,7 @@ queued actions honoring jitter + caps."""
 
 import logging
 import os
+import re
 from datetime import UTC, datetime
 
 from celery import shared_task
@@ -11,6 +12,17 @@ from sqlalchemy import select
 from app.worker._async import task_session
 
 logger = logging.getLogger(__name__)
+
+_URL_RE = re.compile(r"https?://\S+")
+_SECRET_RE = re.compile(r"(?i)\b(access_token|auth_token|id_token|refresh_token|api[_-]?key|secret|password|bearer)\b\s*[=:]\s*\S+")
+
+
+def _redact_error(err) -> str:
+    """Strip URLs and token-like secrets from an actor error before it is
+    persisted to meta_data.last_error; capped at 200 chars."""
+    s = _URL_RE.sub("<url>", str(err or ""))
+    s = _SECRET_RE.sub(lambda m: m.group(1) + "=<redacted>", s)
+    return re.sub(r"\s+", " ", s).strip()[:200]
 
 
 async def _preflight_comment(action, db) -> str | None:
@@ -119,7 +131,13 @@ async def _run(limit: int):
         )
         if hi and not comment_require_approval():
             for a in hi:
-                a.status = "approved"
+                # 'approved' is reserved for explicit human approval
+                # (meta_data.approved_via='human'); the autopilot path
+                # re-enters dispatch as 'pending' with its own marker.
+                a.status = "pending"
+                md = dict(a.meta_data or {})
+                md["approved_via"] = "autopilot"
+                a.meta_data = md
             await db.commit()
 
         # 2. draft 3C comments for gated comment actions
@@ -273,11 +291,38 @@ async def _run(limit: int):
             "tiktok": tiktok_actor.act,
             "skool": skool_actor.act,
         }
+        # 'approved' rows dispatch ONLY with an explicit human marker —
+        # meta_data.approved_via == 'human' (stamped by POST
+        # /engagement/{id}/approve). Anything parked in 'approved' without
+        # it is inert; count them once per sweep so the stranded set stays
+        # visible in logs.
+        from sqlalchemy import func
+
+        unmarked_approved = (
+            await db.execute(
+                select(func.count())
+                .select_from(EngagementAction)
+                .where(
+                    EngagementAction.status == "approved",
+                    func.coalesce(EngagementAction.meta_data["approved_via"].astext, "") != "human",
+                )
+            )
+        ).scalar() or 0
+        if unmarked_approved:
+            logger.warning(
+                "engagement dispatch: %d 'approved' rows lack approved_via='human' — not dispatching",
+                unmarked_approved,
+            )
+
         rows = (
             (
                 await db.execute(
                     select(EngagementAction)
-                    .where(EngagementAction.status.in_(["pending", "pending_actor"]), EngagementAction.action != "duet_flag")
+                    .where(
+                        EngagementAction.status.in_(["pending", "pending_actor"])
+                        | ((EngagementAction.status == "approved") & (EngagementAction.meta_data["approved_via"].astext == "human")),
+                        EngagementAction.action != "duet_flag",
+                    )
                     .order_by(EngagementAction.score.desc())
                     .limit(limit)
                 )
@@ -298,6 +343,10 @@ async def _run(limit: int):
             if comment_require_approval() and r.action in ("comment", "repost", "duet_flag") and (r.meta_data or {}).get("approved_via") != "human":
                 r.status = "pending_human_gate"
                 continue
+            # 'approved' is human-only — belt-and-braces guard behind the
+            # SQL filter above so an unmarked row can never reach an actor.
+            if r.status == "approved" and (r.meta_data or {}).get("approved_via") != "human":
+                continue
             # Last-line draft guard: normalise stored wrappers and re-check
             # grounding against the source post before any actor posts it.
             if r.action == "comment" and r.comment_draft:
@@ -317,13 +366,14 @@ async def _run(limit: int):
                 r.acted_at = datetime.now(UTC)
                 done.append(f"{r.platform}:{r.action}@{r.target_author}")
             else:
+                md = dict(r.meta_data or {})
+                md["last_error"] = _redact_error(res.get("error", "?"))
                 if res.get("skip"):
-                    md = dict(r.meta_data or {})
                     md["skip_count"] = int(md.get("skip_count") or 0) + 1
-                    r.meta_data = md
                     r.status = "failed" if md["skip_count"] >= 12 else "pending_actor"
                 else:
                     r.status = "failed"
+                r.meta_data = md
                 failed.append(f"{r.target_author}:{res.get('error', '?')[:60]}")
         await db.commit()
         return {"scored": len(fresh), "drafted": len(drafts_needed), "dispatched": done, "failed": failed}
