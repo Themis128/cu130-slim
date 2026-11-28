@@ -407,6 +407,31 @@ async def test_ig_browser_busy(monkeypatch):
     assert await ig_actor.act(_action(), None) == {"error": "browser busy", "skip": True}
 
 
+@pytest.mark.asyncio
+async def test_ig_start_refused_is_retry_later_not_teardown(monkeypatch):
+    """The shared engagement-browser answers 409 when another platform holds
+    it — IG must skip (retry next sweep), never force-restart it."""
+
+    def h(req):
+        if req.url.path == "/session/start":
+            return httpx.Response(409, json={})
+        return httpx.Response(200, json={})
+
+    calls = _mock_http(monkeypatch, ig_actor, h)
+    out = await ig_actor.act(_action(target_post_id="ABCDE"), None)
+    assert out == {"error": "browser busy: HTTP 409", "skip": True}
+    assert json.loads(calls[0].content) == {"platform": "instagram"}  # no force=True
+    assert all(c.url.path == "/session/start" for c in calls)  # aborted before navigate/evaluate
+
+
+@pytest.mark.asyncio
+async def test_ig_like_start_has_no_force_flag(monkeypatch):
+    calls = _mock_http(monkeypatch, ig_actor, _bridge("liked"))
+    assert await ig_actor.act(_action(target_post_id="ABCDE"), None) == {"ok": True}
+    starts = [json.loads(c.content) for c in calls if c.url.path == "/session/start"]
+    assert starts == [{"platform": "instagram"}]
+
+
 FB_URL = "https://www.facebook.com/groups/1/posts/2/"
 
 

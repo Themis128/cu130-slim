@@ -234,6 +234,7 @@ async def test_dispatch_full_sweep(monkeypatch):
                 [cand_m],
                 [],
                 [cand_t],
+                [],  # unmarked-'approved' count query
                 [ok_like, skip_like, fail_like, no_actor],
             ]
         ),
@@ -370,7 +371,7 @@ async def test_gate_ping_sent_once_not_on_every_sweep(monkeypatch):
     db2 = _use_db(monkeypatch, _CountingDB([[], [], [], [], []]))
     out = await ENG._run(5)
     assert slack.await_count == 1  # no re-ping
-    assert db2.queries == 5  # score, expiry, drafts_needed, dispatch — no 2h gate re-query
+    assert db2.queries == 6  # score, expiry, drafts_needed, gate count, approved-count, dispatch — no 2h gate re-query
     assert out == {"scored": 0, "drafted": 0, "dispatched": [], "failed": []}
 
 
@@ -860,12 +861,15 @@ async def test_dispatch_draft_fails_quality_gate(monkeypatch):
 @pytest.mark.asyncio
 async def test_dispatch_autoapproves_high_score_reposts(monkeypatch):
     """Repost actions at/above the gate score skip human review entirely —
-    only when COMMENT_REQUIRE_APPROVAL=false restores the legacy dial."""
+    only when COMMENT_REQUIRE_APPROVAL=false restores the legacy dial.
+    They re-enter dispatch as 'pending' with an autopilot marker — bare
+    'approved' is reserved for explicit human approval."""
     monkeypatch.setenv("COMMENT_REQUIRE_APPROVAL", "false")
     hi = _row_action(platform="linkedin", action="repost", status="pending_human_gate", score=9.5)
     db = _use_db(monkeypatch, _DB([[], [], [hi], [], []]))
     await ENG._run(5)
-    assert hi.status == "approved"
+    assert hi.status == "pending"
+    assert hi.meta_data["approved_via"] == "autopilot"
     assert db.commits >= 1
 
 
@@ -878,3 +882,95 @@ async def test_dispatch_repost_stays_gated_when_approval_required(monkeypatch):
     _use_db(monkeypatch, _DB([[], [], [hi], [], []]))
     await ENG._run(5)
     assert hi.status == "pending_human_gate"
+
+
+# ── approved-status dispatch safety + last_error ───────────────────────
+
+
+@pytest.mark.asyncio
+async def test_dispatch_approved_needs_human_marker(monkeypatch):
+    """status='approved' dispatches ONLY with meta_data.approved_via='human';
+    a bare 'approved' row is never sent and stays untouched."""
+    _patch_actors(monkeypatch, {"linkedin": {"ok": True}})
+    human = _row_action(platform="linkedin", action="like", status="approved", meta_data={"approved_via": "human"})
+    bare = _row_action(platform="linkedin", action="like", status="approved", target_author="stranded", meta_data={})
+    _use_db(monkeypatch, _DB([[], [], [], [], [], [human, bare]]))
+    out = await ENG._run(5)
+    assert human.status == "acted"
+    assert bare.status == "approved"  # inert — never reached the actor
+    assert out["dispatched"] == ["linkedin:like@h"]
+
+
+@pytest.mark.asyncio
+async def test_dispatch_warns_once_on_unmarked_approved(monkeypatch, caplog):
+    import logging
+
+    _patch_actors(monkeypatch, {})
+    _use_db(monkeypatch, _DB([[], [], [], [], [8], []]))
+    with caplog.at_level(logging.WARNING, logger="app.worker.tasks.engagement"):
+        await ENG._run(5)
+    hits = [r for r in caplog.records if "approved" in r.getMessage() and "human" in r.getMessage()]
+    assert len(hits) == 1 and "8" in hits[0].getMessage()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_records_redacted_last_error(monkeypatch):
+    """Actor failures persist meta_data.last_error with URLs/tokens stripped
+    and the text capped at 200 chars — on both skip and hard-fail paths."""
+    _patch_actors(
+        monkeypatch,
+        {
+            "facebook": {"error": "boom access_token=SECRETabc " + "y" * 300},
+            "instagram": {"error": "see https://fb.com/x?token=zzz", "skip": True},
+        },
+    )
+    fb = _row_action(platform="facebook", action="like", status="pending", target_author="fb")
+    ig = _row_action(platform="instagram", action="like", status="pending", target_author="ig")
+    _use_db(monkeypatch, _DB([[], [], [], [], [], [fb, ig]]))
+    await ENG._run(5)
+    assert fb.status == "failed"
+    le = fb.meta_data["last_error"]
+    assert "SECRETabc" not in le and "access_token=<redacted>" in le and len(le) <= 200
+    assert ig.status == "pending_actor"  # skip_count 1 < 12
+    assert ig.meta_data["last_error"] == "see <url>"
+    assert ig.meta_data["skip_count"] == 1
+
+
+def test_redact_error_unit():
+    assert ENG._redact_error(None) == ""
+    assert ENG._redact_error("") == ""
+    assert ENG._redact_error("see https://x.com/a?b=1 now") == "see <url> now"
+    assert "tok123" not in ENG._redact_error("auth_token=tok123 failed")
+    assert ENG._redact_error("auth_token=tok123 failed") == "auth_token=<redacted> failed"
+    assert ENG._redact_error("password: hunter2 nope") == "password=<redacted> nope"
+    assert ENG._redact_error("a\n\n   b\tc") == "a b c"
+    assert len(ENG._redact_error("x" * 500)) == 200
+
+
+# ── Instagram non-forcing session start ────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_ingest_ig_bridge_refuses_start(monkeypatch):
+    """409 busy = retry later — routine IG ingest must not force-restart the
+    shared engagement-browser."""
+
+    def h(req):
+        if req.url.path == "/session/start":
+            return httpx.Response(409, json={})
+        return httpx.Response(200, json={})
+
+    calls = _mock_http(monkeypatch, ING_IG, h)
+    assert await ING_IG._run() == {"skipped": "browser busy: HTTP 409"}
+    assert json.loads(calls[0].content) == {"platform": "instagram"}  # no force=True
+
+
+@pytest.mark.asyncio
+async def test_ingest_ig_start_has_no_force_flag(monkeypatch):
+    monkeypatch.setattr(ING_IG.asyncio, "sleep", _nosleep)
+    posts = [{"href": "/p/ABCDEF/", "author": "ana", "txt": "hi", "time": "2026-10-01T09:00:00Z"}]
+    calls = _mock_http(monkeypatch, ING_IG, _bridge(json.dumps(posts)))
+    _use_db(monkeypatch, _DB([[]]))
+    assert await ING_IG._run() == {"new_candidates": 1}
+    starts = [json.loads(c.content) for c in calls if c.url.path == "/session/start"]
+    assert starts == [{"platform": "instagram"}]

@@ -290,3 +290,79 @@ def test_env_int_valueerror_returns_default(monkeypatch):
     except-branch lines were holding master under the 99.0% line gate)."""
     monkeypatch.setenv("ENGAGE_MIN_SCORE", "not-a-number")
     assert E._env_int("ENGAGE_MIN_SCORE", 80) == 80
+
+
+# ── like_daily_cap / first-class likes ─────────────────────────────────
+
+
+def test_like_daily_cap_parsing(monkeypatch):
+    monkeypatch.delenv("ENGAGE_LIKE_DAILY_CAP", raising=False)
+    assert E.like_daily_cap("facebook") == 15
+    monkeypatch.setenv("ENGAGE_LIKE_DAILY_CAP", "30")
+    assert E.like_daily_cap("facebook") == 30
+    monkeypatch.setenv("ENGAGE_LIKE_DAILY_CAP", "facebook=40, instagram = 5")
+    assert E.like_daily_cap("facebook") == 40
+    assert E.like_daily_cap("instagram") == 5
+    assert E.like_daily_cap("tiktok") == 15  # unlisted platform → default
+    monkeypatch.setenv("ENGAGE_LIKE_DAILY_CAP", "facebook=abc")
+    assert E.like_daily_cap("facebook") == 15
+    monkeypatch.setenv("ENGAGE_LIKE_DAILY_CAP", "bogus")
+    assert E.like_daily_cap("x") == 15
+    monkeypatch.setenv("ENGAGE_LIKE_DAILY_CAP", "facebook=-3")
+    assert E.like_daily_cap("facebook") == 0
+
+
+@pytest.mark.asyncio
+async def test_queue_comment_also_queues_like():
+    """A gated comment still earns an auto-dispatchable like on the same
+    post — the like is a separate 'pending' row, not gated."""
+    db = _DB(counts=[0, 0])  # platform daily cap, like-24h cap
+    c = _cand(post_text=_words(70), is_connection=True, is_followed=True, in_crm=True)
+    out = await E.queue_engagement(c, db)
+    assert out["queued"] == "comment"
+    assert out["needs_approval"] is True
+    assert out["like_queued"] is True
+    assert [r.action for r in db.added] == ["comment", "like"]
+    assert db.added[0].status == "pending_human_gate"
+    assert db.added[1].status == "pending"
+    assert db.added[1].target_post_id == "p1"
+
+
+@pytest.mark.asyncio
+async def test_queue_comment_like_cap_blocks_extra_like():
+    """Like cap reached → the gated comment still queues, the like doesn't."""
+    db = _DB(counts=[0, 15])
+    c = _cand(post_text=_words(70), is_connection=True, is_followed=True, in_crm=True)
+    out = await E.queue_engagement(c, db)
+    assert out["queued"] == "comment"
+    assert "like_queued" not in out
+    assert [r.action for r in db.added] == ["comment"]
+
+
+@pytest.mark.asyncio
+async def test_queue_comment_unsupported_platform_no_like():
+    """Threads has no like endpoint — no extra like row is even counted."""
+    db = _DB(counts=[0])
+    c = _cand(platform="threads", post_text=_words(70), is_connection=True, is_followed=True, in_crm=True)
+    out = await E.queue_engagement(c, db)
+    assert out["queued"] == "comment"
+    assert len(db.added) == 1
+    assert db.added[0].action == "comment"
+
+
+@pytest.mark.asyncio
+async def test_queue_like_daily_cap_reached():
+    """A primary 'like' over the 24h per-platform cap is skipped outright."""
+    db = _DB(counts=[0, 15])
+    out = await E.queue_engagement(_cand(is_followed=True, posted_seconds_ago=7200), db)
+    assert out == {"skipped": "like daily cap 15 reached", "queued_for_tomorrow": True}
+    assert db.added == []
+
+
+@pytest.mark.asyncio
+async def test_queue_like_under_cap_still_queues():
+    db = _DB(counts=[0, 14])
+    out = await E.queue_engagement(_cand(is_followed=True, posted_seconds_ago=7200), db)
+    assert out["queued"] == "like"
+    assert "like_queued" not in out  # the like IS the primary action
+    assert [r.action for r in db.added] == ["like"]

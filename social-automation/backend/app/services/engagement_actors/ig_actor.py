@@ -50,9 +50,14 @@ async def act(action, db) -> dict:
     sc = action.target_post_id
     async with httpx.AsyncClient(base_url=BRIDGE, timeout=60) as c:
         try:
-            await c.post("/session/start", json={"platform": "instagram", "force": True})
+            # Routine starts must NOT force-restart the shared
+            # engagement-browser — a 409 means another platform holds it;
+            # skip and retry on the next sweep.
+            started = await c.post("/session/start", json={"platform": "instagram"})
         except Exception:
             return {"error": "browser busy", "skip": True}
+        if started.status_code >= 400:
+            return {"error": f"browser busy: HTTP {started.status_code}", "skip": True}
         if action.action == "repost":
             await c.post("/session/navigate", json={"url": f"https://www.instagram.com/p/{sc}/"})
             await asyncio.sleep(6)
