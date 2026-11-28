@@ -516,6 +516,28 @@ async def test_ingest_fb_navigate_refused(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_ingest_fb_recovers_dead_browser(monkeypatch):
+    # login-wait timeout closed the browser: navigate 400 → forced restart → retry
+    monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")
+    seen = {"nav": 0}
+    base = _fb_bridge("[]")
+
+    def h(req):
+        if req.url.path == "/session/navigate":
+            seen["nav"] += 1
+            if seen["nav"] == 1:
+                return httpx.Response(400, json={})
+        return base(req)
+
+    calls = _mock_http(monkeypatch, ING_FB, h)
+    _use_db(monkeypatch, _DB())
+    assert await ING_FB._run() == {"new_candidates": 0, "groups": 1, "no_permalink": 0}
+    starts = [json.loads(c.content) for c in calls if c.url.path == "/session/start"]
+    assert starts == [{"platform": "facebook"}, {"platform": "facebook", "force": True}]
+
+
+@pytest.mark.asyncio
 async def test_ingest_fb_logged_out(monkeypatch):
     monkeypatch.setattr(ING_FB.asyncio, "sleep", _nosleep)
     monkeypatch.setenv("FACEBOOK_GROUP_URLS", "https://fb.com/groups/a")

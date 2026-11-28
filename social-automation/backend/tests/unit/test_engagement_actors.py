@@ -483,6 +483,37 @@ async def test_fb_comment_paths(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_fb_navigate_recovery(monkeypatch):
+    monkeypatch.setattr(fb_actor.asyncio, "sleep", _nosleep)
+
+    def bridge(nav_400s, force_status=200):
+        seen = {"nav": 0}
+        base = _fb_bridge("liked")
+
+        def h(req):
+            if req.url.path == "/session/navigate":
+                seen["nav"] += 1
+                if seen["nav"] <= nav_400s:
+                    return httpx.Response(400, json={})
+            if req.url.path == "/session/start" and json.loads(req.content).get("force"):
+                return httpx.Response(force_status, json={})
+            return base(req)
+
+        return h
+
+    # dead browser: 400 → forced restart → retry succeeds
+    calls = _mock_http(monkeypatch, fb_actor, bridge(1))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == {"ok": True}
+    assert [c.url.path for c in calls].count("/session/navigate") == 2
+    # restart refused, or still 400 after the restart → treated as busy
+    busy = {"error": "browser busy", "skip": True}
+    _mock_http(monkeypatch, fb_actor, bridge(9, force_status=409))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == busy
+    _mock_http(monkeypatch, fb_actor, bridge(9))
+    assert await fb_actor.act(_action(target_post_id=FB_URL), None) == busy
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["repost", "duet_flag"])
 async def test_tiktok_manual_actions_skip(kind):
     out = await tiktok_actor.act(_action(action=kind), None)

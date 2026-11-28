@@ -20,6 +20,8 @@ from urllib.parse import urlsplit
 import httpx
 from celery import shared_task
 
+from app.services.engagement_actors.fb_actor import navigate
+
 logger = logging.getLogger(__name__)
 # Dedicated ingestion browser by default (same sidecar the IG ingest uses) —
 # the shared browser-novnc bridge is routinely busy-held by other platforms.
@@ -134,14 +136,10 @@ async def _run():
             return {"skipped": f"browser busy: HTTP {started.status_code}"}
         async with task_session() as db:
             for gurl in groups[:3]:  # cap: 3 groups per sweep
-                nav = await c.post(
-                    "/session/navigate",
-                    json={"url": gurl + ("&" if "?" in gurl else "?") + "sorting_setting=CHRONOLOGICAL"},
-                    headers=HEADERS,
-                )
-                if nav.status_code >= 400:
-                    logger.warning("[fb-ingest] navigate refused: HTTP %s", nav.status_code)
-                    return {"skipped": f"browser busy: HTTP {nav.status_code}", "new_candidates": new}
+                nav_status = await navigate(c, gurl + ("&" if "?" in gurl else "?") + "sorting_setting=CHRONOLOGICAL")
+                if nav_status >= 400:
+                    logger.warning("[fb-ingest] navigate refused: HTTP %s", nav_status)
+                    return {"skipped": f"browser busy: HTTP {nav_status}", "new_candidates": new}
                 await asyncio.sleep(8)
                 if (await _ev(c, LOGGED_OUT_JS)) is True:
                     logger.warning("[fb-ingest] Facebook browser session is logged out — re-login needed")

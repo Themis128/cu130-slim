@@ -31,6 +31,24 @@ LIKE_JS = """(() => {
 })()"""
 
 
+async def navigate(c, url: str) -> int:
+    """Navigate the bridge page; recover once from a dead browser.
+
+    The bridge answers 400 "No active browser session" when the login
+    detection loop timed out and closed the browser while the session
+    state still says "waiting" — a plain /session/start then just reports
+    ``reused``. With no live browser there is nothing to tear down, so a
+    forced restart is safe (it re-opens the persistent profile, which
+    still holds the Facebook cookies).
+    """
+    r = await c.post("/session/navigate", json={"url": url}, headers=HEADERS)
+    if r.status_code == 400:
+        s = await c.post("/session/start", json={"platform": "facebook", "force": True}, headers=HEADERS)
+        if s.status_code < 400:
+            r = await c.post("/session/navigate", json={"url": url}, headers=HEADERS)
+    return r.status_code
+
+
 async def act(action, db) -> dict:
     if action.action not in ("like", "comment"):
         return {"error": f"fb: {action.action} not auto-acted", "skip": True}
@@ -57,7 +75,8 @@ async def act(action, db) -> dict:
             if not draft:
                 return {"error": "empty draft" if not raw else "malformed draft"}
 
-        await c.post("/session/navigate", json={"url": url}, headers=HEADERS)
+        if await navigate(c, url) >= 400:
+            return {"error": "browser busy", "skip": True}
         await asyncio.sleep(6)
         logged_out = await c.post("/session/evaluate", json={"expression": LOGGED_OUT_JS}, headers=HEADERS)
         if logged_out.json().get("result") is True:
