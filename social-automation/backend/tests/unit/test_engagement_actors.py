@@ -384,27 +384,82 @@ async def test_ig_non_like_skips():
     assert out == {"error": "ig: comment not auto-acted", "skip": True}
 
 
+def _ig_bridge(result, logged_out=False, nav_status=200):
+    """Bridge mock that answers the logged-out probe, then the like eval."""
+
+    def h(req):
+        if req.url.path == "/session/navigate":
+            return httpx.Response(nav_status, json={})
+        if req.url.path == "/session/evaluate":
+            expr = json.loads(req.content)["expression"]
+            if expr == ig_actor.LOGGED_OUT_JS:
+                return httpx.Response(200, json={"result": logged_out})
+            return httpx.Response(200, json={"result": result})
+        return httpx.Response(200, json={})
+
+    return h
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "result,expected",
     [
         ("liked", {"ok": True}),
-        ("already-liked-or-no-btn", {"ok": True, "resp": {"note": "already-liked-or-no-btn"}}),
+        ("already-liked", {"ok": True, "resp": {"note": "already-liked"}}),
         ("", {"error": "browser busy", "skip": True}),
-        ("post-not-visible", {"error": "post-not-visible", "skip": True}),
+        ("wrong-page", {"error": "wrong-page", "skip": True}),
+        ("no-like-btn", {"error": "no-like-btn", "skip": True}),
+        ("click-unverified", {"error": "click-unverified", "skip": True}),
         ("weird", {"error": "weird"}),
     ],
 )
 async def test_ig_like_outcomes(monkeypatch, result, expected):
-    calls = _mock_http(monkeypatch, ig_actor, _bridge(result))
+    calls = _mock_http(monkeypatch, ig_actor, _ig_bridge(result))
     assert await ig_actor.act(_action(target_post_id="ABCDE"), None) == expected
     assert "ABCDE" in json.loads(calls[-1].content)["expression"]
 
 
 @pytest.mark.asyncio
+async def test_ig_like_navigates_to_post_page(monkeypatch):
+    import asyncio as _aio
+
+    monkeypatch.setattr(_aio, "sleep", _nosleep)
+    calls = _mock_http(monkeypatch, ig_actor, _ig_bridge("liked"))
+    assert await ig_actor.act(_action(target_post_id="Cx8ab_-12"), None) == {"ok": True}
+    navs = [c for c in calls if c.url.path == "/session/navigate"]
+    assert json.loads(navs[0].content) == {"url": "https://www.instagram.com/p/Cx8ab_-12/"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "target",
+    ["Cx8ab_-12", "/p/Cx8ab_-12/", "/reel/Cx8ab_-12/", "https://www.instagram.com/p/Cx8ab_-12/", "https://www.instagram.com/reel/Cx8ab_-12/?igsh=abc"],
+)
+async def test_ig_shortcode_forms(monkeypatch, target):
+    assert ig_actor._shortcode(target) == "Cx8ab_-12"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", ["", None, "1234", "https://www.instagram.com/explore/", "!!!!bad"])
+async def test_ig_like_bad_target(monkeypatch, target):
+    assert await ig_actor.act(_action(target_post_id=target), None) == {"error": "target is not an IG post shortcode/url"}
+
+
+@pytest.mark.asyncio
+async def test_ig_like_logged_out_and_nav_refused(monkeypatch):
+    import asyncio as _aio
+
+    monkeypatch.setattr(_aio, "sleep", _nosleep)
+    _mock_http(monkeypatch, ig_actor, _ig_bridge("liked", logged_out=True))
+    assert await ig_actor.act(_action(target_post_id="ABCDE"), None) == {"error": "instagram session logged out", "skip": True}
+    _mock_http(monkeypatch, ig_actor, _ig_bridge("liked", nav_status=409))
+    assert await ig_actor.act(_action(target_post_id="ABCDE"), None) == {"error": "browser busy: HTTP 409", "skip": True}
+
+
+@pytest.mark.asyncio
 async def test_ig_browser_busy(monkeypatch):
     _mock_http(monkeypatch, ig_actor, _bridge("liked", start_fails=True))
-    assert await ig_actor.act(_action(), None) == {"error": "browser busy", "skip": True}
+    assert await ig_actor.act(_action(target_post_id="ABCDE"), None) == {"error": "browser busy", "skip": True}
 
 
 FB_URL = "https://www.facebook.com/groups/1/posts/2/"

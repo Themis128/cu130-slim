@@ -16,6 +16,15 @@ logger = logging.getLogger(__name__)
 
 BRIDGE = os.environ.get("ENGAGEMENT_BROWSER_URL", "http://engagement-browser:9223")
 
+# True only on the logged-out / login-wall pages: the /accounts/login
+# redirect, a real login form, or the "Log in" interstitial. A logged-out
+# session used to extract zero rows and look identical to a quiet feed.
+LOGGED_OUT_JS = (
+    "(() => location.pathname.startsWith('/accounts/login')"
+    " || !!document.querySelector('form input[name=username], form input[name=password]')"
+    " || /Log in to Instagram|Log into Instagram|Log in to see photos/i.test((document.body && document.body.innerText) || ''))()"
+)
+
 # single atomic call — scrolls inside the page then extracts (minimizes
 # the window where a platform sweep can steal the browser mid-run)
 EXTRACT_JS = """(async () => {
@@ -65,6 +74,12 @@ async def _run():
             return {"skipped": f"browser busy: {type(e).__name__}"}
         await c.post("/session/navigate", json={"url": "https://www.instagram.com/"})
         await asyncio.sleep(7)
+        if (await _ev(c, LOGGED_OUT_JS)) is True:
+            # Explicit failure, not "no posts": the shared session is
+            # logged out and needs a manual re-login — do NOT loop or
+            # restart the browser here.
+            logger.warning("[ig-ingest] Instagram browser session is logged out — re-login needed")
+            return {"skipped": "instagram session logged out", "new_candidates": 0}
         raw = await _ev(c, EXTRACT_JS)
         posts = js.loads(raw or "[]")
 
