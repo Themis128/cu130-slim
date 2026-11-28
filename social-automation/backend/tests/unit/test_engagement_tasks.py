@@ -688,6 +688,7 @@ def test_fb_posted_at_parsing():
     assert f("5 min", now) == now - dt.timedelta(minutes=5)
     assert f("yesterday", now) == now - dt.timedelta(days=1)
     assert f("about an hour", now) == now - dt.timedelta(hours=1)
+    assert f("about a day", now) == now - dt.timedelta(days=1)
     assert f("a few minutes", now) == now - dt.timedelta(minutes=3)
     assert f("2 w", now) == now - dt.timedelta(weeks=2)
     assert f("", now) is None
