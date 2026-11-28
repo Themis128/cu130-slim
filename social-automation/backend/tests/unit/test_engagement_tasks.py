@@ -906,6 +906,69 @@ def _li(health, posts_payload):
 
 
 @pytest.mark.asyncio
+async def test_ingest_li_wakes_sleeping_sidecar(monkeypatch):
+    """Idle-sleep stops the sidecar → connect fails; wake it and retry once."""
+    from app.services import stack_ops
+
+    woke = []
+
+    async def fake_wake(name):
+        woke.append(name)
+        return True
+
+    monkeypatch.setattr(stack_ops, "wake", fake_wake)
+    first = {"done": False}
+
+    def h(req):
+        if req.url.path == "/health":
+            if not first["done"]:
+                first["done"] = True
+                raise httpx.ConnectError("Name or service not known", request=req)
+            return httpx.Response(200, json={"has_session": True})
+        body = json.loads(req.content or b"{}")
+        if req.url.path == "/debug/eval" and "updatesV2" in (body.get("script") or ""):
+            return httpx.Response(200, json={"value": "[]"})
+        return httpx.Response(200, json={})
+
+    _mock_http(monkeypatch, ING_LI, h)
+    _use_db(monkeypatch, _DB([]))
+    assert await ING_LI._run() == {"new_candidates": 0, "person": 0, "skipped": 0}
+    assert woke == ["linkedin-browser-sidecar"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_li_sidecar_unreachable(monkeypatch):
+    from app.services import stack_ops
+
+    async def fake_wake(name):
+        return True
+
+    monkeypatch.setattr(stack_ops, "wake", fake_wake)
+
+    def h(req):
+        raise httpx.ConnectError("Name or service not known", request=req)
+
+    _mock_http(monkeypatch, ING_LI, h)
+    assert await ING_LI._run() == {"skipped": "sidecar unreachable: ConnectError"}
+
+
+@pytest.mark.asyncio
+async def test_ingest_li_sidecar_wake_fails(monkeypatch):
+    from app.services import stack_ops
+
+    async def fake_wake(name):
+        return False
+
+    monkeypatch.setattr(stack_ops, "wake", fake_wake)
+
+    def h(req):
+        raise httpx.ConnectError("Name or service not known", request=req)
+
+    _mock_http(monkeypatch, ING_LI, h)
+    assert await ING_LI._run() == {"skipped": "sidecar unreachable"}
+
+
+@pytest.mark.asyncio
 async def test_ingest_li_rate_limited_and_no_session(monkeypatch):
     _mock_http(monkeypatch, ING_LI, _li({"rate_limited": True, "rate_limit_until": "soon"}, {}))
     assert await ING_LI._run() == {"skipped": "rate_limited", "until": "soon"}
@@ -980,6 +1043,15 @@ async def test_ingest_li_feed(monkeypatch):
     assert b.post_id == "urn:li:activity:1" and b.author_name == "Bo"
     assert after - b.posted_at >= dt.timedelta(days=1)
     assert sum(1 for r in calls if r.url.path == "/debug/eval") == 1
+
+
+@pytest.mark.asyncio
+async def test_ingest_li_dedup(monkeypatch):
+    posts = [{"share": "urn:li:share:9", "who": "Zed • 2nd", "nav": "View Zed's profile", "age": "5m •  ", "text": "x" * 40}]
+    _mock_http(monkeypatch, ING_LI, _li({"has_session": True}, {"value": json.dumps(posts)}))
+    db = _use_db(monkeypatch, _DB([[object()]]))  # post_id already ingested
+    assert await ING_LI._run() == {"new_candidates": 0, "person": 0, "skipped": 0}
+    assert db.added == []
 
 
 @pytest.mark.asyncio
