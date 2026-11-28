@@ -60,9 +60,14 @@ async def _run():
 
     async with httpx.AsyncClient(base_url=BRIDGE, timeout=60) as c:
         try:
-            await c.post("/session/start", json={"platform": "instagram", "force": True})
+            # Non-forcing start: the shared engagement-browser may be held
+            # by another platform — a 409 is "retry later", not a teardown.
+            started = await c.post("/session/start", json={"platform": "instagram"})
         except Exception as e:
             return {"skipped": f"browser busy: {type(e).__name__}"}
+        if started.status_code >= 400:
+            logger.warning("[ig-ingest] bridge refused session start: HTTP %s", started.status_code)
+            return {"skipped": f"browser busy: HTTP {started.status_code}"}
         await c.post("/session/navigate", json={"url": "https://www.instagram.com/"})
         await asyncio.sleep(7)
         raw = await _ev(c, EXTRACT_JS)
