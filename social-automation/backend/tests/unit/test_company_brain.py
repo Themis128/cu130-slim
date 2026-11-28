@@ -6,9 +6,11 @@ Chroma + Nextcloud Notes.
 """
 
 import json
+import logging
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -64,26 +66,131 @@ class _RowsResult:
 
 
 class _FakeDB:
-    """execute() returns canned results in call order:
+    """execute() returns canned results in call order — per team:
     posts → followers@end → followers@start."""
 
-    def __init__(self, posts, followers_now, followers_then):
-        self._results = [_PostsResult(posts), _RowsResult(followers_now), _RowsResult(followers_then)]
+    def __init__(self, *results):
+        self._results = list(results)
 
     async def execute(self, _q):
         return self._results.pop(0)
 
 
-def _post(status, platforms, failure=None, when=None):
-    targets = [SimpleNamespace(social_account=SimpleNamespace(platform=p)) for p in platforms]
+def _db_for(posts, followers_now, followers_then):
+    return _PostsResult(posts), _RowsResult(followers_now), _RowsResult(followers_then)
+
+
+def _target(platform, status="pending", error=None, published_at=None):
+    return SimpleNamespace(
+        social_account=SimpleNamespace(platform=platform) if platform else None,
+        status=status,
+        error_message=error,
+        published_at=published_at,
+    )
+
+
+def _post(status, targets, failure=None, when=None):
     return SimpleNamespace(
         id=uuid.uuid4(),
         status=status,
         failure_reason=failure,
         published_at=when if status == PostStatus.PUBLISHED else None,
         failed_at=when if status == PostStatus.FAILED else None,
-        targets=targets,
+        targets=list(targets),
     )
+
+
+def test_day_window_tracks_athens_not_utc():
+    start, end = cb._day_window(date(2026, 10, 18))
+    assert start == datetime(2026, 10, 18, 0, 0, tzinfo=cb.ATHENS)
+    assert end == datetime(2026, 10, 19, 0, 0, tzinfo=cb.ATHENS)
+    assert start.utcoffset() == timedelta(hours=3)  # EEST
+    # After the late-October clock change Athens is EET (+2).
+    winter_start, winter_end = cb._day_window(date(2026, 11, 28))
+    assert winter_start.utcoffset() == timedelta(hours=2)
+    assert winter_end == datetime(2026, 11, 29, 0, 0, tzinfo=cb.ATHENS)
+    assert cb.ATHENS == ZoneInfo("Europe/Athens")
+
+
+@pytest.mark.asyncio
+async def test_day_signals_attributes_outcomes_per_target(brain_on):
+    """A failed X target must not smear its error across every platform."""
+    when = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+    post = _post(
+        PostStatus.FAILED,
+        [
+            _target("facebook", "published", published_at=when),
+            _target("twitter", "failed", error="Tweet needs to be a bit shorter\nsecond line"),
+            _target("linkedin", "failed"),  # falls back to post-level reason
+            _target("instagram", "failed"),  # same post-level fallback
+        ],
+        failure="publish partially failed",
+        when=when,
+    )
+    db = _FakeDB(*_db_for([post], [], []))
+    signals = await cb._day_signals(db, uuid.uuid4(), date(2026, 10, 18))
+
+    assert signals["published"] == {"facebook": 1}
+    assert signals["failed"]["twitter"] == ["Tweet needs to be a bit shorter"]
+    assert signals["failed"]["linkedin"] == ["publish partially failed"]
+    assert signals["failed"]["instagram"] == ["publish partially failed"]
+    assert "facebook" not in signals["failed"]
+    assert signals["post_count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_day_signals_unknown_reason_and_platform(brain_on):
+    when = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+    post = _post(
+        PostStatus.FAILED,
+        [_target(None, "failed"), _target("tiktok", "failed")],  # no reasons at all
+        failure=None,
+        when=when,
+    )
+    db = _FakeDB(*_db_for([post], [], []))
+    signals = await cb._day_signals(db, uuid.uuid4(), date(2026, 10, 18))
+    assert signals["failed"]["unknown"] == ["unknown"]
+    assert signals["failed"]["tiktok"] == ["unknown"]
+
+
+@pytest.mark.asyncio
+async def test_day_signals_post_failure_without_failed_target(brain_on):
+    """A post that failed before dispatch keeps its reason under 'unknown'."""
+    when = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+    post = _post(PostStatus.FAILED, [_target("instagram", "pending")], failure="media not available", when=when)
+    db = _FakeDB(*_db_for([post], [], []))
+    signals = await cb._day_signals(db, uuid.uuid4(), date(2026, 10, 18))
+    assert signals["failed"] == {"unknown": ["media not available"]}
+    assert signals["published"] == {}
+
+
+@pytest.mark.asyncio
+async def test_day_signals_post_failure_no_reason_and_no_targets(brain_on):
+    when = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+    post = _post(PostStatus.FAILED, [], failure=None, when=when)
+    db = _FakeDB(*_db_for([post], [], []))
+    signals = await cb._day_signals(db, uuid.uuid4(), date(2026, 10, 18))
+    assert signals["failed"] == {"unknown": ["unknown"]}
+
+
+@pytest.mark.asyncio
+async def test_day_signals_published_target_window(brain_on):
+    """Stale target publishes don't count; unknown publish times do."""
+    when = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+    post = _post(
+        PostStatus.FAILED,
+        [
+            _target("facebook", "published", published_at=when - timedelta(days=2)),  # stale
+            _target("threads", "published", published_at=None),  # no ts → counted
+            _target("twitter", "failed", error="boom"),
+        ],
+        failure="partial",
+        when=when,
+    )
+    db = _FakeDB(*_db_for([post], [], []))
+    signals = await cb._day_signals(db, uuid.uuid4(), date(2026, 10, 18))
+    assert signals["published"] == {"threads": 1}
+    assert signals["failed"]["twitter"] == ["boom"]
 
 
 @pytest.mark.asyncio
@@ -101,19 +208,27 @@ async def test_journal_text_renders_real_signals(brain_on):
     assert "linkedin: 853 (+3 vs prior day)" in text
 
 
+def test_combined_journal_text_one_section_per_team():
+    signals_a = {"published": {"linkedin": 1}, "failed": {}, "followers": {}, "post_count": 1}
+    signals_b = {"published": {}, "failed": {"twitter": ["boom"]}, "followers": {}, "post_count": 1}
+    text = cb._combined_journal_text(date(2026, 10, 18), [("Alpha", signals_a), ("Beta", signals_b)])
+    assert text.startswith("# Company Brain — 2026-10-18")
+    assert "Team: Alpha" in text and "Team: Beta" in text
+    assert text.index("Team: Alpha") < text.index("Team: Beta")
+    assert text.count("# Company Brain") == 1  # shared header, not per team
+
+
 @pytest.mark.asyncio
 async def test_write_daily_journal_stores_memory_and_note(brain_on, monkeypatch):
     team = SimpleNamespace(id=uuid.uuid4(), name="Cloudless")
     day = date(2026, 10, 18)
     when = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
     posts = [
-        _post(PostStatus.PUBLISHED, ["linkedin"], when=when),
-        _post(PostStatus.FAILED, ["instagram"], failure="media not available", when=when),
+        _post(PostStatus.PUBLISHED, [_target("linkedin", "published", published_at=when)], when=when),
+        _post(PostStatus.FAILED, [_target("instagram", "failed", error="media not available")], when=when),
     ]
     db = _FakeDB(
-        posts,
-        followers_now=[("linkedin", 853)],
-        followers_then=[("linkedin", 850)],
+        *_db_for(posts, followers_now=[("linkedin", 853)], followers_then=[("linkedin", 850)]),
     )
 
     chroma_adds: list[dict] = []
@@ -136,9 +251,10 @@ async def test_write_daily_journal_stores_memory_and_note(brain_on, monkeypatch)
         return httpx.Response(404, json={"path": path})
 
     _wire_http(monkeypatch, handler)
-    out = await cb.write_daily_journal(db, team, day=day)
+    out = await cb.write_daily_journal(db, [team], day=day)
 
-    assert out["memory"] is True and out["note"] is True
+    assert out["note"] is True and out["teams"][0]["memory"] is True
+    assert out["day"] == "2026-10-18" and out["teams"][0]["posts"] == 2
     assert chroma_adds[0]["ids"] == ["journal-2026-10-18"]
     doc = chroma_adds[0]["documents"][0]
     assert "instagram: 1 failed — media not available" in doc
@@ -146,9 +262,52 @@ async def test_write_daily_journal_stores_memory_and_note(brain_on, monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_write_daily_journal_one_note_for_many_teams(brain_on, monkeypatch):
+    """Two real teams → two Chroma docs, ONE combined Nextcloud note."""
+    team_a = SimpleNamespace(id=uuid.uuid4(), name="Baltzakis Team")
+    team_b = SimpleNamespace(id=uuid.uuid4(), name=None)  # falls back to id
+    day = date(2026, 10, 18)
+    when = datetime(2026, 10, 18, 12, 0, tzinfo=UTC)
+    db = _FakeDB(
+        *_db_for([_post(PostStatus.PUBLISHED, [_target("linkedin", "published", published_at=when)], when=when)], [], []),
+        *_db_for([_post(PostStatus.FAILED, [_target("bluesky", "failed", error="session dead")], when=when)], [], []),
+    )
+
+    chroma_adds: list[dict] = []
+    notes: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if "/collections" in path:
+            if path.endswith("/add"):
+                chroma_adds.append(json.loads(request.content))
+                return httpx.Response(200, json={})
+            return httpx.Response(200, json={"id": "col-1"})
+        if "/apps/notes/" in path:
+            if request.method == "GET":
+                return httpx.Response(200, json=[])
+            notes.append(json.loads(request.content))
+            return httpx.Response(200, json={"id": 7})
+        return httpx.Response(404, json={"path": path})
+
+    _wire_http(monkeypatch, handler)
+    out = await cb.write_daily_journal(db, [team_a, team_b], day=day)
+
+    assert out["note"] is True and len(out["teams"]) == 2
+    assert out["teams"][1]["team"] == str(team_b.id)
+    assert len(chroma_adds) == 2  # per-team memory still written
+    assert len(notes) == 1  # one shared note, not one per team
+    body = notes[0]["content"]
+    assert "Team: Baltzakis Team" in body
+    assert f"Team: {team_b.id}" in body  # nameless team falls back to id
+    assert "linkedin: 1 post(s)" in body
+    assert "bluesky: 1 failed — session dead" in body
+
+
+@pytest.mark.asyncio
 async def test_write_daily_journal_updates_existing_note(brain_on, monkeypatch):
     team = SimpleNamespace(id=uuid.uuid4(), name="Cloudless")
-    db = _FakeDB([], followers_now=[], followers_then=[])
+    db = _FakeDB(*_db_for([], followers_now=[], followers_then=[]))
     puts: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -159,16 +318,76 @@ async def test_write_daily_journal_updates_existing_note(brain_on, monkeypatch):
             return httpx.Response(200, json={"id": "col-1"})
         if "/apps/notes/" in path:
             if request.method == "GET":
-                return httpx.Response(200, json=[{"id": 42, "title": "Company Brain — 2026-10-18"}])
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"id": 1, "title": "Company Brain — 2026-10-17"},  # non-match → keep scanning
+                        {"id": 42, "title": "Company Brain — 2026-10-18"},
+                    ],
+                )
             if request.method == "PUT":
                 puts.append(json.loads(request.content))
                 return httpx.Response(200, json={"id": 42})
         return httpx.Response(404, json={"path": path})
 
     _wire_http(monkeypatch, handler)
-    out = await cb.write_daily_journal(db, team, day=date(2026, 10, 18))
+    out = await cb.write_daily_journal(db, [team], day=date(2026, 10, 18))
     assert out["note"] is True
-    assert len(puts) == 1  # updated, not duplicated
+    assert len(puts) == 1  # updated, not duplicated — safe to rerun a day
+
+
+@pytest.mark.asyncio
+async def test_write_daily_journal_defaults_to_athens_today(brain_on, monkeypatch):
+    team = SimpleNamespace(id=uuid.uuid4(), name="Cloudless")
+    db = _FakeDB(*_db_for([], [], []))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/apps/notes/" in request.url.path:
+            if request.method == "GET":
+                return httpx.Response(200, json=[])
+            return httpx.Response(200, json={"id": 1})
+        return httpx.Response(200, json={"id": "col-1"})
+
+    _wire_http(monkeypatch, handler)
+    out = await cb.write_daily_journal(db, [team])
+    assert out["day"] == datetime.now(ZoneInfo("Europe/Athens")).date().isoformat()
+
+
+@pytest.mark.asyncio
+async def test_write_daily_journal_empty_teams_still_notes(brain_on, monkeypatch):
+    bodies: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/apps/notes/" in request.url.path:
+            if request.method == "GET":
+                return httpx.Response(200, json=[])
+            bodies.append(json.loads(request.content)["content"])
+            return httpx.Response(200, json={"id": 1})
+        return httpx.Response(200, json={"id": "col-1"})
+
+    _wire_http(monkeypatch, handler)
+    out = await cb.write_daily_journal(_FakeDB(), [], day=date(2026, 10, 18))
+    assert out["teams"] == [] and out["note"] is True
+    assert bodies[0].startswith("# Company Brain — 2026-10-18")
+
+
+@pytest.mark.asyncio
+async def test_write_daily_journal_note_failure_is_visible(brain_on, monkeypatch, caplog):
+    team = SimpleNamespace(id=uuid.uuid4(), name="Cloudless")
+    db = _FakeDB(*_db_for([], [], []))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/apps/notes/" in request.url.path:
+            return httpx.Response(500, json={"err": "notes down"})
+        return httpx.Response(200, json={"id": "col-1"})
+
+    _wire_http(monkeypatch, handler)
+    with caplog.at_level(logging.INFO, logger="app.services.company_brain"):
+        out = await cb.write_daily_journal(db, [team], day=date(2026, 10, 18))
+    assert out["note"] is False
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("Nextcloud note write failed for 2026-10-18" in m for m in messages)
+    assert any("1 team(s), note=False" in m for m in messages)
 
 
 @pytest.mark.asyncio

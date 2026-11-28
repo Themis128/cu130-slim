@@ -7,6 +7,7 @@ task shell calls them (or stays silent) correctly.
 from __future__ import annotations
 
 import asyncio
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -49,17 +50,52 @@ def test_brain_journal_enabled_writes_per_team(monkeypatch):
     from app.worker.tasks import company_brain as T
 
     monkeypatch.setattr(svc, "company_brain_enabled", lambda: True)
-    written = []
-    monkeypatch.setattr(
-        svc,
-        "write_daily_journal",
-        AsyncMock(side_effect=lambda db, team: written.append(team.name) or "j"),
-    )
+    seen = {}
+
+    async def _journal(db, teams, day=None):
+        seen["teams"] = [t.name for t in teams]
+        seen["day"] = day
+        return {"day": "2026-10-18", "teams": [{"team": t.name} for t in teams], "note": True}
+
+    monkeypatch.setattr(svc, "write_daily_journal", AsyncMock(side_effect=_journal))
     db = _ExecDB([SimpleNamespace(name="t1"), SimpleNamespace(name="t2")])
     monkeypatch.setattr(T, "get_session_factory", _factory(db))
     monkeypatch.setattr(T, "run_async", lambda coro: asyncio.run(coro))
-    T.write_company_brain_journal()
-    assert written == ["t1", "t2"]
+    out = T.write_company_brain_journal()
+    assert seen["teams"] == ["t1", "t2"]
+    assert seen["day"] is None  # no day arg → service defaults to Athens today
+    assert out == {"teams": 2, "note": True, "journals": [{"team": "t1"}, {"team": "t2"}]}
+
+
+def test_brain_journal_day_arg_backfills(monkeypatch):
+    from app.services import company_brain as svc
+    from app.worker.tasks import company_brain as T
+
+    monkeypatch.setattr(svc, "company_brain_enabled", lambda: True)
+    seen = {}
+
+    async def _journal(db, teams, day=None):
+        seen["day"] = day
+        return {"day": day.isoformat(), "teams": [], "note": True}
+
+    monkeypatch.setattr(svc, "write_daily_journal", AsyncMock(side_effect=_journal))
+    db = _ExecDB([SimpleNamespace(name="t1")])
+    monkeypatch.setattr(T, "get_session_factory", _factory(db))
+    monkeypatch.setattr(T, "run_async", lambda coro: asyncio.run(coro))
+    out = T.write_company_brain_journal(day="2026-10-18")
+    assert seen["day"] == date(2026, 10, 18)
+    assert out["note"] is True
+
+
+def test_brain_journal_invalid_day_warns_not_raises(monkeypatch):
+    from app.services import company_brain as svc
+    from app.worker.tasks import company_brain as T
+
+    monkeypatch.setattr(svc, "company_brain_enabled", lambda: True)
+    ran = []
+    monkeypatch.setattr(T, "run_async", lambda coro: ran.append(coro))
+    assert T.write_company_brain_journal(day="not-a-date") is None
+    assert ran == []  # date parse failed before dispatch
 
 
 def test_brain_journal_failure_logged(monkeypatch):
@@ -73,7 +109,7 @@ def test_brain_journal_failure_logged(monkeypatch):
         raise RuntimeError("x")
 
     monkeypatch.setattr(T, "run_async", _boom)
-    T.write_company_brain_journal()  # warned, no raise
+    assert T.write_company_brain_journal() is None  # warned, no raise
 
 
 # ── email_drip.run_email_drip_sweep ──────────────────────────────────

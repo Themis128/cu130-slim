@@ -23,7 +23,9 @@ embeddings go through the existing DMR → Cloudflare BGE-M3 chain.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime, timedelta
+from collections.abc import Iterable
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import httpx
 from sqlalchemy import func, select
@@ -47,6 +49,9 @@ settings = get_settings()
 BRAIN_COLLECTION_SUFFIX = "brain"
 NOTE_CATEGORY = "Company Brain"
 _NOTE_TITLE_PREFIX = "Company Brain — "
+# The journal beat fires at 23:45 Europe/Athens — day boundaries must be
+# Athens-local, not UTC, or the evening's activity lands on the wrong day.
+ATHENS = ZoneInfo("Europe/Athens")
 
 
 def company_brain_enabled() -> bool:
@@ -148,10 +153,16 @@ async def recall(team_id, query: str, n_results: int = 4) -> list[str]:
 # ── Daily journal (write path) ────────────────────────────────────────
 
 
+def _day_window(day: date) -> tuple[datetime, datetime]:
+    """Europe/Athens calendar-day bounds as concrete tz-aware instants."""
+    start = datetime.combine(day, datetime.min.time(), tzinfo=ATHENS)
+    end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=ATHENS)
+    return start, end
+
+
 async def _day_signals(db: AsyncSession, team_id, day: date) -> dict:
-    """Collect the day's real outcomes from Postgres."""
-    start = datetime.combine(day, datetime.min.time(), tzinfo=UTC)
-    end = start + timedelta(days=1)
+    """Collect the day's real outcomes from Postgres (Athens calendar day)."""
+    start, end = _day_window(day)
 
     posts_q = await db.execute(
         select(Post)
@@ -168,13 +179,24 @@ async def _day_signals(db: AsyncSession, team_id, day: date) -> dict:
     published: dict[str, int] = {}
     failed: dict[str, list[str]] = {}
     for post in posts:
-        platforms = {t.social_account.platform for t in post.targets if t.social_account} or {"unknown"}
-        for plat in platforms:
-            if post.status == PostStatus.PUBLISHED:
-                published[plat] = published.get(plat, 0) + 1
-            elif post.status == PostStatus.FAILED:
-                reason = (post.failure_reason or "unknown").splitlines()[0][:120]
-                failed.setdefault(plat, []).append(reason)
+        failure_counted = False
+        for target in post.targets:
+            platform = target.social_account.platform if target.social_account else "unknown"
+            if target.status == "published":
+                # Count the publish on the day the target actually went
+                # out — an older success on a post that re-resolved today
+                # must not inflate today's numbers.
+                if target.published_at is None or start <= target.published_at < end:
+                    published[platform] = published.get(platform, 0) + 1
+            elif target.status == "failed":
+                reason = (target.error_message or post.failure_reason or "unknown").splitlines()[0][:120]
+                failed.setdefault(platform, []).append(reason)
+                failure_counted = True
+        if post.status == PostStatus.FAILED and not failure_counted:
+            # Pre-dispatch failure — no target ever reached a platform, so
+            # keep the post-level reason visible instead of losing it.
+            reason = (post.failure_reason or "unknown").splitlines()[0][:120]
+            failed.setdefault("unknown", []).append(reason)
 
     # Follower delta vs the day before — latest snapshot on/before `end`
     # minus latest on/before `start`, per platform.
@@ -204,8 +226,9 @@ async def _day_signals(db: AsyncSession, team_id, day: date) -> dict:
     }
 
 
-def _journal_text(team_name: str, day: date, signals: dict) -> str:
-    lines = [f"# Company Brain — {day.isoformat()}", "", f"Team: {team_name}", ""]
+def _team_lines(team_name: str, signals: dict) -> list[str]:
+    """One team's journal section — Team header + Published/Failures/Followers."""
+    lines = [f"Team: {team_name}", ""]
 
     pub = signals["published"]
     if pub:
@@ -235,6 +258,23 @@ def _journal_text(team_name: str, day: date, signals: dict) -> str:
     if not any_delta:
         lines.append("- no snapshot data")
 
+    return lines
+
+
+def _journal_text(team_name: str, day: date, signals: dict) -> str:
+    """Single-team journal body — used for the team's Chroma memory doc."""
+    lines = [f"# Company Brain — {day.isoformat()}", ""]
+    lines.extend(_team_lines(team_name, signals))
+    return "\n".join(lines)
+
+
+def _combined_journal_text(day: date, sections: list[tuple[str, dict]]) -> str:
+    """One note body holding every team's section — no team overwrites another."""
+    lines = [f"# Company Brain — {day.isoformat()}", ""]
+    for i, (team_name, signals) in enumerate(sections):
+        if i:
+            lines.append("")
+        lines.extend(_team_lines(team_name, signals))
     return "\n".join(lines)
 
 
@@ -270,19 +310,35 @@ async def _write_nextcloud_note(title: str, content: str) -> bool:
             return False
 
 
-async def write_daily_journal(db: AsyncSession, team, day: date | None = None) -> dict:
-    """Summarize `day` (default: today UTC) into brain memory + NC note."""
-    day = day or datetime.now(UTC).date()
-    signals = await _day_signals(db, team.id, day)
-    text = _journal_text(team.name or str(team.id), day, signals)
+async def write_daily_journal(db: AsyncSession, teams: Iterable, day: date | None = None) -> dict:
+    """Summarize `day` (default: today in Europe/Athens) for every team.
 
-    doc_id = f"journal-{day.isoformat()}"
-    memory_ok = await remember(team.id, doc_id, text, metadata={"kind": "daily-journal", "day": day.isoformat()})
-    note_ok = await _write_nextcloud_note(f"{_NOTE_TITLE_PREFIX}{day.isoformat()}", text)
-    return {
-        "team": str(team.id),
-        "day": day.isoformat(),
-        "posts": signals["post_count"],
-        "memory": memory_ok,
-        "note": note_ok,
-    }
+    Each team keeps its own Chroma memory doc (``journal-<day>``) for
+    semantic recall. ONE Nextcloud note — ``Company Brain — <day>`` —
+    carries a section per team, so no team's journal overwrites another's
+    (previously every team upserted the same title and the unordered
+    last writer won, usually an empty E2E/CI throwaway team).
+    """
+    day = day or datetime.now(ATHENS).date()
+    sections: list[tuple[str, dict]] = []
+    journals: list[dict] = []
+    for team in teams:
+        signals = await _day_signals(db, team.id, day)
+        team_name = team.name or str(team.id)
+        sections.append((team_name, signals))
+        memory_ok = await remember(
+            team.id,
+            f"journal-{day.isoformat()}",
+            _journal_text(team_name, day, signals),
+            metadata={"kind": "daily-journal", "day": day.isoformat()},
+        )
+        journals.append({"team": str(team.id), "posts": signals["post_count"], "memory": memory_ok})
+
+    note_ok = await _write_nextcloud_note(
+        f"{_NOTE_TITLE_PREFIX}{day.isoformat()}",
+        _combined_journal_text(day, sections),
+    )
+    if not note_ok:
+        logger.warning("company brain journal: Nextcloud note write failed for %s", day.isoformat())
+    logger.info("company brain journal %s: %d team(s), note=%s", day.isoformat(), len(journals), note_ok)
+    return {"day": day.isoformat(), "teams": journals, "note": note_ok}
