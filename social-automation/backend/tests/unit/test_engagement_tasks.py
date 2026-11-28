@@ -772,9 +772,22 @@ async def test_dispatch_draft_fails_quality_gate(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_dispatch_autoapproves_high_score_reposts(monkeypatch):
-    """Repost actions at/above the gate score skip human review entirely."""
+    """Repost actions at/above the gate score skip human review entirely —
+    only when COMMENT_REQUIRE_APPROVAL=false restores the legacy dial."""
+    monkeypatch.setenv("COMMENT_REQUIRE_APPROVAL", "false")
     hi = _row_action(platform="linkedin", action="repost", status="pending_human_gate", score=9.5)
     db = _use_db(monkeypatch, _DB([[], [], [hi], [], []]))
     await ENG._run(5)
     assert hi.status == "approved"
     assert db.commits >= 1
+
+
+@pytest.mark.asyncio
+async def test_dispatch_repost_stays_gated_when_approval_required(monkeypatch):
+    """Default COMMENT_REQUIRE_APPROVAL=true: even a 9.5-score repost keeps
+    waiting for a human — AUTONOMY_LEVEL-style auto-approval is off."""
+    monkeypatch.delenv("COMMENT_REQUIRE_APPROVAL", raising=False)
+    hi = _row_action(platform="linkedin", action="repost", status="pending_human_gate", score=9.5)
+    _use_db(monkeypatch, _DB([[], [], [hi], [], []]))
+    await ENG._run(5)
+    assert hi.status == "pending_human_gate"

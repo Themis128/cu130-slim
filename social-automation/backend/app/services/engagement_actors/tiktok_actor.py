@@ -58,15 +58,19 @@ async def act(action, db) -> dict:
             )
             return {"ok": True} if res == "liked" else {"error": str(res), "skip": True}
         if action.action == "comment":
-            if not action.comment_draft:
-                return {"error": "empty draft"}
+            from app.services.engagement_grounding import normalize_llm_comment
+
+            raw = action.comment_draft or ""
+            draft = normalize_llm_comment(raw) or ""
+            if not draft:
+                return {"error": "empty draft" if not raw else "malformed draft"}
             res = await _eval(
                 c,
                 f"""(async () => {{
                   const box = document.querySelector('div[contenteditable=true][data-e2e*=comment], div[contenteditable=true]');
                   if (!box) return 'no-comment-box';
                   box.focus();
-                  document.execCommand('insertText', false, {json.dumps(action.comment_draft)});
+                  document.execCommand('insertText', false, {json.dumps(draft)});
                   const btn = [...document.querySelectorAll('[data-e2e*=comment-post],[role=button]')]
                     .find(b => /post|comment/i.test(b.innerText||b.getAttribute('aria-label')||''));
                   if (!btn) return 'no-submit';

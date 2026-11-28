@@ -36,9 +36,12 @@ async def act(action, db) -> dict:
         elif action.action == "repost":
             r = await c.post(f"{API}/users/{uid}/retweets", headers=h, json={"tweet_id": action.target_post_id})
         elif action.action == "comment":
-            text = action.comment_draft or ""
+            from app.services.engagement_grounding import normalize_llm_comment
+
+            raw = action.comment_draft or ""
+            text = normalize_llm_comment(raw) or ""
             if not text:
-                return {"error": "empty comment draft"}
+                return {"error": "empty comment draft" if not raw else "malformed comment draft"}
             r = await c.post(f"{API}/tweets", headers=h, json={"text": text, "reply": {"in_reply_to_tweet_id": action.target_post_id}})
         else:
             return {"error": f"unknown action {action.action}"}

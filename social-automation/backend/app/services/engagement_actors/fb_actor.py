@@ -35,8 +35,12 @@ async def act(action, db) -> dict:
             res = r.json().get("result", "")
             return {"ok": True} if res == "liked" else {"error": res, "skip": True}
         if action.action == "comment":
-            if not action.comment_draft:
-                return {"error": "empty draft"}
+            from app.services.engagement_grounding import normalize_llm_comment
+
+            raw = action.comment_draft or ""
+            draft = normalize_llm_comment(raw) or ""
+            if not draft:
+                return {"error": "empty draft" if not raw else "malformed draft"}
             await c.post("/session/navigate", json={"url": action.target_post_id})
             await asyncio.sleep(6)
             expr = f"""(async () => {{
@@ -44,7 +48,7 @@ async def act(action, db) -> dict:
               const box = document.querySelector('div[contenteditable=true][role=textbox], form[role=presentation] div[contenteditable=true]');
               if (!box) return 'no-comment-box';
               box.focus();
-              const text = {json.dumps(action.comment_draft)};
+              const text = {json.dumps(draft)};
               for (const ch of text) {{
                 document.execCommand('insertText', false, ch);
                 await new Promise(r => setTimeout(r, 30 + Math.random()*90));

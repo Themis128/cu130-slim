@@ -51,6 +51,13 @@ async def approve(action_id: str, body: GateUpdate | None = None, db: AsyncSessi
         raise HTTPException(404, "not found")
     if body and body.comment_draft:
         r.comment_draft = body.comment_draft
+    # Stamp the human approval — dispatch_engagements only lets gated actions
+    # (comment/repost/duet_flag) reach an actor when meta_data.approved_via
+    # is "human" while COMMENT_REQUIRE_APPROVAL is on (the default).
+    md = dict(getattr(r, "meta_data", None) or {})
+    md["approved_via"] = "human"
+    md["approved_by"] = str(getattr(user, "id", "") or "")
+    r.meta_data = md
     r.status = "pending"  # re-enters dispatch → actor executes
     await db.commit()
     return GateItem(

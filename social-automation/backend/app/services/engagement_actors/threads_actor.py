@@ -30,9 +30,12 @@ async def act(action, db) -> dict:
         return {"error": "no active threads account"}
     if action.action in ("like", "repost"):
         return {"error": "threads api has no like/repost endpoint", "skip": True}
-    text = action.comment_draft or ""
+    from app.services.engagement_grounding import normalize_llm_comment
+
+    raw = action.comment_draft or ""
+    text = normalize_llm_comment(raw) or ""
     if not text:
-        return {"error": "empty comment draft"}
+        return {"error": "empty comment draft" if not raw else "malformed comment draft"}
     async with httpx.AsyncClient(timeout=25) as c:
         r = await c.post(f"{API}/{uid}/threads", data={"access_token": token, "media_type": "TEXT", "text": text, "reply_to_id": action.target_post_id})
         if r.status_code not in (200, 201):

@@ -811,6 +811,13 @@ class Settings(BaseSettings):
     CRM_ENGAGEMENT_ENABLED: bool = True
     CRM_ENGAGEMENT_LOOKBACK_DAYS: int = 7
 
+    # Outbound engagement — human approval gate for comments/reposts.
+    # When true (default), AUTONOMY_LEVEL can never auto-post comments,
+    # reposts or duet_flags; only likes stay automatic. Set false to restore
+    # AUTONOMY_LEVEL>=2 auto-approval. Read via os.environ in worker code
+    # (same style as AUTONOMY_LEVEL / ENGAGE_*).
+    COMMENT_REQUIRE_APPROVAL: bool = True
+
     # Paddle Billing (monetization). sandbox until PADDLE_ENVIRONMENT=production.
     PADDLE_ENVIRONMENT: str = "sandbox"  # sandbox | production
     PADDLE_API_KEY: str = ""

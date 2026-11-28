@@ -82,6 +82,15 @@ def post_autoapprove() -> dict:
 #       drafted comment and score >= threshold); reposts still gate
 #   3 = full — every pending_human_gate re-enters dispatch; the human gate
 #       becomes an audit log, not a blocker
+#
+# COMMENT_REQUIRE_APPROVAL (default true, services.engagement) overrides the
+# dial for outward-facing actions: comment/repost/duet_flag ALWAYS stay in
+# pending_human_gate until a human approves, at every AUTONOMY_LEVEL. Only
+# likes remain automatic. Set COMMENT_REQUIRE_APPROVAL=false to restore the
+# level-2/3 auto-approval behaviour.
+_GATED_ACTIONS = {"comment", "repost", "duet_flag"}
+
+
 def _autonomy_level() -> int:
     try:
         return int(os.environ.get("AUTONOMY_LEVEL", "0"))
@@ -94,9 +103,12 @@ _SCORE_MIN = 60
 
 
 async def _engagement_autoapprove() -> dict:
+    from app.services.engagement import comment_require_approval
+
     lvl = _autonomy_level()
     if lvl < 2:
         return {"approved": 0, "off": True, "level": lvl}
+    require_human = comment_require_approval()
     from app.models.engagement import EngagementAction
 
     approved = 0
@@ -111,9 +123,14 @@ async def _engagement_autoapprove() -> dict:
             .all()
         )
         for r in rows:
+            if require_human and r.action in _GATED_ACTIONS:
+                continue  # human gate is not bypassable via AUTONOMY_LEVEL
             if lvl == 2 and not (r.action in _SAFE_ACTIONS and r.comment_draft and (r.score or 0) >= _SCORE_MIN):
                 continue
             r.status = "pending"  # same transition the manual /approve does
+            md = dict(getattr(r, "meta_data", None) or {})
+            md["approved_via"] = "autopilot"
+            r.meta_data = md
             approved += 1
             try:
                 from app.services.slack_notifications import send_telegram_alert
