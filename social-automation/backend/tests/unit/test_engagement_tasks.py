@@ -671,6 +671,30 @@ async def test_ingest_ig_busy(monkeypatch):
     assert await ING_IG._run() == {"skipped": "browser busy: ConnectError"}
 
 
+def _ig_bridge(posts, logged_out=False):
+    """IG bridge mock — answers the logged-out probe, then extraction."""
+
+    def h(req):
+        if req.url.path == "/session/evaluate":
+            expr = json.loads(req.content)["expression"]
+            if expr == ING_IG.LOGGED_OUT_JS:
+                return httpx.Response(200, json={"result": logged_out})
+            return httpx.Response(200, json={"result": posts})
+        return httpx.Response(200, json={})
+
+    return h
+
+
+@pytest.mark.asyncio
+async def test_ingest_ig_logged_out(monkeypatch):
+    # A logged-out shared browser used to silently yield zero rows — now
+    # an explicit skip so the missing session gets noticed and re-logged.
+    monkeypatch.setattr(ING_IG.asyncio, "sleep", _nosleep)
+    calls = _mock_http(monkeypatch, ING_IG, _ig_bridge("[]", logged_out=True))
+    assert await ING_IG._run() == {"skipped": "instagram session logged out", "new_candidates": 0}
+    assert sum(1 for c in calls if c.url.path == "/session/evaluate") == 1  # stops before EXTRACT_JS
+
+
 @pytest.mark.asyncio
 async def test_ingest_ig_feed(monkeypatch):
     monkeypatch.setattr(ING_IG.asyncio, "sleep", _nosleep)
@@ -680,7 +704,7 @@ async def test_ingest_ig_feed(monkeypatch):
         {"href": "/p/XYZ12/", "author": "dup"},
         {"href": "/p/abc/", "author": "short"},
     ]
-    _mock_http(monkeypatch, ING_IG, _bridge(json.dumps(posts)))
+    _mock_http(monkeypatch, ING_IG, _ig_bridge(json.dumps(posts)))
     db = _use_db(monkeypatch, _DB([[], [], [object()]]))
     assert await ING_IG._run() == {"new_candidates": 2}
     a, b = db.added
