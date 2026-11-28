@@ -71,6 +71,8 @@ EMOJI = {
 
 _SHORTCODE_RE = re.compile(r":([a-z0-9_+\-]{2,40}):")
 _CONNECTIVE_RE = re.compile(r"\b(Furthermore|Moreover|Additionally|Also|In addition),?\s+", re.I)
+_ENVELOPE_KEY_RE = re.compile(r'"(?:text|content|body|copy|caption)"\s*:\s*"')
+_ENVELOPE_TAIL_RE = re.compile(r'"\s*[,}]')
 
 
 def _demojize(text: str) -> str:
@@ -120,8 +122,11 @@ def _unwrap_embedded_json(text: str) -> str:
     except Exception:
         pass
     # Raw newlines inside the payload break json.loads — grab the field span.
-    m = re.search(r'"(?:text|content|body|copy|caption)"\s*:\s*"(.*?)"\s*[,}]', stripped, re.S)
-    return m.group(1) if m else text
+    m = _ENVELOPE_KEY_RE.search(stripped)
+    if not m:
+        return text
+    tail = _ENVELOPE_TAIL_RE.search(stripped, m.end())
+    return stripped[m.end() : tail.start()] if tail else text
 
 
 def sanitize_post_text(text: str) -> str:
