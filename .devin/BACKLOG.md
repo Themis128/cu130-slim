@@ -5207,7 +5207,8 @@ Follow-ups:
   Supabase 31546644. Written to both `./.env` and
   `deploy/socialauto-standalone/.env` (line ~317); `social-worker-default`
   recreated, env verified live in container.
-- [x] **PR #2851 — groupPost comment fallback** — `_api_comment` in
+- [x] **PR #2852 — groupPost comment fallback** (rebuilt; original #2851
+  closed as superseded by pr-heal) — `_api_comment` in
   `linkedin_actor.py` treated URN-type refusals (groupPost/threadUrn
   errors) as definitive → `skip`, killing actions before the sidecar
   voyager `threadUrn` lane (the one that works for group posts) could
@@ -5232,7 +5233,7 @@ Follow-ups:
   eta-held in Redis, survive worker restarts). Verify ledger delta +
   sidecar `/health` rate_limited cleared after they fire. Warmup ramp
   gives ~3 reactions + 1 org reaction first pass — by design.
-- [ ] **watch: PR #2851 merge → worker redeploy** — groupPost comment
+- [ ] **watch: PR #2852 merge → worker redeploy** — groupPost comment
   fallback needs the baked image rebuilt + `social-worker-default`
   recreated (standalone compose is image-only, `pull_policy: never`).
 - [ ] **watch: x_web daily cap** — 4/5 slots used 2026-11-28; deferred
