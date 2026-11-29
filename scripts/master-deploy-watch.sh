@@ -254,6 +254,12 @@ if [ "$app_code" = 1 ]; then
   docker stop $CORE_STANDALONE >>"$DW_LOG" 2>&1 || true
   docker rm $CORE_STANDALONE >>"$DW_LOG" 2>&1 || true
   COMPOSE up -d $CORE_STANDALONE >>"$DW_LOG" 2>&1 || ALERT "recreate" ":rotating_light: master-deploy-watch: compose up --force-recreate failed after $new"
+  # Same foreign-holder guard as CORE_STANDALONE: the standalone project can
+  # claim the pinned names (celery-beat etc.) between deploys, and
+  # --force-recreate fresh-creates before removing → "name already in use"
+  # (recurred 4x on 2026-11-29, leaving social-api/workers in Created state).
+  docker stop $CORE_ROOT >>"$DW_LOG" 2>&1 || true
+  docker rm $CORE_ROOT >>"$DW_LOG" 2>&1 || true
   ROOT_COMPOSE up -d --no-deps --pull never --force-recreate $CORE_ROOT >>"$DW_LOG" 2>&1 || ALERT "recreate-root" ":rotating_light: master-deploy-watch: root compose force-recreate failed after $new"
 fi
 
