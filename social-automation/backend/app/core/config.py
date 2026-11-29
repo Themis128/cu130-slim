@@ -468,6 +468,17 @@ class Settings(BaseSettings):
     SWETRIX_TIMEZONE: str = "Europe/Athens"
     SWETRIX_LOOKBACK_DAYS: int = 90
 
+    # Microsoft Clarity (consent-gated tag on cloudless.gr — sees fewer
+    # sessions than Swetrix but adds UX-friction signals: dead/rage/error
+    # clicks, excessive scroll, script errors, scroll depth). Data Export
+    # API token lives in the SecretStore as CLARITY_API_TOKEN; the env var
+    # is only an override. Dimensions are pulled per-day into
+    # ``clarity_insights`` AnalyticsEvents → datalake.
+    CLARITY_API_TOKEN: str = ""
+    CLARITY_PROJECT_ID: str = "zjkh7uzevc"
+    CLARITY_TEAM_ID: str = "10024d25-2ea4-40ea-86c6-ba89f515a2eb"
+    CLARITY_NUM_DAYS: int = 3
+
     # Webhook fired after every successful publish. Payload is a JSON object:
     # {event, post_id, platform, account_id, platform_url, published_at,
     #  workflow_run_id, workflow_id}
