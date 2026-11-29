@@ -261,7 +261,7 @@ async def test_ingest_writes_events_and_dedupes():
         {"systemMessage": "call_left"},  # no id -> skipped
     ]
     chat_payload = {"ocs": {"data": msgs}}
-    room_list_payload = {"ocs": {"data": [{"token": "tok-x"}]}}
+    room_list_payload = {"ocs": {"data": [{"token": "tok-x", "lastActivity": time.time()}]}}
 
     call_n = {"n": 0}
 
@@ -320,7 +320,7 @@ async def test_ingest_room_with_no_call_messages_skips():
 
     async def _get(url, **kw):
         if url.endswith("/room"):
-            return _Resp(200, {"ocs": {"data": [{"token": "tok-quiet"}]}})
+            return _Resp(200, {"ocs": {"data": [{"token": "tok-quiet", "lastActivity": time.time()}]}})
         return _Resp(200, {"ocs": {"data": [{"id": 1, "systemMessage": "chat", "message": "hi"}]}})
 
     with patch.object(TC, "get_settings", return_value=_settings()):
@@ -339,7 +339,7 @@ async def test_ingest_room_without_team_uses_default():
 
     async def _get(url, **kw):
         if url.endswith("/room"):
-            return _Resp(200, {"ocs": {"data": [{"token": "tok-y"}]}})
+            return _Resp(200, {"ocs": {"data": [{"token": "tok-y", "lastActivity": time.time()}]}})
         return _Resp(200, {"ocs": {"data": msgs}})
 
     with patch.object(TC, "get_settings", return_value=_settings()):
