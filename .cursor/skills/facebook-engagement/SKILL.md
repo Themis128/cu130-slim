@@ -62,6 +62,25 @@ the FB sidecar (see `session-ops`).
   INSTALL_FAILED_VERIFICATION_FAILURE and leaves the device agentless
   (hit 2026-11-29).
 
+## Professional dashboard via the mobile app (2026-11-29)
+
+The web `/professional_dashboard` path needs the sidecar (dead while
+Meta tokens are invalidated). The phone app exposes the same surface:
+
+- **Personal profile** (professional mode): Menu → **Creator Dashboard**
+  → "Activity and status" page shows weekly goal rings —
+  **Content** (posts/week, default 7) + **Stories** (default 14) +
+  **Audience reception**, editable via "Set up your Activity" wizard
+  (goals steppers → Save → weekly focus picker). "Community" tab →
+  Comments → "Not responded" filter lists unanswered comments with
+  "Reply to X's comment" — reply composer is an AutoCompleteTextView,
+  `set_text` handles Greek/Unicode, Send button posts it.
+- **Page (cloudless.gr)**: bottom-nav **Business Dashboard** tab →
+  Analytics/Content/Community/Intelligence — no goal rings, just metrics
+  + unanswered-comments queue.
+- Profile switcher: Menu → "Open profile switcher" → tap the other
+  identity (banner "Switched to X" + Undo appears).
+
 ## Weekly professional-dashboard tasks
 
 Read the task list live via the FB sidecar (port 9226):
