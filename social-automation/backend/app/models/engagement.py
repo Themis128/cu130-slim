@@ -60,6 +60,7 @@ class LinkedinProspect(Base):
     headline: Mapped[str] = mapped_column(String(400), default="")
     degree: Mapped[str] = mapped_column(String(8), default="")  # 1st|2nd|3rd|out|""
     company: Mapped[str] = mapped_column(String(160), default="")
+    profile_slug: Mapped[str] = mapped_column(String(160), default="")  # /in/<slug> vanity for invites
     icp_score: Mapped[float] = mapped_column(Float, default=0.0)
     signals: Mapped[dict] = mapped_column(JSONB, default={}, nullable=False)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)

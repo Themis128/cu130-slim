@@ -43,6 +43,14 @@ SEARCH_KEYWORDS = [
 ]
 
 _INVITE_NOTE = "Hi — I help Greek SMBs run their whole digital presence without hiring an IT department. Happy to connect and compare notes."
+# Warm invites land on people whose posts we already engaged — the ask is
+# recognition, not cold outreach (engage-then-connect rule).
+_WARM_INVITE_NOTE = (
+    "Hi — I've been enjoying your posts. I help Greek SMBs run their whole "
+    "digital presence without hiring an IT department — would love to connect."
+)
+# Member acts required before a non-connection prospect earns an invite.
+_WARM_ENGAGE_THRESHOLD = 2
 
 _SENT_KEY = "li_outreach:sent"
 _CURSOR_KEY = "li_outreach:kw_cursor"
@@ -116,6 +124,64 @@ async def _scrape_slugs(keyword: str, limit: int = 25) -> list[str]:
     return [s for s in val if isinstance(s, str) and s][:limit]
 
 
+async def _warm_targets(sent_set: set, limit: int) -> list:
+    """Registry prospects who earned a warm invite (engage-then-connect).
+
+    Criteria: not connected (2nd/3rd/out), profile slug captured at ingest,
+    signals.engaged >= threshold, icp_score >= 3 (buyer-tier title), and
+    never invited before.
+    """
+    from sqlalchemy import select
+
+    from app.db.session import async_session_maker
+    from app.models.engagement import LinkedinProspect
+
+    try:
+        async with async_session_maker() as db:
+            rows = (
+                await db.execute(
+                    select(LinkedinProspect).where(
+                        LinkedinProspect.degree.in_(["2nd", "3rd", "out"]),
+                        LinkedinProspect.profile_slug != "",
+                        LinkedinProspect.icp_score >= 3.0,
+                    )
+                )
+            ).scalars().all()
+            out = []
+            for p in rows:
+                sig = p.signals or {}
+                if int(sig.get("engaged", 0)) >= _WARM_ENGAGE_THRESHOLD and not sig.get("invited_at") and p.profile_slug not in sent_set:
+                    out.append(p)
+            # highest-ICP first
+            out.sort(key=lambda p: p.icp_score, reverse=True)
+            return out[:limit]
+    except Exception as exc:
+        logger.warning("warm invite target query failed: %s", exc)
+        return []
+
+
+async def _mark_invited(handle: str) -> None:
+    from sqlalchemy import select
+
+    from app.db.session import async_session_maker
+    from app.models.engagement import LinkedinProspect
+
+    try:
+        async with async_session_maker() as db:
+            row = (
+                await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
+            ).scalars().first()
+            if row:
+                from datetime import UTC, datetime
+
+                sig = dict(row.signals or {})
+                sig["invited_at"] = datetime.now(UTC).isoformat()
+                row.signals = sig
+                await db.commit()
+    except Exception as exc:
+        logger.warning("invited_at mark failed for %s: %s", handle, exc)
+
+
 async def send_profile_invites(count: int = 5) -> dict[str, Any]:
     """Send up to `count` connection invites to scraped relevant profiles."""
     if not await _session_ok():
@@ -130,6 +196,38 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
 
     sent: list[str] = []
     attempted = 0
+
+    # Warm path first — engage-then-connect: registry prospects who earned
+    # an invite through prior member acts outrank cold keyword matches.
+    warm = await _warm_targets(sent_set, count)
+    for p in warm:
+        if len(sent) >= count:
+            break
+        attempted += 1
+        try:
+            res = await _post(
+                "/connect",
+                {"vanity": p.profile_slug, "note": _WARM_INVITE_NOTE, "visit": False},
+                timeout=120.0,
+                allow_error=True,
+            )
+        except Exception as exc:
+            logger.info("warm invite %s transport error: %s", p.profile_slug, str(exc)[:160])
+            continue
+        code = res.get("code") or ""
+        if res.get("invited"):
+            sent.append(p.profile_slug)
+            sent_set.add(p.profile_slug)
+            await _mark_invited(p.handle)
+            await asyncio.sleep(random.uniform(30, 90))
+        elif code == "RATE_LIMITED":
+            return {"status": "rate_limited", "sent": sent, "attempted": attempted}
+        elif res.get("already_connected") or code in ("PENDING", "NO_RECIPIENT"):
+            sent_set.add(p.profile_slug)
+            await _mark_invited(p.handle)  # terminal — don't retry
+        else:
+            logger.info("warm invite %s not sent: %s", p.profile_slug, str(res)[:160])
+
     tried: set[str] = set()
     kw_i = cursor
     # Hard iteration cap — scrape failures don't increment `attempted`, so

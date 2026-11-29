@@ -275,7 +275,12 @@ def icp_score(headline: str, name: str = "") -> float:
     return max(0.0, min(5.0, s))
 
 
-async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db) -> dict | None:
+def prospect_handle(name: str) -> str:
+    """Canonical registry join key — normalized lowercase display name."""
+    return re.sub(r"\s+", " ", (name or "").strip().lower())[:160]
+
+
+async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db, profile_slug: str = "") -> dict | None:
     """First/last-seen bookkeeping for the person registry.
 
     Returns {handle, icp_score, degree, is_new} so the caller can stamp
@@ -287,7 +292,7 @@ async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db) ->
 
     from app.models.engagement import LinkedinProspect
 
-    handle = re.sub(r"\s+", " ", (name or "").strip().lower())[:160]
+    handle = prospect_handle(name)
     if not handle:
         return None
     score = icp_score(headline, name)
@@ -303,6 +308,8 @@ async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db) ->
             row.headline = headline[:400]
         if degree:
             row.degree = degree[:8]
+        if profile_slug and not row.profile_slug:
+            row.profile_slug = profile_slug[:160]
         row.icp_score = score
         sig = dict(row.signals or {})
         sig["seen_posts"] = int(sig.get("seen_posts", 0)) + 1
@@ -315,6 +322,7 @@ async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db) ->
                 name=(name or "")[:160],
                 headline=(headline or "")[:400],
                 degree=(degree or "")[:8],
+                profile_slug=(profile_slug or "")[:160],
                 icp_score=score,
                 signals={"seen_posts": 1},
                 first_seen_at=now,
@@ -323,6 +331,33 @@ async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db) ->
         )
         is_new = True
     return {"handle": handle, "icp_score": score, "degree": degree, "is_new": is_new}
+
+
+async def bump_prospect_engaged(author_name: str, db) -> None:
+    """Count a member act (like/comment/repost) toward warm-invite readiness.
+
+    The engage-then-connect rule: a non-connection prospect earns a warm
+    invite only after enough member acts on their posts — the invite then
+    arrives as recognition, not cold outreach.
+    """
+    from sqlalchemy import select
+
+    from app.models.engagement import LinkedinProspect
+
+    handle = prospect_handle(author_name)
+    if not handle:
+        return
+    row = (
+        await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
+    ).scalars().first()
+    if not row:
+        return
+    from datetime import UTC, datetime
+
+    sig = dict(row.signals or {})
+    sig["engaged"] = int(sig.get("engaged", 0)) + 1
+    sig["last_engaged_at"] = datetime.now(UTC).isoformat()
+    row.signals = sig
 
 
 def classify_vector(author_bio: str, post_text: str) -> tuple[str, str]:

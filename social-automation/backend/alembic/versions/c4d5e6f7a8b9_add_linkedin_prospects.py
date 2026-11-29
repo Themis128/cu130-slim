@@ -30,6 +30,7 @@ def upgrade() -> None:
             sa.Column('headline', sa.String(400), nullable=False, server_default=''),
             sa.Column('degree', sa.String(8), nullable=False, server_default=''),
             sa.Column('company', sa.String(160), nullable=False, server_default=''),
+            sa.Column('profile_slug', sa.String(160), nullable=False, server_default=''),
             sa.Column('icp_score', sa.Float(), nullable=False, server_default='0'),
             sa.Column('signals', postgresql.JSONB(astext_type=sa.Text()), nullable=False),
             sa.Column('first_seen_at', sa.DateTime(timezone=True), nullable=False),
