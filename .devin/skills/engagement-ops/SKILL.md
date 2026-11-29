@@ -32,7 +32,7 @@ Files: `services/engagement.py`, `models/engagement.py`,
 | LinkedIn (2nd lane) | `linkedin_feed.list_posts` REST on `LINKEDIN_ENGAGE_AUTHORS` orgs/persons | `linkedin_feed.react`/`comment` REST — **no sidecar, works during sidecar cooldowns** | `engage_linkedin_watchlist` beat */45m |
 | X | **402 — paid tier only** | like/retweet/reply OK | needs `like.write` scope re-auth |
 | Threads | own-threads only (API limit) | reply OK | `threads_actor` |
-| Instagram | ingest only (no text) | likes pending → expect actor failures | `engagement_ingest_ig` + `ig_actor` |
+| Instagram | ingest only (no text) | all acts → phone app ADB (Meta mobile-apps-only HARD RULE below) — `instagram-engagement` skill: `ig_phone_engage.py` | `engagement_ingest_ig` + `phone-app-ig` lane |
 | Facebook | group feed ingest | comments → human gate; **all acts → phone app ADB (Meta mobile-apps-only HARD RULE below)** | `engagement_ingest_fb` + `fb_actor` / `phone-app-fb` lane |
 | TikTok | tag-feed ingest (textless) | likes only — comment capped off | `engagement_ingest_tt` + `tiktok_actor` |
 
