@@ -23,9 +23,20 @@ meta_payment_helper) all die when the chrome-debug-profile's facebook.com
 session logs out. `scripts/fb_session_heal.py` closes that loop:
 
 - `status` / `capture` / `heal` — probe → cookie re-inject (c_user+xs) →
-  credential login via FACEBOOK_USERNAME/PASSWORD → checkpoint
+  credential login via **FB_LOGIN_ID** (phone `306977777838`; falls back to
+  FACEBOOK_USERNAME)/FACEBOOK_PASSWORD → checkpoint
   click-through → 2FA code pulled off the phone (phone-2fa-ops fb_code.py)
   → cookie jar re-stored. TG #ops alert on human-needed (deduped 6h).
+- **Login identifier (verified 2026-11-27/29)**: the FB profile lives on
+  the Meta Account bound to phone `306977777838`. `baltzakis.themis@gmail.com`
+  resolves to a DIFFERENT Meta Account with no FB profile — FB answers
+  "isn't connected to an account" for it on both /login and /identify.
+- **Inert-click fallback**: Meta's newer SPA surfaces (saved-profile
+  chooser, /recover/initiate Meta-Account picker) accept
+  `Input.dispatchMouseEvent` without advancing. Keyboard activation works:
+  focus the role=button, send real Enter (rawKeyDown/char/keyUp).
+  `_key_enter_text`/`_key_enter_label` implement it; the heal retries the
+  chooser (previously clicked once and gave up — `no-login-form` loop).
 - Reuses an existing facebook.com CDP tab when present — fresh FB tabs
   take ~60-90s before Runtime.evaluate responds on this RAM-tight host;
   the script polls for eval liveness instead of fixed sleeps.
@@ -40,10 +51,16 @@ When the session is dead AND the stored cookies + credential login both
 fail (Meta anti-retry flags repeated password submits — do NOT retry the
 password lane, use this instead):
 
-- `drive` — full pass: /login/identify → "Get code via email" → poll the
+- `drive` — full pass: /login/identify (identifier = `FB_LOGIN_ID` env or
+  default phone — NOT the mailbox) → Meta-Account picker → "No longer
+  have access to these?" → "Get code via email" → poll the
   mailbox for the fresh 8-digit code (`ssh omv-ha doveadm`, newest uid) →
   submit → report end-state. `code <8digits>` re-submits a known code;
   `status` reports the current gate.
+- New gate handled 2026-11-29: /recover/initiate shows a "Choose a way to
+  log in — Meta Account — Themistoklis Baltzakis and 5 more" picker whose
+  only options are password and the no-access link. The link's click is
+  inert; keyboard Enter activates it.
 - End states: `waiting-device-approval` = a human must tap "Was this
   you?" on the trusted phone (Galaxy S22 FB app) — cannot be driven.
   `password-reset` = accepted; set the Meta Account password from the

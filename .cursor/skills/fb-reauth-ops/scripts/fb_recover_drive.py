@@ -29,6 +29,8 @@ Env:
   FB_CDP      CDP base URL (default http://192.168.96.1:9229)
   MAIL_SSH    ssh host for doveadm (default omv-ha)
   MAIL_USER   mailbox user (default tbaltzakis@cloudless.gr)
+  FB_LOGIN_ID find-account identifier (default 306977777838 - the phone
+              bound to the FB-holding Meta Account; gmail maps elsewhere)
 """
 from __future__ import annotations
 
@@ -43,6 +45,10 @@ import urllib.request
 CDP = os.environ.get("FB_CDP", "http://192.168.96.1:9229")
 MAIL_SSH = os.environ.get("MAIL_SSH", "omv-ha")
 MAIL_USER = os.environ.get("MAIL_USER", "tbaltzakis@cloudless.gr")
+# Account identifier for the find-account search — the FB profile lives on
+# the Meta Account bound to the phone, NOT the gmail (gmail resolves to a
+# different Meta Account with no FB profile; verified 2026-11-27/29).
+IDENT = os.environ.get("FB_LOGIN_ID", "306977777838")
 
 _id = [0]
 _ws = None
@@ -122,6 +128,33 @@ def _click_label(label: str) -> dict | None:
             },
         )
     return box
+
+
+def _key_enter_label(label: str) -> bool:
+    """Keyboard fallback: focus the element labelled `label` and send real
+    Enter. The /recover/initiate Meta-Account picker accepts Enter on a
+    focused role=button when mouse clicks land inert (2026-11-29)."""
+    ok = _ev(
+        """(function(){const b=[...document.querySelectorAll(
+        'div[role=button],button,a,[role=link],input[type=submit]')].find(
+        b=>/^%s$/.test((b.innerText||b.value||'').trim())); if(!b)return false;
+        b.focus(); return document.activeElement===b})()"""
+        % label
+    )
+    if not ok:
+        return False
+    for tp in ("rawKeyDown", "char", "keyUp"):
+        p = {"type": tp, "key": "Enter", "code": "Enter",
+             "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}
+        if tp == "char":
+            p["text"] = "\r"
+        _call("Input.dispatchKeyEvent", p)
+    return True
+
+
+def _activate(label: str) -> bool:
+    """Click then keyboard-fallback for inert-click SPA surfaces."""
+    return bool(_click_label(label)) or _key_enter_label(label)
 
 
 def _fill(selector_js: str, value: str) -> bool:
@@ -239,11 +272,25 @@ def cmd_drive() -> None:
         if not _fill(
             "document.querySelector('input[name=email],input[type=email],"
             "input[type=text]')",
-            MAIL_USER,
+            IDENT,
         ):
             raise SystemExit(f"no identify input: {url} | {text[:120]}")
-        if not (_click_label("Search") or _click_label("Continue")):
+        if not (_click_label("Search") or _click_label("Continue")
+                or _key_enter_label("Continue")):
             raise SystemExit("no Search/Continue button on identify page")
+        time.sleep(6)
+        _reconn()
+        url, text = _page()
+    # Meta-Account picker gate (verified 2026-11-29): after identify the
+    # /recover/initiate page offers "Continue with password" plus the
+    # "No longer have access to these?" link that leads to the code lane.
+    # The password option routes into the anti-retry-flagged password
+    # submit — always take the no-access link.
+    if "No longer have access to these?" in text:
+        clicked = _click_label("No longer have access to these?")
+        keyed = _key_enter_label("No longer have access to these?")
+        if not (clicked or keyed):
+            raise SystemExit("recover picker link not clickable")
         time.sleep(6)
         _reconn()
         url, text = _page()

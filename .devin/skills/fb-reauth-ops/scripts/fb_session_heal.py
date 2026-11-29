@@ -8,7 +8,8 @@ Same shape as li_session_heal.py but for Facebook:
   status   probe logged-in state + stored-cookie freshness (read-only)
   capture  (re)store the live facebook.com cookie set -> state dir (0600)
   heal     if logged out: inject stored cookies (c_user+xs) -> verify;
-           else credential login via FACEBOOK_USERNAME/FACEBOOK_PASSWORD
+           else credential login via FB_LOGIN_ID (phone; falls back to
+           FACEBOOK_USERNAME)/FACEBOOK_PASSWORD
            -> click through save-device/checkpoint buttons -> on 2FA pull
            the SMS code off the phone (phone-2fa-ops fb_code.py) and
            submit -> verify. Alerts TG #ops on human-needed (deduped).
@@ -159,6 +160,8 @@ EVAL_GATE_PROBE = r"""
 JSON.stringify({
   e: !!document.querySelector('#email,input[name="email"]'),
   p: !!document.querySelector('#pass,input[name="pass"]'),
+  card: document.body &&
+    document.body.innerText.includes("another profile"),
   u: location.href.slice(0, 90)
 })
 """
@@ -453,6 +456,31 @@ def _real_click_text(c, text):
     return True
 
 
+def _key_enter_text(c, text):
+    """Keyboard fallback: focus the element labelled `text` and send a real
+    Enter (rawKeyDown/char/keyUp). Meta's newer SPA surfaces accept Enter
+    on a focused role=button even when dispatchMouseEvent lands but the
+    handler never advances the page (verified 2026-11-29 on the
+    recover/initiate picker)."""
+    raw = _eval_quick(c, """(() => {
+      const e = [...document.querySelectorAll(
+        "[role=button],button,a,[role=link]")]
+        .find(x => (x.innerText||"").trim() === %s);
+      if (!e) return null;
+      e.focus();
+      return document.activeElement === e ? "focused" : null;
+    })()""" % json.dumps(text), timeout=15)
+    if raw != "focused":
+        return False
+    for tp in ("rawKeyDown", "char", "keyUp"):
+        p = {"type": tp, "key": "Enter", "code": "Enter",
+             "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}
+        if tp == "char":
+            p["text"] = "\r"
+        c.cmd("Input.dispatchKeyEvent", p, timeout=15)
+    return True
+
+
 def _dismiss_cookie_banner(c):
     """Accept FB's cookie-consent banner when it overlays the flow —
     it blocks the 2FA page render ('Invalid request' symptom)."""
@@ -482,7 +510,13 @@ def _fill_pass_and_login(c, pw):
 
 
 def _credential_login(base):
-    user = _env("FACEBOOK_USERNAME") or _env("FACEBOOK_EMAIL")
+    # FB_LOGIN_ID (phone 306977777838) is the identifier bound to the Meta
+    # Account holding the Themistoklis Baltzakis FB profile. The gmail in
+    # FACEBOOK_USERNAME logs into a DIFFERENT Meta Account with no FB
+    # profile — FB reports "isn't connected to an account" (verified
+    # 2026-11-27, rules/AGENTS "FB identity for webview logins").
+    user = (_env("FB_LOGIN_ID") or _env("FACEBOOK_USERNAME")
+            or _env("FACEBOOK_EMAIL"))
     pw = _env("FACEBOOK_PASSWORD")
     if not (user and pw):
         return {"ok": False, "reason": "no-credentials"}
@@ -510,9 +544,14 @@ def _credential_login(base):
             if not probe:
                 time.sleep(3)
                 continue
-            if not gate_done and not probe.get("e") and not probe.get("p"):
-                # saved-profile chooser — needs a real mouse click
-                if _real_click_text(c, "Continue"):
+            if not probe.get("e") and not probe.get("p") \
+                    and probe.get("card"):
+                # saved-profile chooser ("another profile" marker) — real
+                # click on first sighting; if the chooser persists (click
+                # landed inert), activate via keyboard Enter on repeats
+                if gate_done and _key_enter_text(c, "Continue"):
+                    print("profile chooser — Enter on Continue", flush=True)
+                elif _real_click_text(c, "Continue"):
                     print("profile chooser — clicked Continue", flush=True)
                 else:
                     print("profile chooser — Continue not found yet",
