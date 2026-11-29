@@ -1005,14 +1005,3 @@ The stack runs on an **8 GB VRAM** GPU (RTX 3070 Laptop). System RAM: Windows ho
     scoring — all 68 FB candidates (group posts) gate out legitimately;
     LI/X actions flow because their posts are SEO-shaped. Not a bug —
     FB engagement needs the session-dependent comment-loop lane instead.
-- **2026-11-29 — Meta Account password is PINNED to `qw12as34`** (user
-  directive, permanent): it is the canonical Meta Account password across
-  FB/IG/Threads. Verified accepted on www.facebook.com login today
-  (reached 2FA gate). Two traps documented: (a) the IG-NATIVE login for
-  cloudless.gr is a DIFFERENT credential — it rejects the Meta Account
-  password with "login information is incorrect"; that rejection does
-  NOT mean the Meta password changed; (b) `credential-reset-ops`
-  fb_reset2.py / ig_pw_reset.py generate a RANDOM `Cl@...!` password if
-  invoked bare — always pass `qw12as34` explicitly, or better: never run
-  a password reset at all (Meta-account recovery goes through emailed
-  codes/backup lanes that leave the password untouched).
