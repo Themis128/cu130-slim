@@ -95,6 +95,7 @@ celery_app = Celery(
         "app.worker.tasks.datalake_insights",
         "app.worker.tasks.devapps_sync",
         "app.worker.tasks.swetrix_sync",
+        "app.worker.tasks.clarity_sync",
         "app.worker.tasks.devapp_channel_actions",
         "app.worker.tasks.linkedin_invites",
         "app.worker.tasks.linkedin_invite_outreach",
@@ -704,6 +705,14 @@ celery_app.conf.update(
         "swetrix-sync": {
             "task": "app.worker.tasks.swetrix_sync.sync_swetrix",
             "schedule": crontab(minute=8, hour="*/6"),  # every 6h at :08
+        },
+        # Microsoft Clarity UX-friction ingest — consent-gated sessions on
+        # cloudless.gr (dead/rage/error clicks, scroll depth, script errors).
+        # ONE call per run (PageURL x Device x Source): the export API caps
+        # at 10 requests/project/day, so 4 beats = 4 calls + ops headroom.
+        "clarity-sync": {
+            "task": "app.worker.tasks.clarity_sync.sync_clarity",
+            "schedule": crontab(minute=11, hour="*/6"),  # every 6h at :11
         },
         # Report → publish hop: latest devapp snapshots → channel actions →
         # schedule_report_actions per team (copy → quality → media →
