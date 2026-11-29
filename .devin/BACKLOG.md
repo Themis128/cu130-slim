@@ -5374,3 +5374,52 @@ Follow-ups:
   daily in SocialAuto; country/browser/os splits live only in the site's
   parquet snapshot. If per-dim trends are wanted in analytics_events,
   re-budget (each extra dim = 1 more call from the 10/day wallet).
+
+## 2026-11-30 — newsletter #3 CONFIRMED + ops-leftover sweep (docs PR)
+
+- [x] **Newsletter Issue #3 verified published** — `newsletter_verify_published.sh`
+  verdict `confirmed` (series page shows the Nov-17 "Weekly Cloud Computing
+  Trends" edition; 189 subscribers). Three latent bugs fixed in the deployed
+  copy (`~/scripts/newsletter-ops/`, home-ops): (a) eval ran via
+  `docker exec social-api` → `linkedin-browser-sidecar` unresolvable since
+  the 11-28 compose split (sidecar on `socialauto-standalone_default`,
+  social-api on `cu130-backend`/`cu130-db`) — now host-side `localhost:9225`;
+  (b) `/debug/eval` result was never printed AND its `{result:"<json>"}`
+  wrapper was never unwrapped; (c) `verdict()` wrote unescaped quotes →
+  malformed status JSON that `pending_status.py` silently read as
+  "unverified". `pending_status.py newsletter_3` now reports `confirmed ✅`.
+- [x] **`themis.baltzakis@gmail.com` fully recovered** — Google account-recovery
+  chain driven end-to-end over CDP (incognito context on debug Chrome :9229):
+  SMS code via notification records, recovery-email code via the
+  baltzakis.themis Gmail API, new password set + stored
+  (`GOOGLE_ACCOUNT_PASSWORD_THEMIS_BALTZAKIS_GMAIL_COM`), OAuth consent
+  completed → `gmail.modify` refresh token live
+  (`GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS_GMAIL_COM`). Platform-noise triage
+  run: 31 msgs trashed. `pending_status.py gmail_themis` = token live ✅.
+  Tools (merged): `gmail-ops/scripts/gmail_consent_drive.py` (PR #2776),
+  `credential-reset-ops/scripts/google_recovery_watch.py` (PR #2778),
+  `gmail_platform_triage.py --token-key` (PR #2812).
+- [x] **social-api crash-loop healed** — stale fsbridge bind-mount left
+  `/app/alembic` empty → `alembic upgrade head` ImportError, ~35min loop.
+  Force-recreate on fresh `:latest` image; `/health` 200. Coverage gap
+  closed: `worker-health-watch.py` WORKERS now includes `social-api`
+  (RestartCount resets on recreate → only in-lifetime crash loops alert).
+- [x] **Host watchers documented** (home-ops AGENTS.md cron inventory):
+  `compose-aux-ensure.sh` */15 (aux-container resurrection),
+  `s3-ci-watch.sh` */10 (S3-WEBSITE-FRESH run verdicts → TG), plus
+  phone-adb-watch same-pass Windows-seeded endpoint recovery.
+- [x] **Cross-repo PR sweep** — merged: cu130-slim #2836/#2889,
+  vibe-agent#21, my_website#7/#8, S3-WEBSITE-FRESH#75, devoptimizer#200/#201,
+  zcode-automations#1/#2, ds_app#56, figma-cloud-portfolio#416/#419,
+  cloudless.gr #2493. Armed+mergeable: cloudless.gr #2492/#2494/#2495/#2496
+  (review threads resolved, conflicts fixed), cu130-slim #2887/#2888
+  (checks pending on runner queue).
+- [ ] **watch: GitHub Actions artifact quota** — cu130-slim hit ~40.8k
+  artifacts (storage cap); my_website#8 Build failed on artifact upload.
+  `artifact_gc.py` running oldest-first (~/logs/artifact-gc.log); quota
+  recalculates every 6–12h. If it recurs, wire artifact GC into a cron.
+- [ ] **human: phone wireless debugging** — ADB down since 11-28 ~16:40
+  (phone-adb-watch logs hourly "unreachable"); Termux SSH `:8022`
+  (`u0_a357@100.84.31.85`) still works as fallback. Blocks: LinkedIn
+  device-prompt taps (sidecar re-login), Viber token capture, TikTok
+  challenge (#789), Meta billing card (#785).
