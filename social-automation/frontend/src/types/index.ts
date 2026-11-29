@@ -33,7 +33,7 @@ export interface SocialAccount {
   username: string | null
   display_name: string | null
   avatar_url: string | null
-  status: 'active' | 'expired' | 'error' | 'disconnected'
+  status: 'active' | 'expired' | 'revoked' | 'error' | 'disconnected'
   scopes: string[]
   token_expires_at: string | null
   last_sync_at: string | null

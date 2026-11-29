@@ -634,6 +634,12 @@ export default function AccountsPage() {
     let expiringSoon = false
     let daysLeft: number | null = null
     for (const account of accounts) {
+      // platform-side revocation/expiry (OAuthException 190/460 etc.) is
+      // recorded in `status` — token_expires_at is the nominal issue-time
+      // date and stays in the future on revoked sessions, so checking it
+      // alone renders dead connections green (observed 2026-11-30: every
+      // Meta row revoked yet "Connected").
+      if (account.status !== 'active') { expired = true; continue }
       if (account.token_expires_at) {
         const exp = new Date(account.token_expires_at)
         if (exp < now) { expired = true }
