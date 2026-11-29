@@ -971,3 +971,37 @@ The stack runs on an **8 GB VRAM** GPU (RTX 3070 Laptop). System RAM: Windows ho
     SMS to the phone even when Meta Account TOTP/backup codes fail —
     ADB `dumpsys notification` reads the code unattended. Prefer this
     over password resets (stored IG passwords are stale anyway).
+- **2026-11-29 — FB login + DD-MCP toolbox findings**:
+  - **FB login identifier = phone `+306977777838` ONLY** — gmail and
+    tbaltzakis@cloudless.gr both get "isn't connected to an account" on
+    /login AND /identify. Password (`FACEBOOK_PASSWORD`) + phone submits
+    cleanly → lands on `/two_step_verification/authentication/
+    ?encrypted_context=...` which renders **completely blank 40s+ in
+    every lane** (CDP Chrome, DD playwright) — FB's device-approval hold,
+    not a broken page. `/two_step_verification/two_factor/` direct-nav =
+    "Not Found"; the TOTP field never surfaces. Approval must come from
+    the phone FB app (Settings → Password and security → Login alerts)
+    or a code path that never presented.
+  - **Consent overlay swallows submit**: "Decline optional cookies"
+    covers the Log in button (`elementFromPoint` proves it) — dismiss
+    first or every click/Enter/JS-submit no-ops silently.
+  - **Debug-Chrome inert clicks root-caused** (fb-reauth-ops): the
+    headless Chrome runs minimized → `innerWidth/Height = 0`, every
+    `getBoundingClientRect` degenerate → all clicks land nowhere.
+    `Page.bringToFront` + `Emulation.setDeviceMetricsOverride 1280x800`
+    fixes it; `fb_session_heal.py` does it on every attach. This — not
+    `isTrusted` — was the all-night picker click-failure cause.
+  - **DD MCP toolbox lane works** when CDP is RAM-starved:
+    `dd-mcp-toolbox` skill — `dd_mcp_daemon.py` (stdio driver,
+    `DOCKER_HOST=tcp://localhost:2375`, ~2.5min catalog-enumeration boot,
+    78 tools, gateway dies on disconnect → ONE session per task) +
+    `direct_server_mcp.py` (spawns `ghcr.io/github/github-mcp-server`
+    directly — bypasses a wedged secrets engine, unprefixed tool names,
+    seconds-fast) + `pr_sweep_toolbox.py`. Playwright:
+    `browser_run_code_unsafe` with real locators (aria-refs flake at 5s);
+    browser state resets per session → login→2FA→cookie-dump in one call.
+  - **Engagement pipeline FB gap explained**: `queue_engagement` applies
+    `post_quality_gate` (SEO ≥ `ENGAGE_MIN_SCORE` default 80) BEFORE
+    scoring — all 68 FB candidates (group posts) gate out legitimately;
+    LI/X actions flow because their posts are SEO-shaped. Not a bug —
+    FB engagement needs the session-dependent comment-loop lane instead.
