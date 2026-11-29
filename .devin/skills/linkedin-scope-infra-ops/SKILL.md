@@ -132,6 +132,10 @@ type) into EspoCRM + `lead_created` conversion.
   sidecar rate-limit circuit cools (post-restriction ramp). Direct
   `linkedin_feed.react`/`comment` calls bypass it — use the service for
   manual engagements, the beat for governed ones.
+- **Manual ops CLI** (2026-11-29): `scripts/li_org_engage.py`
+  (status/posts/engage/react/comment) — same ledger+caps+warmup as the
+  worker. Org-page (cloudless.gr) engagement runbook:
+  `linkedin-org-engage` skill.
 
 ## Version sunset guard
 

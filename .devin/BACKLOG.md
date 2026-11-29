@@ -5233,9 +5233,29 @@ Follow-ups:
   eta-held in Redis, survive worker restarts). Verify ledger delta +
   sidecar `/health` rate_limited cleared after they fire. Warmup ramp
   gives ~3 reactions + 1 org reaction first pass — by design.
-- [ ] **watch: PR #2852 merge → worker redeploy** — groupPost comment
-  fallback needs the baked image rebuilt + `social-worker-default`
-  recreated (standalone compose is image-only, `pull_policy: never`).
+- [x] **LI anti-ban posture + org engagement live** (2026-11-29 ~15:40):
+  sidecar circuit re-armed → 16:20 EET after session probes re-hit the
+  redirect loop — every probe while armed extends backoff, so nothing
+  should touch the session until LinkedIn unblocks.
+  `celery-engagement-ingest-li-feed` gated OFF via ops_watchers
+  (`ops_ctl watchers toggle`) — it was the last beat lane navigating the
+  session. Org-page engagement verified live through REST:
+  `linkedin_feed.react(actor="organization")` → 201s on Databricks
+  posts; 409 = already reacted. New tool
+  `scripts/li_org_engage.py` (status/posts/engage/react/comment — same
+  dedup/caps/warmup ledger as the watchlist worker) + `linkedin-org-engage`
+  skill.
+- [ ] **re-enable: celery-engagement-ingest-li-feed** — gated off in
+  `ops_watchers` during the LinkedIn restriction; flip back on
+  (`ops_ctl watchers toggle celery-engagement-ingest-li-feed on`) once
+  the sidecar circuit clears AND stays clear, else feed ingest starves.
+- [x] **PR #2852 merged + DEPLOYED** — groupPost comment fallback
+  verified live in the recreated `social-worker-default` image
+  (linkedin_actor.py:125-130 present) after the 13:35 UTC build-and-push
+  + compose pull wave (2026-11-29 ~15:4x EET). The container "churn"
+  this session was the deploy treadmill working as designed — merges →
+  build → pull → recreate waves; `Created` wedges converge via
+  compose-healer within ~2 min.
 - [ ] **watch: x_web daily cap** — 4/5 slots used 2026-11-28; deferred
   twitter target `faec6612` auto-publishes at next free slot (~18:53 UTC).
   X API credits still $0 — x_web/browser-bridge are the only lanes.
