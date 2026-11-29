@@ -179,12 +179,19 @@ async def _run(limit: int):
                         "in the post; never invent stats, durations, product names, "
                         "studies, or pinned-post references."
                     )
-                resp = await call_dmr_chat(
-                    prompt + hint,
-                    platform="linkedin",
-                    temperature=0.6,
-                    max_tokens=120,
-                )
+                try:
+                    resp = await call_dmr_chat(
+                        prompt + hint,
+                        platform="linkedin",
+                        temperature=0.6,
+                        max_tokens=120,
+                    )
+                except Exception as exc:
+                    # DMR down/cold-loading must not abort dispatch — a failed
+                    # draft leaves the action pending_human_gate for next pass
+                    # while pending likes still act below.
+                    logger.warning("engagement draft skipped (DMR unavailable): %r", exc)
+                    break
                 draft = normalize_llm_comment(resp.get("text") or "")
                 if not draft:
                     break
