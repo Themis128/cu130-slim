@@ -419,6 +419,18 @@ def test_x_weighted_len():
     assert P._x_weighted_len("see https://example.com/long-url-here now") == 8 + 23
 
 
+def test_x_weighted_len_bare_domain_counts_as_url():
+    """X linkifies bare domains (cloudless.gr → t.co, 23 chars) — counting
+    only https?:// URLs undercounts and the chunk lands over 280 (the
+    2026-11-29 'cannot create Posts longer than 280' 403s)."""
+    # "see cloudless.gr now" → body "see  now" (8) + bare domain (23)
+    assert P._x_weighted_len("see cloudless.gr now") == 8 + 23
+    # scheme URLs still count once, not double
+    assert P._x_weighted_len("see https://cloudless.gr/x now") == 8 + 23
+    # emails are not t.co links
+    assert P._x_weighted_len("mail me at tbaltzakis@cloudless.gr please") == 41
+
+
 def test_fit_x_limit():
     assert P._fit_x_limit("short") == "short"
     long = " ".join(["word"] * 100)

@@ -1909,7 +1909,20 @@ def _x_weighted_len(text: str) -> int:
 
     urls = _re.findall(r"https?://\S+", text)
     body = _re.sub(r"https?://\S+", "", text)
-    return sum(_w(c) for c in body) + 23 * len(urls)
+    # X linkifies bare domains too ("cloudless.gr/path" → t.co, 23 chars).
+    # Counting only https?:// URLs undercounts mixed copy and the chunk
+    # lands over the 280 cap — the 2026-11-29 "cannot create Posts longer
+    # than 280" 403s on posts containing "Black Friday at cloudless.gr".
+    bare = _re.findall(
+        r"(?<![\w@.])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(?:/\S*)?",
+        body,
+    )
+    body = _re.sub(
+        r"(?<![\w@.])(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}(?:/\S*)?",
+        "",
+        body,
+    )
+    return sum(_w(c) for c in body) + 23 * (len(urls) + len(bare))
 
 
 def _fit_x_limit(text: str, limit: int = 280) -> str:
