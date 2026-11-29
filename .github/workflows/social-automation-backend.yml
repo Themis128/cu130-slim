@@ -92,6 +92,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # diff-coverage step needs the merge base
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -174,6 +176,22 @@ jobs:
           printf '%s' "$NEW_APP_FILES" | tr ',' '\n' > /tmp/new_app_files.txt
           python scripts/check_new_file_coverage.py coverage.json \
             --min-lines 80.0 /tmp/new_app_files.txt
+
+      - name: Diff coverage report
+        # Runs even when the gates above failed — the table names exactly
+        # which CHANGED lines are uncovered, so a total-floor failure stops
+        # being an opaque 10k-line log dig. Advisory only: the total floor
+        # + new-file gate stay the enforcement; promote to --fail-under if
+        # the floor is ever retired.
+        if: github.event_name == 'pull_request' && always()
+        run: |
+          cd social-automation/backend
+          pip install diff-cover==10.6.0
+          diff-cover coverage.xml \
+            --compare-branch="origin/${{ github.base_ref }}" \
+            --markdown-report /tmp/diff-cover.md || true
+          cat /tmp/diff-cover.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          cat /tmp/diff-cover.md || true
 
       - name: Upload coverage
         uses: codecov/codecov-action@v7
