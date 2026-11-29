@@ -85,6 +85,33 @@ SKIP_MARKERS = (
 
 LIKE_CONFIRM = "Reacted: Like"
 
+# markers proving we're on the FB feed, not a story viewer / post detail /
+# composer — the script must not act until one of these is visible
+FEED_MARKERS = (
+    "What's on your mind", "Stories", "Notifications",
+    "Create reel", "create a post",
+)
+
+
+def _feed_visible(d) -> bool:
+    texts = dump_texts(d)
+    return any(m in " | ".join(texts) for m in FEED_MARKERS)
+
+
+def ensure_feed(d, serial: str) -> bool:
+    """Back out of story viewers / post details / composers until the
+    feed markers are visible. Returns True when the feed is showing."""
+    for _ in range(4):
+        if _feed_visible(d):
+            return True
+        d.press("back")
+        time.sleep(1.5)
+    # last resort: restart the main tab activity
+    d.shell(["am", "start", "-n",
+             f"{FB_PKG}/.activity.FbMainTabActivity"])
+    time.sleep(4)
+    return _feed_visible(d)
+
 
 def connect(serial: str):
     import uiautomator2 as u2
@@ -218,16 +245,25 @@ def main() -> int:
 
     preflight_u2_agent(args.serial)
     d = connect(args.serial)
-    # make sure FB app is foreground on feed
+    # make sure FB app is foreground on the FEED (not a story viewer or
+    # post detail — a stray tap can leave the app anywhere)
     if FB_PKG not in (d.app_current().get("package") or ""):
         d.app_start(FB_PKG)
         time.sleep(4)
+    if not ensure_feed(d, args.serial):
+        print("feed markers never appeared — aborting", file=sys.stderr)
+        return 3
 
     deadline = time.time() + args.max_seconds
     likes = comments = 0
     seen_posts = 0
+    stuck_scrolls = 0
 
     while time.time() < deadline and (likes < args.likes or comments < args.comments):
+        if not _feed_visible(d):
+            if not ensure_feed(d, args.serial):
+                print("lost the feed mid-run — aborting", file=sys.stderr)
+                break
         if is_ad_or_skip(d):
             scroll_feed(d)
             continue
@@ -253,6 +289,14 @@ def main() -> int:
         # human pacing
         time.sleep(random.uniform(8, 18))
         scroll_feed(d)
+        # if many scrolls produced no engageable post, the feed may be
+        # showing a non-standard surface — recover once before giving up
+        if seen_posts == 0:
+            stuck_scrolls += 1
+            if stuck_scrolls >= 8:
+                if not ensure_feed(d, args.serial):
+                    break
+                stuck_scrolls = 0
 
     print(json.dumps({"likes": likes, "comments": comments,
                       "posts_seen": seen_posts}))
