@@ -284,6 +284,13 @@ services:
     depends_on:
       - social-postgres
       - redis
+    # Reports-queue worker: papermill notebooks run ~10-20min and email
+    # delivery happens in the same task AFTER exec. stack-image-sync
+    # recreates this service on every backend image publish (~every
+    # merge); with the 10s docker default the SIGKILL landed post-exec /
+    # pre-deliver — the 2026-11-26→29 strategy_brief/monetization
+    # blackout. 25m lets celery warm-shutdown finish in-flight reports.
+    stop_grace_period: 25m
     restart: unless-stopped
     networks:
       - default
