@@ -49,6 +49,7 @@ PROFILE_URLS: dict[str, str] = {
     "substack": "https://{u}.substack.com",
 }
 
+
 @dataclass(frozen=True)
 class LookupHit:
     platform: str
@@ -81,9 +82,7 @@ def normalize_username(raw: str) -> str | None:
     return u
 
 
-async def _verify_platform(
-    client: httpx.AsyncClient, platform: str, u: str
-) -> bool | None:
+async def _verify_platform(client: httpx.AsyncClient, platform: str, u: str) -> bool | None:
     """Return True/False/None for platforms with a public existence signal."""
     try:
         if platform == "github":
@@ -94,16 +93,12 @@ async def _verify_platform(
                 return False
             return None
         if platform == "gitlab":
-            r = await client.get(
-                "https://gitlab.com/api/v4/users", params={"username": u}
-            )
+            r = await client.get("https://gitlab.com/api/v4/users", params={"username": u})
             if r.status_code == 200:
                 return bool(r.json())
             return None
         if platform == "devto":
-            r = await client.get(
-                "https://dev.to/api/users/by_username", params={"url": u}
-            )
+            r = await client.get("https://dev.to/api/users/by_username", params={"url": u})
             if r.status_code == 200:
                 return True
             if r.status_code == 404:
@@ -120,9 +115,7 @@ async def _verify_platform(
                 return False
             return None
         if platform == "twitch":
-            r = await client.get(
-                f"https://decapi.me/twitch/id/{u}", headers={"User-Agent": _UA}
-            )
+            r = await client.get(f"https://decapi.me/twitch/id/{u}", headers={"User-Agent": _UA})
             if r.status_code == 200:
                 return r.text.strip() not in ("", "User not found")
             return None
@@ -158,9 +151,7 @@ async def lookup(
         verify_results: dict[str, bool | None] = {}
         if verify:
             verifiable = [p for p in targets if p in _VERIFIABLE]
-            results = await asyncio.gather(
-                *(_verify_platform(client, p, u) for p in verifiable)
-            )
+            results = await asyncio.gather(*(_verify_platform(client, p, u) for p in verifiable))
             verify_results = dict(zip(verifiable, results))
 
         for p in targets:
