@@ -243,17 +243,37 @@ def comment_post(d, text: str, dry: bool, serial: str) -> bool:
                     capture_output=True, timeout=10)
             time.sleep(0.15)
     time.sleep(1.0)
+    # Verify the text actually landed — set_text can silently no-op when
+    # the field loses focus to the IME toggle (observed 2026-11-29: typed
+    # but empty field → no Send rendered → 'no Send button').
+    h2 = d.dump_hierarchy()
+    if text not in h2:
+        field = d(className="android.widget.AutoCompleteTextView")
+        if field.exists:
+            field.click()
+            time.sleep(0.5)
+            try:
+                field.set_text(text)
+            except Exception:
+                pass
+        time.sleep(1.0)
+        h2 = d.dump_hierarchy()
     # Send button — desc varies by context: "Send", "Send comment",
     # "Send reply"; Page context can also show a "Post" text button.
-    h2 = d.dump_hierarchy()
+    # It only renders once the field holds text — poll briefly.
     m2 = None
-    for pat in (
-        r'content-desc="Send[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
-        r'text="(?:Send|Post)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
-    ):
-        m2 = re.search(pat, h2)
+    for _ in range(3):
+        for pat in (
+            r'content-desc="Send[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+            r'text="(?:Send|Post)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        ):
+            m2 = re.search(pat, h2)
+            if m2:
+                break
         if m2:
             break
+        time.sleep(1.0)
+        h2 = d.dump_hierarchy()
     if not m2:
         print("comment -> no Send button")
         return False
@@ -302,6 +322,13 @@ def main() -> int:
             if not ensure_feed(d, args.serial):
                 print("lost the feed mid-run — aborting", file=sys.stderr)
                 break
+        # a stray comment sheet lets feed markers bleed through — it
+        # passes _feed_visible() but its only action nodes are comment
+        # like-buttons and 'Send'. Close it before acting.
+        if any(t.startswith("Comment as") for t in dump_texts(d)):
+            d.press("back")
+            time.sleep(1.5)
+            continue
         if is_ad_or_skip(d):
             scroll_feed(d)
             continue
