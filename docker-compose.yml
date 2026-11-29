@@ -1682,7 +1682,14 @@ services:
       # under RAM pressure); 30s made autoheal kill workers right as they
       # became ready -> restart amplification loop (2026-11-13 incident).
       start_period: 180s
-    stop_grace_period: 90s
+    # This worker owns the `reports` queue: papermill notebook runs take
+    # ~10-20min and email delivery happens in the same task AFTER exec.
+    # The old 90s grace SIGKILLed every in-flight report on any compose
+    # restart/deploy — 4-day strategy_brief/monetization blackout
+    # 2026-11-26→29 (exec finished, deliver never ran). 25m covers the
+    # observed notebook window; celery warm shutdown exits early when
+    # the queue is idle, so this only bites during real long tasks.
+    stop_grace_period: 25m
     mem_limit: 1280m
     memswap_limit: 3072m
     cpus: '4'

@@ -609,11 +609,10 @@ class Settings(BaseSettings):
     # recall + platform-fit knowledge. Fail-soft: any error keeps the
     # rule-based plan. Health decisions are never LLM-touched.
     CENTRAL_BRAIN_LLM_ENABLED: bool = True
-    # Auto-dispatch platform focus — comma-separated allowlist applied in
-    # schedule_report_actions (central brain, strategy brief, monetization
-    # report all share that executor). Empty = every platform. Set during a
-    # channel outage (e.g. Meta re-auth) to concentrate publishing on the
-    # healthy set; health decisions are unaffected.
+    # Comma-separated platform allowlist for report-driven scheduling
+    # (schedule_report_actions). Empty = all platforms eligible. Use while a
+    # platform's credentials are dead (e.g. Meta re-auth pending) so briefs
+    # keep generating copy but only healthy channels get scheduled.
     POSTING_PLATFORM_FOCUS: str = ""
 
     # Slack alerts (#socialauto-alerts) — warnings/errors and operational failures.
