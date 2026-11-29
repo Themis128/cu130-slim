@@ -319,6 +319,7 @@ def with_fb_tab(base, fn, settle_url=None):
         try:
             if settle_url and settle_url not in (tab.get("url") or ""):
                 c.cmd("Page.enable")
+                _ensure_viewport(c)
                 c.cmd("Page.navigate", {"url": settle_url})
             if _wait_eval_live(c, tries=10):
                 time.sleep(3)
@@ -420,6 +421,7 @@ def _heal_with_cookies(base):
         if "_error" in r:
             return {"ok": False, "reason": f"setCookies:{r['_error']}"}
         c.cmd("Page.enable")
+        _ensure_viewport(c)
         c.cmd("Page.reload", {"ignoreCache": True})
         time.sleep(8)
         st = probe_state(c)
@@ -438,6 +440,21 @@ def _drive_interstitials(c, rounds=4):
         time.sleep(4)
 
 
+def _ensure_viewport(c):
+    """The debug Chrome window runs minimized/hidden — innerWidth/Height
+    collapse to 0, every getBoundingClientRect box is degenerate, and
+    'real' clicks land nowhere (the all-night 'inert click' symptom,
+    verified 2026-11-29). Force a real viewport + visible state so click
+    coordinates are meaningful. Idempotent."""
+    try:
+        c.cmd("Page.bringToFront", timeout=10)
+        c.cmd("Emulation.setDeviceMetricsOverride", {
+            "width": 1280, "height": 800,
+            "deviceScaleFactor": 1, "mobile": False}, timeout=10)
+    except Exception:
+        pass
+
+
 def _real_click_text(c, text):
     """Real mouse click (Input.dispatchMouseEvent) on the visible element
     whose trimmed innerText equals `text`. FB's chooser ignores synthetic
@@ -449,6 +466,12 @@ def _real_click_text(c, text):
         box = json.loads(raw)
     except Exception:
         return False
+    try:
+        c.cmd("Input.dispatchMouseEvent", {
+            "type": "mouseMoved", "x": box["x"], "y": box["y"]},
+            timeout=10)
+    except Exception:
+        pass
     for tp in ("mousePressed", "mouseReleased"):
         c.cmd("Input.dispatchMouseEvent", {
             "type": tp, "x": box["x"], "y": box["y"],
@@ -527,11 +550,13 @@ def _credential_login(base):
         dialog, or the classic email+password form.
         Returns (ok, probe-dict)."""
         c.cmd("Page.enable")
+        _ensure_viewport(c)
         c.cmd("Page.navigate", {"url": LOGIN_URL})
         print("navigated to login — waiting for form", flush=True)
         time.sleep(8)
         probe = {}
         gate_done = False
+        chooser_clicks = 0
         for _ in range(14):
             if not _wait_eval_live(c, tries=3):
                 continue
@@ -546,16 +571,34 @@ def _credential_login(base):
                 continue
             if not probe.get("e") and not probe.get("p") \
                     and probe.get("card"):
-                # saved-profile chooser ("another profile" marker) — real
-                # click on first sighting; if the chooser persists (click
-                # landed inert), activate via keyboard Enter on repeats
-                if gate_done and _key_enter_text(c, "Continue"):
-                    print("profile chooser — Enter on Continue", flush=True)
-                elif _real_click_text(c, "Continue"):
-                    print("profile chooser — clicked Continue", flush=True)
+                # saved-profile chooser ("another profile" marker). "Continue"
+                # resumes the remembered profile but loops forever when its
+                # stored session is stale (verified 2026-11-29); after it
+                # fails to advance, "Use another profile" reaches the
+                # credential form this lane fills.
+                if chooser_clicks == 0:
+                    if _real_click_text(c, "Continue"):
+                        print("profile chooser — clicked Continue",
+                              flush=True)
+                    else:
+                        print("profile chooser — Continue not found yet",
+                              flush=True)
+                elif chooser_clicks == 1:
+                    if _key_enter_text(c, "Continue"):
+                        print("profile chooser — Enter on Continue",
+                              flush=True)
+                    elif _real_click_text(c, "Continue"):
+                        print("profile chooser — clicked Continue (retry)",
+                              flush=True)
                 else:
-                    print("profile chooser — Continue not found yet",
-                          flush=True)
+                    if _real_click_text(c, "Use another profile") \
+                            or _key_enter_text(c, "Use another profile"):
+                        print("profile chooser — clicked Use another "
+                              "profile", flush=True)
+                    else:
+                        print("profile chooser — alt-profile not found",
+                              flush=True)
+                chooser_clicks += 1
                 gate_done = True
                 time.sleep(4)
                 continue
@@ -592,6 +635,7 @@ def _credential_login(base):
             nc.close()
             return None
         nc.cmd("Page.enable")
+        _ensure_viewport(nc)
         return nc
 
     def fn(c):
@@ -643,6 +687,7 @@ def _credential_login(base):
                     # resumes the server-side checkpoint state.
                     print("tab wedged — reloading", flush=True)
                     c.cmd("Page.enable")
+                    _ensure_viewport(c)
                     c.cmd("Page.reload", {"ignoreCache": True},
                           timeout=15)
                     eval_fails = 0
