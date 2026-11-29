@@ -205,6 +205,12 @@ STUN binding requests) and prints an honest pass/fail summary.
     `nas-auto-remediate --docker-health` restarts a persistently
     unhealthy bridge as a third tier. ntfy via the shared
     wedge-watchdog env file. Repo mirror: `host-scripts/`.
+  - **talk-sip-bridge failure signature** (2026-11-29): `registered:false`
+    with ZERO REGISTER attempts in logs = dead UDP binding (Starlink
+    CGNAT churn), not a flap — the watchdog ladder eventually covers it
+    but the fast heal is a manual `POST /toggle` via the control API on
+    omv (`curl -X POST 127.0.0.1:8765/toggle`) → forces a real REGISTER →
+    `registered:true` in seconds. Verified live 2026-11-29.
   - **Talk SIP dial-in** (linphone `cloudlessgr`, container
   `talk-sip-bridge`, `/srv/dev-disk-by-uuid-…/talk-sip-bridge/`):
   caller dials `sip:cloudlessgr@sip.linphone.org` → bridge answers
