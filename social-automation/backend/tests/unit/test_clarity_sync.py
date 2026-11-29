@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
-import app.worker._async as WA
 from app.core.config import settings
 from app.services import clarity_sync as CS
 from app.worker.tasks import clarity_sync as TASK
