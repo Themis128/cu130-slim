@@ -29,7 +29,7 @@ Files: `services/engagement.py`, `models/engagement.py`,
 | X | **402 — paid tier only** | like/retweet/reply OK | needs `like.write` scope re-auth |
 | Threads | own-threads only (API limit) | reply OK | `threads_actor` |
 | Instagram | ingest only (no text) | likes pending → expect actor failures | `engagement_ingest_ig` + `ig_actor` |
-| Facebook | group feed ingest | comments → human gate; likes via sidecar | `engagement_ingest_fb` + `fb_actor` |
+| Facebook | group feed ingest | comments → human gate; likes via sidecar → **phone app ADB (owner directive 2026-11-29: mobile apps, not browsers)** | `engagement_ingest_fb` + `fb_actor` / `phone-app-fb` lane |
 | TikTok | tag-feed ingest (textless) | likes only — comment capped off | `engagement_ingest_tt` + `tiktok_actor` |
 
 ## Quality gates (2026-11-23 tuning)
@@ -81,6 +81,32 @@ Files: `services/engagement.py`, `models/engagement.py`,
 - `scripts/engagement-status.sh` — pending/dispatched/acted/failed counts + cooldown state
 - `scripts/engagement_sweep.py` — one-shot full engagement pass: fires every platform ingestor (X/LI/IG/TT/FB) + `dispatch_engagements` through Celery on `social-worker-default`, then prints the candidate/action ledger. `--wait N` polls the ledger; `--ingest-only` skips dispatch. Sidecar/browser failures surface as failed/skipped actions — never retried blindly.
 - comment-draft approval goes through the content API (`action=approve` on the draft endpoint) — no dedicated script
+
+## FB phone-app engagement lane (2026-11-29)
+
+Owner directive: **always use the mobile apps, never browsers** for FB
+acts. All FB tokens/sidecar sessions were invalidated by Meta's
+2026-11-29 password/session change (OAuthException 190/460 — "user
+changed their password or Facebook has changed the session"), so the
+API/sidecar lanes are dead until re-auth anyway.
+
+Live lane = Galaxy S22+ FB app via ADB uiautomator
+(`100.84.31.85:35129`, `phone-access`/`phone-ui-automation` skills):
+
+- **Like**: double-tap the post `Photo`/`Image` node → confirm
+  `content-desc="Reacted: Like, change reaction"` appears after scroll.
+  Ads show "Ad•Shared with" — skip them. Text-only posts: tap `React`
+  button → reaction bar → but its `Like` node navigates to a profile
+  instead of reacting — prefer double-tap on media posts.
+- **Comment**: tap `Comment` → `AutoCompleteTextView` field →
+  **`adb shell input text` TRUNCATES AT SPACES** — type word-by-word
+  with `input text "word"` + `input keyevent KEYCODE_SPACE` between
+  words → `Send` button (~[955,1207][1069,1321]).
+- Delete own comment: long-press comment text → `Delete` → confirm
+  `DELETE` dialog.
+- Reels: like button is a side-rail toggle, single-tap flips state —
+  verify `Reacted:` before moving on.
+- Pacing: 10-20s between acts, scroll between posts, never burst.
 
 ## Common fixes
 

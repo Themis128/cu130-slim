@@ -19,6 +19,14 @@ files.** `.env` files are read-only mirrors produced by the store.
 > the password for `FACEBOOK_PASSWORD`, `INSTAGRAM_PASSWORD`, and
 > `INSTAGRAM_PASSWORD_T_BALTZAKIS`. If the store ever diverges from this
 > value, restore it; never "update" it to anything else.
+>
+> **HARD RULE — NEVER CHANGE THE META PASSKEY** (owner directive
+> 2026-11-29): the Meta Account passkey is a fingerprint passkey
+> registered on the Galaxy S22+ (Google Password Manager) and is
+> owner-set — never delete, replace, re-enroll, or "rotate" it. It is
+> the clean credential lane for Meta sign-in (skips the password
+> entirely) and must be preserved for account recovery. Treat its
+> existence as intentional and permanent.
 
 2026-11-22: Meta password changed on the phone. Two `.env` files carried
 *different* `FACEBOOK_PASSWORD`/`INSTAGRAM_PASSWORD` values — neither

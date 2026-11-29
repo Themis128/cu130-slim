@@ -25,6 +25,12 @@ So profile-level engagement = browser automation only, via the Playwright MCP
 browser (see `playwright-ops` skill) with a session transplanted from
 the FB sidecar (see `session-ops`).
 
+> **2026-11-29 update**: owner directive — always use the mobile apps, not
+> browsers. All FB web tokens/sessions were invalidated by Meta's password
+> change (OAuthException 190/460). The live lane is the Galaxy S22+ FB app
+> driven over ADB — see `engagement-ops` SKILL.md "FB phone-app engagement
+> lane" for the double-tap-like / comment-typing mechanics.
+
 ## Scripts
 
 - `scripts/transplant_fb.py` — pulls `c_user`/`xs`/`datr`/`fr`/`sb`/`wd`/`dpr`/
