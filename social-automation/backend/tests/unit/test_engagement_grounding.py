@@ -49,7 +49,7 @@ BAD_COMMENT = (
 
 GOOD_COMMENT = (
     "Tuning the endpointing silence window per accent instead of leaning "
-    "on the end-of-turn signal is a smart split — the model was never the "
+    "on the end-of-turn signal is a smart split. The model was never the "
     "bottleneck. What silence window range worked best for your slowest "
     "speakers?"
 )

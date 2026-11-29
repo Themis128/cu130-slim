@@ -241,7 +241,7 @@ async def test_dispatch_full_sweep(monkeypatch):
     )
     queued = []
     monkeypatch.setattr(SVC, "queue_engagement", AsyncMock(side_effect=lambda c, d: queued.append(c) or {}))
-    replies = iter([{"text": '"Sharp take — what about D1?"'}, {"text": "y" * 200}, {"text": "  "}])
+    replies = iter([{"text": '"Sharp take. What about D1?"'}, {"text": "y" * 200}, {"text": "  "}])
     dmr = AsyncMock(side_effect=lambda *a, **k: next(replies))
     monkeypatch.setattr(DMR, "call_dmr_chat", dmr)
     slack = AsyncMock(return_value=(True, None, None))
@@ -265,7 +265,7 @@ async def test_dispatch_full_sweep(monkeypatch):
     assert queued[0].posted_seconds_ago == 0
     assert queued[0].meta_data == {"viral": False}  # dispatch forwards stored metadata
     # 2. drafts — quotes stripped, long draft kept, blank → None
-    assert drafted.comment_draft == "Sharp take — what about D1?"
+    assert drafted.comment_draft == "Sharp take. What about D1?"
     assert long_draft.comment_draft == "y" * 200
     assert empty.comment_draft is None
     assert no_cand.comment_draft is None
