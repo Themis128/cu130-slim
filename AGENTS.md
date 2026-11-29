@@ -1038,11 +1038,16 @@ The stack runs on an **8 GB VRAM** GPU (RTX 3070 Laptop). System RAM: Windows ho
     OAuthException 190/460 "user changed their password or Facebook has
     changed the session". Publish/engagement via API+sidecar is down
     until re-auth.
-  - **FB engagement = phone app lane** (owner directives: "always use
-    the mobile apps", "not the browsers"): the live session is the
-    Galaxy S22+ FB app via ADB uiautomator — double-tap photo = Like
-    ("Reacted: Like" confirm); `adb shell input text` TRUNCATES AT
-    SPACES → comments type word-by-word + KEYCODE_SPACE. Mechanics in
-    `engagement-ops` SKILL.md "FB phone-app engagement lane".
+  - **Meta engagement = MOBILE APPS ONLY** (owner directives:
+    "always use the mobile apps", "not the browsers", "add to memory
+    for meta engagement to use my mobile apps only"): ALL Meta-platform
+    engagement acts (FB/IG/Threads — likes, comments, reactions,
+    follows) run ONLY through the mobile apps on the Galaxy S22+ via
+    ADB/uiautomator2 — never browsers, never Graph API, never sidecars,
+    even after token re-auth. Driver:
+    `facebook-engagement/scripts/fb_phone_engage.py`. The app acts in
+    whatever identity context is active — switch personal ↔
+    cloudless.gr Page via Menu → profile switcher. Mechanics in
+    `engagement-ops` SKILL.md "Meta engagement = MOBILE APPS ONLY".
     SocialAuto still owns candidates/queue/scoring — the phone app is
     the actuator.

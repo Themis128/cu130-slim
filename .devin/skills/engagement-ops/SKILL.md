@@ -29,7 +29,7 @@ Files: `services/engagement.py`, `models/engagement.py`,
 | X | **402 — paid tier only** | like/retweet/reply OK | needs `like.write` scope re-auth |
 | Threads | own-threads only (API limit) | reply OK | `threads_actor` |
 | Instagram | ingest only (no text) | likes pending → expect actor failures | `engagement_ingest_ig` + `ig_actor` |
-| Facebook | group feed ingest | comments → human gate; likes via sidecar → **phone app ADB (owner directive 2026-11-29: mobile apps, not browsers)** | `engagement_ingest_fb` + `fb_actor` / `phone-app-fb` lane |
+| Facebook | group feed ingest | comments → human gate; **all acts → phone app ADB (Meta mobile-apps-only HARD RULE below)** | `engagement_ingest_fb` + `fb_actor` / `phone-app-fb` lane |
 | TikTok | tag-feed ingest (textless) | likes only — comment capped off | `engagement_ingest_tt` + `tiktok_actor` |
 
 ## Quality gates (2026-11-23 tuning)
@@ -82,16 +82,25 @@ Files: `services/engagement.py`, `models/engagement.py`,
 - `scripts/engagement_sweep.py` — one-shot full engagement pass: fires every platform ingestor (X/LI/IG/TT/FB) + `dispatch_engagements` through Celery on `social-worker-default`, then prints the candidate/action ledger. `--wait N` polls the ledger; `--ingest-only` skips dispatch. Sidecar/browser failures surface as failed/skipped actions — never retried blindly.
 - comment-draft approval goes through the content API (`action=approve` on the draft endpoint) — no dedicated script
 
-## FB phone-app engagement lane (2026-11-29)
+## Meta engagement = MOBILE APPS ONLY (owner directive 2026-11-29)
 
-Owner directive: **always use the mobile apps, never browsers** for FB
-acts. All FB tokens/sidecar sessions were invalidated by Meta's
-2026-11-29 password/session change (OAuthException 190/460 — "user
-changed their password or Facebook has changed the session"), so the
-API/sidecar lanes are dead until re-auth anyway.
+**HARD RULE: all Meta-platform engagement acts (Facebook, Instagram,
+Threads — likes, comments, reactions, follows) run ONLY through the
+mobile apps on the Galaxy S22+ via ADB/uiautomator2. Never browsers,
+never the Graph API, never sidecars for engagement acts.** The
+desktop/web lanes are dead anyway — Meta's 2026-11-29 password change
+invalidated every FB/IG token + sidecar session (OAuthException 190/460).
+Even after re-auth, engagement stays on the phone apps.
 
-Live lane = Galaxy S22+ FB app via ADB uiautomator
-(`100.84.31.85:35129`, `phone-access`/`phone-ui-automation` skills):
+Live lane = Galaxy S22+ FB app via ADB uiautomator2
+(`100.84.31.85:35129`, `phone-access`/`phone-ui-automation` skills).
+Automated driver: `facebook-engagement/scripts/fb_phone_engage.py`
+(`--serial`, `--max-seconds`, `--dry`) — scrolls the feed, detects
+organic posts (skips "Ad•Shared with"), double-tap likes with
+"Reacted: Like" verification, comments via `set_text` (raw
+`input text` truncates at spaces — use word-by-word + KEYCODE_SPACE
+fallback). Runs in whatever identity context the app is in — switch
+personal ↔ cloudless.gr Page via Menu → profile switcher.
 
 - **Like**: double-tap the post `Photo`/`Image` node → confirm
   `content-desc="Reacted: Like, change reaction"` appears after scroll.
