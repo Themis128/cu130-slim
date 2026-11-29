@@ -142,7 +142,7 @@ async def _guard_comment(action, db) -> str | None:
     fences) and re-checks groundedness against the source post when the
     candidate row is reachable. Returns a skip reason, or ``None``.
     """
-    from app.services.engagement_grounding import groundedness_check, normalize_llm_comment
+    from app.services.engagement_grounding import comment_style_check, groundedness_check, normalize_llm_comment
 
     draft = normalize_llm_comment(action.comment_draft or "")
     if draft is None:
@@ -162,7 +162,10 @@ async def _guard_comment(action, db) -> str | None:
         except Exception:  # noqa: BLE001 — grounding still runs on canned/empty source
             logger.debug("[li-actor] candidate lookup failed", exc_info=True)
     ok, reason = groundedness_check(draft, source, pinned_media=pinned)
-    return None if ok else f"ungrounded: {reason}"
+    if not ok:
+        return f"ungrounded: {reason}"
+    ok, reason = comment_style_check(draft)
+    return None if ok else f"style: {reason}"
 
 
 async def act(action, db) -> dict:

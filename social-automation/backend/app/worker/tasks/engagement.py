@@ -33,7 +33,7 @@ async def _preflight_comment(action, db) -> str | None:
     or ``None`` when the draft is safe to post.
     """
     from app.models.engagement import EngagementCandidate
-    from app.services.engagement_grounding import groundedness_check, normalize_llm_comment
+    from app.services.engagement_grounding import comment_style_check, groundedness_check, normalize_llm_comment
 
     draft = normalize_llm_comment(action.comment_draft or "")
     if draft is None:
@@ -44,7 +44,10 @@ async def _preflight_comment(action, db) -> str | None:
     source = getattr(cand, "post_text", "") or ""
     pinned = (getattr(cand, "meta_data", None) or {}).get("pinned_media")
     ok, reason = groundedness_check(draft, source, pinned_media=pinned)
-    return None if ok else f"ungrounded: {reason}"
+    if not ok:
+        return f"ungrounded: {reason}"
+    ok, reason = comment_style_check(draft)
+    return None if ok else f"style: {reason}"
 
 
 @shared_task(name="app.worker.tasks.engagement.dispatch_engagements", bind=True, max_retries=1)
@@ -65,7 +68,7 @@ async def _run(limit: int):
         comment_require_approval,
         queue_engagement,
     )
-    from app.services.engagement_grounding import groundedness_check, normalize_llm_comment
+    from app.services.engagement_grounding import comment_style_check, groundedness_check, normalize_llm_comment
     from app.worker._async import task_session
 
     async with task_session() as db:
@@ -204,6 +207,8 @@ async def _run(limit: int):
                         cand.post_text or "",
                         pinned_media=(cand.meta_data or {}).get("pinned_media"),
                     )
+                if ok:
+                    ok, ground_reason = comment_style_check(draft)
                 if ok:
                     break
             a.comment_draft = draft

@@ -49,7 +49,7 @@ BAD_COMMENT = (
 
 GOOD_COMMENT = (
     "Tuning the endpointing silence window per accent instead of leaning "
-    "on the end-of-turn signal is a smart split — the model was never the "
+    "on the end-of-turn signal is a smart split. The model was never the "
     "bottleneck. What silence window range worked best for your slowest "
     "speakers?"
 )
@@ -462,3 +462,38 @@ async def test_linkedin_actor_normalizes_wrapped_draft(monkeypatch):
     assert evals and "nice grounded reply" in evals[0]["expr"]
     assert '{"comment"' not in evals[0]["expr"]
     assert out["ok"] is True
+
+
+# ── comment_style_check (AI-slop voice gate) ─────────────────────────────
+
+
+def test_comment_style_check_rejects_em_dash():
+    ok, reason = G.comment_style_check("The turn detector is a smart workaround—critical for latency.")
+    assert ok is False and "dash" in reason
+
+
+def test_comment_style_check_rejects_canned_openers():
+    for phrase in (
+        "I love how you tie labs to projects",
+        "Great point about edge sync",
+        "Spot on — wait, no dash, but still canned",
+        "This resonates with me deeply",
+        "Well said indeed",
+    ):
+        ok, reason = G.comment_style_check(phrase)
+        assert ok is False, phrase
+        assert "canned" in reason or "dash" in reason
+
+
+def test_comment_style_check_accepts_plain_grounded():
+    ok, reason = G.comment_style_check(
+        "The audio-cue approach for the turn detector is clever. How do you handle overlapping speakers?"
+    )
+    assert ok is True and reason == "ok"
+
+
+def test_comment_style_check_rejects_empty():
+    ok, _ = G.comment_style_check("")
+    assert ok is False
+    ok, _ = G.comment_style_check(None)
+    assert ok is False

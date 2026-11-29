@@ -268,3 +268,44 @@ def groundedness_check(draft: str | None, source_text: str, pinned_media: dict |
     if bad:
         return False, f"ungrounded entity: {bad[0]}"
     return True, "ok"
+
+
+# AI-slop comment phrasing — the pattern LinkedIn's Feb-2026 auto-comment
+# demotion targets (em-dashes, canned praise openers, jargon stacking).
+_COMMENT_STYLE_BANS: tuple[str, ...] = (
+    "i love how",
+    "love this",
+    "love the way",
+    "great point",
+    "spot on",
+    "this resonates",
+    "resonates with me",
+    "well said",
+    "couldn't agree more",
+    "could not agree more",
+    "magic happens",
+    "nails it",
+    "game-changer",
+    "game changer",
+    "so true",
+    "beautifully put",
+)
+
+
+def comment_style_check(text: str | None) -> tuple[bool, str]:
+    """Reject AI-slop comment phrasing even when the draft is grounded.
+
+    Groundedness gates *facts*; this gates *voice* — the two are separate
+    failure classes. A grounded comment written in the canned
+    compliment/em-dash register still reads as automation to readers and
+    to LinkedIn's auto-comment demotion. Returns ``(passes, reason)``.
+    """
+    if not text or not text.strip():
+        return False, "empty"
+    if "—" in text or "–" in text:
+        return False, "em/en dash"
+    low = text.lower()
+    for phrase in _COMMENT_STYLE_BANS:
+        if phrase in low:
+            return False, f"canned phrase: {phrase}"
+    return True, "ok"
