@@ -1584,6 +1584,7 @@ async def call_dmr_chat(
     top_p: float = 1.0,
     top_k: int | None = None,
     platform: str | None = None,
+    timeout: float | None = None,
 ) -> dict[str, Any]:
     """Call DMR for chat completion with all improvements active.
 
@@ -1597,7 +1598,7 @@ async def call_dmr_chat(
         {"tool_calls": list, "text": str} for tool-calling responses
         {"stream": async_generator} for streaming responses
     """
-    dmr_timeout = 180.0 if schema else 30.0
+    dmr_timeout = timeout if timeout is not None else (180.0 if schema else 30.0)
     return await _call_dmr_chat_internal(
         prompt,
         model_override=model_override,

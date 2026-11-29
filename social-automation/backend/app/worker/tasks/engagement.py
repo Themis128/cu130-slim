@@ -203,6 +203,7 @@ async def _run(limit: int):
                         model_override=get_settings().DMR_MID_MODEL,
                         temperature=0.6,
                         max_tokens=120,
+                        timeout=120,
                     )
                 except Exception as exc:
                     # DMR down/cold-loading must not abort dispatch — a failed
