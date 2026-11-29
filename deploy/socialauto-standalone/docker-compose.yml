@@ -392,6 +392,37 @@ services:
       - tiktok-browser-data:/data
     restart: unless-stopped
 
+  # Adhoc bridge for mastersheet_watch / synigoros_status / consent_healers —
+  # isolated profile/cookies so sweeps on the shared browser-novnc can't
+  # steal its session. Bridge API on internal :9224; noVNC on 127.0.0.1:9232.
+  # Was a manual `docker run` rescue (2026-11-10) and died silently in the
+  # 2026-11-29 vsock flap — mastersheet_watch DNS-failed until rebuilt.
+  browser-novnc-adhoc:
+    image: cu130-slim-browser-novnc:latest
+    pull_policy: never
+    container_name: browser-novnc-adhoc
+    init: true
+    ports:
+      - "127.0.0.1:9232:6080"
+    networks:
+      - cu130-backend
+    environment:
+      - SCREEN_WIDTH=1280
+      - SCREEN_HEIGHT=800
+      - SCREEN_DEPTH=24
+      - VNC_PORT=5900
+      - NOVNC_PORT=6080
+      - BRIDGE_PORT=9224
+      - AUDIO_WS_PORT=6081
+      - TZ=Europe/Athens
+    volumes:
+      - adhoc_profile:/app/browser-profile
+      - adhoc_cookies:/app/cookies
+    restart: unless-stopped
+    mem_limit: 1536m
+    memswap_limit: 4096m
+    cpus: '1'
+
   # Infrastructure
   social-postgres:
     image: postgres:17-alpine
@@ -804,6 +835,12 @@ volumes:
   facebook-browser-data:
   messenger-browser-data:
   tiktok-browser-data:
+  adhoc_profile:
+    external: true
+    name: adhoc_profile
+  adhoc_cookies:
+    external: true
+    name: adhoc_cookies
   instagram_sessions:
     external: true
     name: cu130-slim_instagram_sessions
