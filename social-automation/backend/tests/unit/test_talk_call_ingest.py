@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -157,7 +158,17 @@ def test_actor_prefers_message_parameters():
 @pytest.mark.asyncio
 async def test_rooms_merges_db_rows_and_api_list():
     db = _FakeDB([[("tok-db", "team-1")]])
-    payload = {"ocs": {"data": [{"token": "tok-api"}, {"token": "tok-db"}, {}]}}
+    now = time.time()
+    payload = {
+        "ocs": {
+            "data": [
+                {"token": "tok-api", "lastActivity": now},
+                {"token": "tok-stale", "lastActivity": now - 30 * 86400},
+                {"token": "tok-db"},
+                {},
+            ]
+        }
+    }
 
     def _get(url, **kw):
         return _Resp(200, payload)
@@ -167,6 +178,9 @@ async def test_rooms_merges_db_rows_and_api_list():
     by_token = {r["token"]: r["team_id"] for r in rooms}
     assert by_token["tok-db"] == "team-1"
     assert by_token["tok-api"] == ""
+    # API-listed rooms dormant beyond the activity window are skipped —
+    # the v4/room listing returns thousands of dead rooms on this instance.
+    assert "tok-stale" not in by_token
 
 
 @pytest.mark.asyncio
