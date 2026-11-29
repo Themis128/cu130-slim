@@ -32,6 +32,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.content import Post, PostStatus, PostTarget
 from app.models.social_account import SocialAccount
 from app.models.user import Team
@@ -39,6 +40,8 @@ from app.services.content_sanitizer import sanitize_post_text
 from app.services.monetization_report import MonetizationAction
 
 logger = logging.getLogger(__name__)
+
+settings = get_settings()
 
 _ATHENS = ZoneInfo("Europe/Athens")
 _MIN_COMPLIANCE = 3.0  # 5-point brand_compliance scale
@@ -52,6 +55,20 @@ _NON_POSTING = {"whatsapp", "messenger", "viber"}
 # satisfy them, so actions land as drafts instead of scheduling a post that
 # would fail publish validation.
 _VIDEO_ONLY = {"tiktok", "youtube", "snapchat"}
+
+_PLATFORM_ALIASES = {"x": "twitter"}
+
+
+def _platform_focus() -> set[str]:
+    """POSTING_PLATFORM_FOCUS allowlist (empty = unrestricted)."""
+    raw = (settings.POSTING_PLATFORM_FOCUS or "").strip()
+    if not raw:
+        return set()
+    return {
+        _PLATFORM_ALIASES.get(p.strip().lower(), p.strip().lower())
+        for p in raw.split(",")
+        if p.strip()
+    }
 
 # Baseline posting windows (Athens) when an action lacks a sane time, and the
 # dead-night remap target. Conservative B2B defaults.
@@ -429,6 +446,7 @@ async def schedule_report_actions(
 
     results: list[dict[str, Any]] = []
     now = datetime.now(UTC)
+    focus = _platform_focus()
     owner = (await db.execute(select(User).where(User.id == team.owner_id))).scalars().first()
 
     from app.services.brand_compliance import load_brand_context, score_brand_compliance
@@ -444,6 +462,11 @@ async def schedule_report_actions(
         }
         if platform in _NON_POSTING:
             entry.update(status="skipped", reason="messaging-only platform")
+            results.append(entry)
+            continue
+        canon = _PLATFORM_ALIASES.get(str(platform).lower(), str(platform).lower())
+        if focus and canon not in focus:
+            entry.update(status="skipped", reason="outside POSTING_PLATFORM_FOCUS")
             results.append(entry)
             continue
 
