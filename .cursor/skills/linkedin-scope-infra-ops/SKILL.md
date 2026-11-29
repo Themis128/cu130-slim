@@ -109,11 +109,15 @@ type) into EspoCRM + `lead_created` conversion.
 ## Engagement safety posture
 
 - `LINKEDIN_ENGAGE_AUTHORS` — comma-separated `urn:li:organization:`/`person:` URNs to watch.
-  Populated 2026-11-29 with 8 ecosystem orgs (was self-scanning our own org
-  only): Cloudflare 407222, Docker 1301808, GitHub 1418841, Databricks
-  3477522, OpenAI 11130470, Anthropic 7936402, Vercel 16181286,
-  Supabase 31546644 (+ our org 108614163). `list_posts` reads arbitrary
-  org pages fine under `r_organization_social_feed`.
+  16 URNs since 2026-11-29 (was self-scanning our own org only) —
+  ecosystem peers: Cloudflare 407222, Docker 1301808, GitHub 1418841,
+  Databricks 3477522, OpenAI 11130470, Anthropic 7936402, Vercel
+  16181286, Supabase 31546644; **ICP-adjacent (Greek SMB)**: epixeiro.gr
+  2960821, insider.gr 80755457, Hellenic-American Chamber 58515633,
+  Endeavor Greece 10159899, GRECA 1257645, Corallia 546568, found.ation
+  5188842, EEDE Business School 33457438. `list_posts` reads arbitrary
+  org pages fine under `r_organization_social_feed`. Strategy:
+  `engagement-ops/LINKEDIN_STRATEGY.md`.
 - `LINKEDIN_ENGAGE_MAX_REACTIONS_DAY` (10), `MAX_COMMENTS_DAY` (3), `MAX_AGE_H` (72)
 - `LINKEDIN_ENGAGE_COMMENT_TEMPLATES` — `|`-separated; empty = reactions only
 - Dedup + daily-cap ledger = `analytics_events` rows `event_type=linkedin_engagement`

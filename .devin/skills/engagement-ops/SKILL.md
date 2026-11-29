@@ -3,6 +3,10 @@
 Operate the autonomous outbound engagement engine (likes/comments/reposts
 on connections' posts — the 5x/3x/1x algorithmic-multiplier system).
 
+**Strategy first**: `LINKEDIN_STRATEGY.md` (same dir) — ICP targeting,
+author watchlist rationale, member-vs-org voice split, full-lane map,
+funnel flow, measurement. Read before changing engagement behavior.
+
 ## Architecture
 
 ```
