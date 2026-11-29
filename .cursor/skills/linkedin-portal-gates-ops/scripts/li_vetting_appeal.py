@@ -139,30 +139,62 @@ def _close_tab(base, tab_id):
         pass
 
 
-def _drive(base, url, actions, settle=9):
-    """actions: list of JS expressions evaluated in order."""
+def _ws_url(base, tab_id):
+    """Fresh webSocketDebuggerUrl — the /json/new URL goes stale when the
+    initial navigation swaps renderer processes (socket closed on eval)."""
+    try:
+        tabs = json.loads(urllib.request.urlopen(base + "/json", timeout=10).read())
+        for t in tabs:
+            if t.get("id") == tab_id:
+                return t.get("webSocketDebuggerUrl")
+    except Exception:
+        pass
+    return None
+
+
+def _drive(base, url, actions, settle=12):
+    """actions: list of JS expressions evaluated in order.
+
+    The CDP ws attached to a freshly-opened tab is killed when the
+    navigation commits (cross-process swap) — reconnect with the fresh
+    target URL and restart the action list, up to 4 attempts."""
     import websocket
     tab = _open_tab(base, url)
+    tab_id = tab.get("id", "")
     try:
-        time.sleep(settle)
-        ws = websocket.create_connection(tab["webSocketDebuggerUrl"],
-                                         timeout=30, suppress_origin=True)
-        out = []
-        for i, expr in enumerate(actions, 1):
-            ws.send(json.dumps({"id": i, "method": "Runtime.evaluate",
-                                "params": {"expression": expr,
-                                           "returnByValue": True,
-                                           "awaitPromise": True}}))
-            while True:
-                msg = json.loads(ws.recv())
-                if msg.get("id") == i:
-                    out.append(msg.get("result", {}).get("result", {})
-                               .get("value"))
-                    break
-        ws.close()
-        return out
+        for attempt in range(4):
+            time.sleep(settle if attempt == 0 else 5)
+            ws_url = _ws_url(base, tab_id) or tab["webSocketDebuggerUrl"]
+            try:
+                ws = websocket.create_connection(
+                    ws_url, timeout=30, suppress_origin=True)
+            except Exception:
+                continue
+            out = []
+            try:
+                for i, expr in enumerate(actions, 1):
+                    ws.send(json.dumps(
+                        {"id": i, "method": "Runtime.evaluate",
+                         "params": {"expression": expr,
+                                    "returnByValue": True,
+                                    "awaitPromise": True}}))
+                    while True:
+                        msg = json.loads(ws.recv())
+                        if msg.get("id") == i:
+                            out.append(msg.get("result", {})
+                                       .get("result", {}).get("value"))
+                            break
+                ws.close()
+                return out
+            except Exception:
+                try:
+                    ws.close()
+                except Exception:
+                    pass
+                continue
+        return []
     finally:
-        _close_tab(base, tab.get("id", ""))
+        _close_tab(base, tab_id)
 
 
 def fill_js(client_id, program, form_type, description):
