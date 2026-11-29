@@ -108,11 +108,26 @@ type) into EspoCRM + `lead_created` conversion.
 
 ## Engagement safety posture
 
-- `LINKEDIN_ENGAGE_AUTHORS` — comma-separated `urn:li:organization:`/`person:` URNs to watch
+- `LINKEDIN_ENGAGE_AUTHORS` — comma-separated `urn:li:organization:`/`person:` URNs to watch.
+  Populated 2026-11-29 with 8 ecosystem orgs (was self-scanning our own org
+  only): Cloudflare 407222, Docker 1301808, GitHub 1418841, Databricks
+  3477522, OpenAI 11130470, Anthropic 7936402, Vercel 16181286,
+  Supabase 31546644 (+ our org 108614163). `list_posts` reads arbitrary
+  org pages fine under `r_organization_social_feed`.
 - `LINKEDIN_ENGAGE_MAX_REACTIONS_DAY` (10), `MAX_COMMENTS_DAY` (3), `MAX_AGE_H` (72)
 - `LINKEDIN_ENGAGE_COMMENT_TEMPLATES` — `|`-separated; empty = reactions only
 - Dedup + daily-cap ledger = `analytics_events` rows `event_type=linkedin_engagement`
 - 401/403 on writes → logged as scope-missing, loop breaks (no hammering)
+- **URN-type capability wall** (2026-11-29): the REST reactions/comments
+  endpoints only accept `activity`/`comment`/`share`/`ugcPost` URNs —
+  `urn:li:groupPost:` returns 422. Voyager-ingested group-discussion posts
+  are therefore API-incapable; engage them via the sidecar permalink lane
+  (`engagement-ops`), not `linkedin_feed`.
+- **Warmup gate lives in the worker, not the service**: `_warmup_factor()`
+  in `app/worker/tasks/linkedin_engagement.py` returns 0.0 while the
+  sidecar rate-limit circuit cools (post-restriction ramp). Direct
+  `linkedin_feed.react`/`comment` calls bypass it — use the service for
+  manual engagements, the beat for governed ones.
 
 ## Version sunset guard
 

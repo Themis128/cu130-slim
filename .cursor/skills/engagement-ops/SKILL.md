@@ -25,6 +25,7 @@ Files: `services/engagement.py`, `models/engagement.py`,
 | Platform | Feed read | Engage write | Path |
 |---|---|---|---|
 | LinkedIn | sidecar → in-session Voyager `/feed/updatesV2` JSON (2026-11-23; DOM scrape dead — obfuscated markup) | post-permalink UI click (voyager reactions endpoint 400s — verified) | `engagement_ingest_li` + `linkedin_actor` |
+| LinkedIn (2nd lane) | `linkedin_feed.list_posts` REST on `LINKEDIN_ENGAGE_AUTHORS` orgs/persons | `linkedin_feed.react`/`comment` REST — **no sidecar, works during sidecar cooldowns** | `engage_linkedin_watchlist` beat */45m |
 | X | **402 — paid tier only** | like/retweet/reply OK | needs `like.write` scope re-auth |
 | Threads | own-threads only (API limit) | reply OK | `threads_actor` |
 | Instagram | ingest only (no text) | likes pending → expect actor failures | `engagement_ingest_ig` + `ig_actor` |
@@ -72,6 +73,8 @@ Files: `services/engagement.py`, `models/engagement.py`,
 - `engagement-autoapprove` */10min (AUTONOMY_LEVEL gate), `engagement-tiers` daily 07:30, `engagement-archive` daily 04:10
 - `LINKEDIN_SCRAPE_PAUSED=true` still pauses LI *write-ish* lanes (messenger, invites, newsletter, session checks) but NOT the read-only voyager ingest (unpaused 2026-11-23)
 - `engagement_sweep.py` = manual/on-demand full pass; use it to force a run now
+- **groupPost candidates are sidecar-only** (2026-11-29): ~99% of voyager-ingested LI candidates carry `urn:li:groupPost:`/`activity:` URNs the official REST reactions/comments API rejects (422 — allowed: activity/comment/share/ugcPost). API-incapable candidates wait for the sidecar permalink lane; `linkedin_actor._api_comment` falls back to the sidecar on URN-type refusals (PR #2851) instead of skip-killing the action.
+- **Sidecar `rate_limited` cooldown gates the sidecar lanes** — ingest needs the sidecar browser. The watchlist worker's `_warmup_factor()` returns 0.0 while the circuit cools (post-restriction ramp: 10 member reactions/day, 3 comments/day, 3 org reactions/day, 72h max age) — but that gate lives ONLY in `linkedin_engagement.py`; direct `linkedin_feed.react`/`comment` service calls bypass it (verified 2026-11-29: reactions landed mid-cooldown).
 
 ## Ops scripts
 

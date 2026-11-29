@@ -5169,3 +5169,80 @@ Follow-ups:
   `git checkout`/`reset` sweeps that wipe uncommitted work (twice today).
   Mitigation in use: dedicated worktree `~/cu130-slim-wt-devin`. Consider
   writing into repo-hygiene-ops that agents should worktree-isolate.
+
+## 2026-11-29 — LinkedIn engagement deep-dive + X 280 root cause + ops
+
+- [x] **X " Tweet needs to be a bit shorter" root cause FOUND** — the two
+  `terminal` twitter failures (`f5b8493d` 2026-11-28 18:53 UTC via x_web
+  tweety [186]; `2b624109` 2026-11-29 08:47 UTC via API 403 "cannot create
+  Posts longer than 280") were produced by the PRE-#2833 `_split_thread`,
+  which capped chunks at 275 **raw** chars. Rendered copy carries
+  weight-2 chars (`→` U+2192, `⏳` U+23F3, `…` U+2026), so a 275-raw chunk
+  can weigh >280 → X rejects. PR #2833 (merged 2026-11-28 23:30 UTC)
+  switched to `_x_weighted_len` (twitter-text v2 config: URLs=23, emoji/
+  CJK/heavy=2, NFC-equivalent ranges); verified live — same posts now
+  chunk to w≤275. Both failed posts are expired Black Friday offers
+  (countdown renders "expired") — correctly dead, do NOT retry.
+- [x] **talk-sip-bridge registered** — omv `talk-sip-bridge` was
+  `registered:false` with zero REGISTER attempts in logs (not a flap).
+  Manual `POST /toggle` off+on via control API `127.0.0.1:8765/status`
+  forced a real REGISTER → `registered:true` (`cloudlessgr`@
+  sip.linphone.org via proxy 176.31.149.179:5060). Class = Starlink
+  CGNAT UDP-binding churn; the systemd watchdog ladder
+  (toggle→restart→healthcheck) eventually covers it but a manual toggle
+  is the fast heal.
+- [x] **Stale IG reposts cleared** — 7 inert `approved` engagement_actions
+  rows (NULL `approved_via`, ~7d old, dead Meta lane) expired via UPDATE.
+- [x] **LI engagement — groupPost structural finding** — 272/276 LI
+  `engagement_candidates` carry `urn:li:activity:`/`groupPost:` URNs the
+  official REST reactions/comments API rejects outright (422: allowed
+  types activity/comment/share/ugcPost only). This is the bulk of the 39
+  historical LI comment failures. API-actable surface = `share`/`ugcPost`
+  URNs — exactly what the `linkedin_feed` watchlist lane
+  (`engage_linkedin_watchlist`, beat */45m) returns from org pages.
+- [x] **`LINKEDIN_ENGAGE_AUTHORS` fixed** — was only our own org URN
+  `108614163` (self-scanning). Now 8 ecosystem orgs resolved via live
+  vanityName lookup: Cloudflare 407222, Docker 1301808, GitHub 1418841,
+  Databricks 3477522, OpenAI 11130470, Anthropic 7936402, Vercel 16181286,
+  Supabase 31546644. Written to both `./.env` and
+  `deploy/socialauto-standalone/.env` (line ~317); `social-worker-default`
+  recreated, env verified live in container.
+- [x] **PR #2851 — groupPost comment fallback** — `_api_comment` in
+  `linkedin_actor.py` treated URN-type refusals (groupPost/threadUrn
+  errors) as definitive → `skip`, killing actions before the sidecar
+  voyager `threadUrn` lane (the one that works for group posts) could
+  run. Now falls back on groupPost/threadUrn errors only; genuine
+  refusals (auth, post-gone) still skip. 58/58 actor tests pass.
+- [x] **LI sidecar redirect_loop cooldown** — `linkedin-browser-sidecar`
+  hit LinkedIn's redirect-loop rate limit (same class as the Nov-12
+  restriction); circuit armed until ~15:12 EET 2026-11-29. EVERY write
+  lane honors it: feed ingest needs the sidecar; `_warmup_factor()` in
+  the watchlist worker returns 0.0 while cooling (deliberate
+  post-restriction ramp — caps 10 member reactions/day, 3 comments/day,
+  3 org reactions/day, 72h max age). `LINKEDIN_SCRAPE_PAUSED=true` stays
+  on — correct posture.
+- [x] **API-lane engagement landed during cooldown** — `linkedin_feed.
+  react` (REST, no sidecar) put ~6 member APPRECIATION reactions on
+  unacted candidates (Nov 26-27 share-URN posts) + fresh watchlist org
+  posts (Docker/GitHub/Vercel), journaled to
+  `analytics_events.linkedin_engagement` so daily caps stay honest.
+- [ ] **watch: post-cooldown LI tasks** — countdown-scheduled
+  `dispatch_engagements` ~15:12, `ingest_linkedin_feed` ~15:19,
+  `engage_linkedin_watchlist` ~15:25 EET 2026-11-29 (countdown tasks are
+  eta-held in Redis, survive worker restarts). Verify ledger delta +
+  sidecar `/health` rate_limited cleared after they fire. Warmup ramp
+  gives ~3 reactions + 1 org reaction first pass — by design.
+- [ ] **watch: PR #2851 merge → worker redeploy** — groupPost comment
+  fallback needs the baked image rebuilt + `social-worker-default`
+  recreated (standalone compose is image-only, `pull_policy: never`).
+- [ ] **watch: x_web daily cap** — 4/5 slots used 2026-11-28; deferred
+  twitter target `faec6612` auto-publishes at next free slot (~18:53 UTC).
+  X API credits still $0 — x_web/browser-bridge are the only lanes.
+- [ ] **decide: expired BF post_targets** — the 2 terminal twitter
+  failures + any other expired-offer targets stay failed (campaign ended
+  Nov 27); no action unless a cleanup sweep is wanted.
+- [ ] **human: Meta lane** — mass token revocation confirmed (4
+  FALSE-ACTIVE + 3 revoked: FB personal/page, IG ×2, Threads). User
+  directive 2026-11-29: "forget meta" — no re-auth attempted. Revisit
+  only on explicit request (fb_recover_drive.py passwordless lane +
+  TOTP secrets exist).

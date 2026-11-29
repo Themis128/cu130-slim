@@ -65,6 +65,17 @@ Read `social-content-core` first.
   it also fails check `publish-ops` for the X selector drift table.
 - API quota is the free tier — don't schedule high-frequency posting;
   batch into threads instead.
+- **Weighted count ≠ raw length** (root-caused 2026-11-29): `_split_thread`
+  caps chunks at 275 *weighted* via `_x_weighted_len` (twitter-text v2
+  config — URLs=23, everything outside the four weight-1 ranges =2, so
+  `→`/`⏳`/`…`/emoji all cost 2). Pre-#2833 the splitter used raw `len()`
+  and 275-char chunks with heavy chars landed >280 → X [186]/403
+  "Tweet needs to be a bit shorter" → `terminal`. If that error resurfaces
+  on current code, the sent chunk really is over — check for a new
+  heavy-char class, not the splitter.
+- X API also returns **403** (not just 400/186) with "This account cannot
+  create Posts longer than 280 characters" for the same class — treat it
+  as a length rejection, not an auth failure.
 
 ## Media capabilities
 
