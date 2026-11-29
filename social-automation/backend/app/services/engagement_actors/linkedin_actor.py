@@ -95,6 +95,26 @@ async def _api_comment(action, db) -> dict | None:
         from app.models.social_account import SocialAccount
         from app.services.linkedin_api import LinkedInAPIClient
 
+        reply_to = (getattr(action, "meta_data", None) or {}).get("reply_to_comment")
+        if reply_to:
+            # Community reply — posts AS THE ORG PAGE under our own post
+            # (w_organization_social_feed). Replying to comments on our
+            # posts is the one place the page may comment.
+            from app.services.linkedin_feed import comment as feed_comment
+
+            res = await feed_comment(
+                "organization",
+                action.target_post_id,
+                action.comment_draft,
+                parent_comment=reply_to,
+            )
+            if res.get("ok"):
+                return {"ok": True, "resp": {"via": "org-reply", "comment_id": res.get("commentUrn") or res.get("id")}}
+            if res.get("dry_run"):
+                return {"error": "api_refused: LINKEDIN_FEED_WRITES off", "skip": True}
+            if res.get("error"):
+                return {"error": f"api_refused: {res['error']}", "skip": True}
+            return None
         acc = (
             (
                 await db.execute(
@@ -149,6 +169,7 @@ async def _guard_comment(action, db) -> str | None:
         return "malformed draft"
     action.comment_draft = draft
     source, pinned = "", None
+    reply_ctx = (getattr(action, "meta_data", None) or {}).get("commenter_text")
     if db is not None:
         try:
             from sqlalchemy import select
@@ -161,6 +182,8 @@ async def _guard_comment(action, db) -> str | None:
                 pinned = (getattr(cand, "meta_data", None) or {}).get("pinned_media")
         except Exception:  # noqa: BLE001 — grounding still runs on canned/empty source
             logger.debug("[li-actor] candidate lookup failed", exc_info=True)
+    if reply_ctx:
+        source = reply_ctx
     ok, reason = groundedness_check(draft, source, pinned_media=pinned)
     if not ok:
         return f"ungrounded: {reason}"

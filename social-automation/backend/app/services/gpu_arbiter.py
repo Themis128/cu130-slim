@@ -38,6 +38,10 @@ _BUSY_KEY = "gpu:media_busy"
 # Safety TTL: a wedged holder self-releases. Long video jobs refresh it.
 _LOCK_TTL_S = 1800
 _LOCK_POLL_S = 2.0
+# Busy-flag freshness: holders refresh every _HEARTBEAT_S; an orphaned
+# flag (holder killed before finally) self-expires in _BUSY_TTL_S.
+_BUSY_TTL_S = 90
+_HEARTBEAT_S = 30
 # How long a DMR caller waits for a media job to finish before competing
 # anyway (keeps text inference bounded even if the flag leaks).
 _DMR_WAIT_MAX_S = 300.0
@@ -124,7 +128,31 @@ async def media_gpu_lock(
             waited += _LOCK_POLL_S
         if not acquired:
             raise TimeoutError(f"gpu media lock not acquired within {acquire_timeout_s:.0f}s")
-        await r.set(_BUSY_KEY, "1", ex=ttl_s)
+        # Busy flag carries a short TTL refreshed by the heartbeat below —
+        # a SIGKILLed/recreated holder skips the finally release, and a
+        # stale busy flag starves every DMR caller behind a phantom render
+        # (2026-11-29: 40min+ stale lock, ComfyUI idle). Dead holder → flag
+        # dies in <=90s; live holder → heartbeat keeps it + the lock fresh
+        # so long renders can't lose mutual exclusion at the 1800s TTL.
+        await r.set(_BUSY_KEY, "1", ex=_BUSY_TTL_S)
+        hb_stop = asyncio.Event()
+
+        async def _heartbeat() -> None:
+            while not hb_stop.is_set():
+                try:
+                    await asyncio.sleep(_HEARTBEAT_S)
+                    if await r.get(_LOCK_KEY) == token:
+                        # expire (not set) — never overwrite another holder.
+                        await r.expire(_LOCK_KEY, ttl_s)
+                        await r.set(_BUSY_KEY, "1", ex=_BUSY_TTL_S)
+                    else:
+                        return
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.debug("[gpu-arbiter] heartbeat failed", exc_info=True)
+
+        hb = asyncio.create_task(_heartbeat())
         # Evict resident DMR models so the renderer sees a free card.
         # Imported here to avoid a module cycle (dmr imports this module
         # for the busy wait).
@@ -159,6 +187,9 @@ async def media_gpu_lock(
                 except Exception as exc:
                     logger.debug("[gpu-arbiter] post-job ComfyUI free failed (%s)", type(exc).__name__)
     finally:
+        if acquired:
+            hb_stop.set()
+            hb.cancel()
         if r is not None:
             try:
                 # Delete only if we still own the lock (TTL may have

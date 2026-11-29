@@ -29,15 +29,20 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+# ICP = Greek SMB owners/GMs — buyers of the Cloudless "Full Digital
+# Department" audit (LINKEDIN_STRATEGY.md). People-search has no geo
+# param on this lane, so geography is carried in the keywords.
 SEARCH_KEYWORDS = [
-    "social media manager",
-    "small business owner marketing",
-    "SMM specialist",
-    "digital marketing agency founder",
-    "ecommerce social media",
+    "small business owner Greece",
+    "company founder Athens Greece",
+    "managing director Greece SME",
+    "hotelier owner Greece",
+    "ecommerce owner Greece",
+    "ιδιοκτήτης επιχείρησης",
+    "γενικός διευθυντής εταιρεία",
 ]
 
-_INVITE_NOTE = "Hi — I run SocialAuto and write practical platform guides for SMB social media. Would love to connect and share what works."
+_INVITE_NOTE = "Hi — I help Greek SMBs run their whole digital presence without hiring an IT department. Happy to connect and compare notes."
 
 _SENT_KEY = "li_outreach:sent"
 _CURSOR_KEY = "li_outreach:kw_cursor"

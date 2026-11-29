@@ -59,6 +59,65 @@ async def _already_seen(db, team_id, comment_urn: str) -> bool:
     return row is not None
 
 
+async def _seed_reply(db, team_id, comment: dict, bucket: str) -> None:
+    """Queue a human-gated org reply draft for a buying-signal comment.
+
+    Creates the EngagementCandidate the draft loop joins on (post_text =
+    the commenter's own words — that is the grounding source) plus a
+    ``pending_human_gate`` comment action carrying ``reply_to_comment`` /
+    ``commenter_text`` in meta_data. The dispatch beat drafts a reply
+    (reply-aware prompt), a human approves it, and ``_api_comment`` posts
+    it as the org page via ``parentComment``.
+    """
+    from app.models.engagement import EngagementAction, EngagementCandidate
+
+    post_urn, curn = comment.get("post_urn"), comment["comment_urn"]
+    if not post_urn:
+        return
+    exists = (
+        await db.execute(
+            select(EngagementAction.id).where(
+                EngagementAction.platform == "linkedin",
+                EngagementAction.meta_data["reply_to_comment"].astext == curn,
+            ).limit(1)
+        )
+    ).first()
+    if exists:
+        return
+    cand = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == post_urn))).scalars().first()
+    if not cand:
+        db.add(
+            EngagementCandidate(
+                platform="linkedin",
+                author_handle="cloudless-gr",
+                author_name="cloudless.gr",
+                post_id=post_urn,
+                post_text=(comment.get("text") or "")[:400],
+                posted_at=datetime.now(UTC),
+                connection_tier="high",
+                scored=True,
+                meta_data={"source": "community_reply"},
+            )
+        )
+    db.add(
+        EngagementAction(
+            platform="linkedin",
+            target_post_id=post_urn,
+            target_author=(comment.get("actor") or "commenter")[:120],
+            action="comment",
+            score=9.5,
+            status="pending_human_gate",
+            meta_data={
+                "reply_to_comment": curn,
+                "reply_as": "organization",
+                "commenter_text": (comment.get("text") or "")[:300],
+                "comment_bucket": bucket,
+                "source": "community_reply",
+            },
+        )
+    )
+
+
 async def _record(db, team_id, account_id, comment: dict, bucket: str, action: str) -> None:
     db.add(
         AnalyticsEvent(
@@ -139,6 +198,7 @@ async def _run() -> dict[str, Any]:
             elif bucket in ("lead", "question"):
                 stats["leads" if bucket == "lead" else "questions"] += 1
                 alerts.append(f"{bucket}: {(c.get('text') or '')[:160]}")
+                await _seed_reply(db, team_id, c, bucket)
             await _record(db, team_id, account_id, c, bucket, action)
         await db.commit()
 
