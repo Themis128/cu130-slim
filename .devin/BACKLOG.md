@@ -5351,6 +5351,44 @@ Follow-ups:
 - [ ] **decide: LinkedIn profile conversion audit** — headline/
   banner/featured-section → free-audit CTA surface never audited.
 
+## 2026-11-30 — PR #2887 merged: ICP prospect registry + engage-then-connect
+
+- [x] **`linkedin_prospects` registry** — person-level ICP table seeded
+  by feed ingest (handle/headline/degree/icp_score/profile_slug,
+  signals.seen_posts). `icp_score`: word-boundary role titles only
+  (owner/founder/CEO/MD/GM + EL ιδιοκτήτης/γενικός διευθυντής), +1 geo,
+  −3 influencer economy; `score_candidate` adds min(icp,4). 1st-degree
+  posts now set `is_connection=true` (was hardcoded false → reciprocity
+  weight now fires).
+- [x] **Profile slugs from miniProfile attrs** — voyager feed: author
+  vanity slug lives in `actor.name/image.attributes[].miniProfile.
+  publicIdentifier`. Traps avoided: `navigationContext.actionTarget`
+  links the CONTAINER (group/company); `header`/`resharedUpdate` attrs
+  hold OTHER people. Non-ASCII slugs arrive percent-encoded → unquote().
+- [x] **Engage-then-connect warm invites** — `signals.engaged++` on
+  every acted LinkedIn row (dispatch bump); `_warm_targets` drains
+  degree 2nd/3rd + icp≥3 + engaged≥2 + slug + never-invited prospects
+  FIRST inside `send_profile_invites` (shares the 5/day cap, honors
+  PENDING/RATE_LIMITED/already_connected, `_mark_invited` terminal).
+- [x] **Scout + warmup beats** — feed only shows who the algorithm
+  picks (~0 buyer titles → the honest gap). `scout_linkedin_prospects`
+  (*/6h :50) hits voyager dash/clusters people-search in-page
+  (elements[].items[].itemUnion.entityResult: title/primarySubtitle/
+  secondarySubtitle/badgeText/navigationUrl) → upserts prospects w/
+  `signals.source="search"`. `warm_linkedin_prospects` (*/4h :55)
+  navigates top prospects' /recent-activity/all/ → seeds post URNs as
+  like-candidates (posted_at backdated 26h → like tier, not comment).
+  Live: scout `{'new': 30}` real GR SMB 2nd-degree icp4 prospects;
+  warmup `{'seeded': 6, 'prospects': 3}` real post URNs.
+- [x] **CI `test` failure root cause = coverage gates, not tests** —
+  job runs `check_coverage_gates.py --lines 99.0 --branches 95.3` after
+  pytest; ~300 new stmts shipped untested → FAIL with no failing test
+  names in logs. Fixed via test_linkedin_prospect_registry.py (62
+  tests) covering classifier/upsert/bump/warm-drain/ingest-stamping/
+  sidecar-gate/scout/warmup → `test` green in 9m20s.
+- [ ] **watch: warm-invite fires** — needs engaged≥2 on icp≥3 2nd/3rd
+  prospects; likes from warmup candidates accrue via dispatch bumps.
+
 ## 2026-12-01 — Microsoft Clarity lane (built + landed as PRs)
 
 - [x] **clarity-sync beat + ops CLI** (PR #2888): `app/services/clarity_sync.py`
