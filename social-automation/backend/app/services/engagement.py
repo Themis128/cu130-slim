@@ -269,6 +269,12 @@ def build_3c_prompt(
   the post states instead of guessing.
 - 15–45 words. Conversational, first-person. NO "Great post!", no filler,
   no emoji spam, no hashtags. Sound like a human colleague, not a bot.
+- STYLE: short plain sentences. NEVER use em/en dashes ("—", "–"). NEVER
+  open with "I love", "Love this", "Great point", "Spot on",
+  "This resonates", "Well said". No jargon stacking — at most ONE
+  technical term in the whole comment. Do not force the
+  compliment+insight+question shape every time; a plain genuine question
+  about a stated detail reads more human than a canned sandwich.
 Author's brand voice: {voice_hints or "professional, technical"}
 Post text:
 ---
