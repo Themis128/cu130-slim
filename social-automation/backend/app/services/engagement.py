@@ -280,7 +280,15 @@ def prospect_handle(name: str) -> str:
     return re.sub(r"\s+", " ", (name or "").strip().lower())[:160]
 
 
-async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db, profile_slug: str = "") -> dict | None:
+async def upsert_linkedin_prospect(
+    name: str,
+    headline: str,
+    degree: str,
+    db,
+    profile_slug: str = "",
+    geo: str = "",
+    extra_signals: dict | None = None,
+) -> dict | None:
     """First/last-seen bookkeeping for the person registry.
 
     Returns {handle, icp_score, degree, is_new} so the caller can stamp
@@ -295,7 +303,9 @@ async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db, pr
     handle = prospect_handle(name)
     if not handle:
         return None
-    score = icp_score(headline, name)
+    # Geo rides as scoring context — the search API carries location in a
+    # separate field, not in the headline the classifier reads.
+    score = icp_score(f"{headline} {geo}".strip(), name)
     row = (
         await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
     ).scalars().first()
@@ -312,10 +322,15 @@ async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db, pr
             row.profile_slug = profile_slug[:160]
         row.icp_score = score
         sig = dict(row.signals or {})
+        if extra_signals:
+            sig.update({k: v for k, v in extra_signals.items() if v})
         sig["seen_posts"] = int(sig.get("seen_posts", 0)) + 1
         row.signals = sig
         is_new = False
     else:
+        sig = {"seen_posts": 1}
+        if extra_signals:
+            sig.update({k: v for k, v in extra_signals.items() if v})
         db.add(
             LinkedinProspect(
                 handle=handle,
@@ -324,7 +339,7 @@ async def upsert_linkedin_prospect(name: str, headline: str, degree: str, db, pr
                 degree=(degree or "")[:8],
                 profile_slug=(profile_slug or "")[:160],
                 icp_score=score,
-                signals={"seen_posts": 1},
+                signals=sig,
                 first_seen_at=now,
                 last_seen_at=now,
             )

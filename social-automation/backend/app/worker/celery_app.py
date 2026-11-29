@@ -462,6 +462,8 @@ celery_app.conf.update(
         "app.worker.tasks.engagement.dispatch_engagements": {"queue": "default"},
         "app.worker.tasks.engagement_ingest.ingest_x_feed": {"queue": "default"},
         "app.worker.tasks.engagement_ingest_li.ingest_linkedin_feed": {"queue": "default"},
+        "app.worker.tasks.engagement_ingest_li.scout_linkedin_prospects": {"queue": "default"},
+        "app.worker.tasks.engagement_ingest_li.warm_linkedin_prospects": {"queue": "default"},
         "app.worker.tasks.engagement_ingest_tt.ingest_tiktok_tags": {"queue": "default"},
         "app.worker.tasks.engagement_ingest_ig.ingest_ig_feed": {"queue": "default"},
         "app.worker.tasks.engagement_ingest_fb.ingest_fb_groups": {"queue": "default"},
@@ -861,6 +863,19 @@ celery_app.conf.update(
         "engagement-ingest-li-feed": {
             "task": "app.worker.tasks.engagement_ingest_li.ingest_linkedin_feed",
             "schedule": crontab(minute=20),
+        },
+        # ICP scout every 6h — seeds the prospect registry from LinkedIn
+        # people-search (3 keywords per pass, own cursor) since the feed
+        # never surfaces buyer titles on its own.
+        "engagement-scout-li-prospects": {
+            "task": "app.worker.tasks.engagement_ingest_li.scout_linkedin_prospects",
+            "schedule": crontab(minute=50, hour="*/6"),
+        },
+        # Warm-up every 4h — seeds like-candidates from top prospects'
+        # activity pages so signals.engaged accrues toward the warm invite.
+        "engagement-warm-li-prospects": {
+            "task": "app.worker.tasks.engagement_ingest_li.warm_linkedin_prospects",
+            "schedule": crontab(minute=55, hour="*/4"),
         },
         "engagement-ingest-ig-feed": {
             "task": "app.worker.tasks.engagement_ingest_ig.ingest_ig_feed",
