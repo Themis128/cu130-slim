@@ -55,6 +55,12 @@ def preflight_u2_agent(serial: str) -> None:
          "verifier_verify_adb_installs", "0")
     _adb(serial, "settings", "put", "global",
          "package_verifier_enable", "0")
+    # clear any stale UiAutomationService registration — a lingering u2
+    # session (previous run or ad-hoc connect) makes connect() fail with
+    # AccessibilityServiceAlreadyRegisteredError (observed 2026-11-29).
+    # force-stop is a no-op when the agent isn't running.
+    _adb(serial, "am", "force-stop", U2_AGENT_PKG)
+    time.sleep(1)
     if U2_AGENT_PKG in _adb(serial, "pm", "list", "packages"):
         return
 
