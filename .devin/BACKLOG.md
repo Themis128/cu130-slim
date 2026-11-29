@@ -5350,3 +5350,27 @@ Follow-ups:
   checklists, opinions). Content-gen side change, not yet coded.
 - [ ] **decide: LinkedIn profile conversion audit** — headline/
   banner/featured-section → free-audit CTA surface never audited.
+
+## 2026-12-01 — Microsoft Clarity lane (built + landed as PRs)
+
+- [x] **clarity-sync beat + ops CLI** (PR #2888): `app/services/clarity_sync.py`
+  pulls `PageURL×Device×Source` (numOfDays=3) → `clarity_insights`
+  AnalyticsEvents → datalake. Beat **once daily 00:11 UTC** (was */6h —
+  rebalanced because the Data Export API hard-caps **10 req/project/day**:
+  site ETL spends 9, this lane 1). `scripts/clarity_tool.py`: insights /
+  friction / events / sync / token-check. Token in SecretStore
+  (`CLARITY_API_TOKEN`), project `zjkh7uzevc`.
+- [x] **Site ETL lane** (cloudless.gr PR #2495): `etl-clarity-to-r2.yml`
+  daily 07:05 UTC pulls all 9 dims (72h window) →
+  `lake/clarity-insights/insights.parquet` → gold `ux_friction` +
+  `ux_decisions` (GA4×Clarity join) → `ux` insights domain → Lake Explore.
+  `CLARITY_API_TOKEN` set as GitHub secret. Locale tagging PR #2493.
+- [ ] **watch: first live ingest** — a 9-dim probe burned today's 10/day
+  quota before the lanes shipped; first real rows land at 00:11 UTC
+  (SocialAuto) and 07:05 UTC (site ETL). Verify:
+  `docker exec -w /app social-api python3 scripts/clarity_tool.py friction`
+  and `lake/clarity-insights` in Lake Explore.
+- [ ] **decide: per-dim daily pulls** — only PageURL×Device×Source lands
+  daily in SocialAuto; country/browser/os splits live only in the site's
+  parquet snapshot. If per-dim trends are wanted in analytics_events,
+  re-budget (each extra dim = 1 more call from the 10/day wallet).
