@@ -106,8 +106,11 @@ organic posts (skips "Ad•Shared with"), double-tap likes with
 fallback). Runs in whatever identity context the app is in — switch
 personal ↔ cloudless.gr Page via Menu → profile switcher.
 
-- **Like**: double-tap the post `Photo`/`Image` node → confirm
-  `content-desc="Reacted: Like, change reaction"` appears after scroll.
+- **Like**: tap the `Like button` action node (feed cards AND post
+  detail, both identities) → confirm `content-desc` contains
+  `Reacted: Like` (substring match — full desc is "Reacted: Like,
+  change reaction"). Double-tap on `Photo`/`Image` media is fallback
+  only — in Page context it opens the post viewer instead of liking.
   Ads show "Ad•Shared with" — skip them. Text-only posts: tap `React`
   button → reaction bar → but its `Like` node navigates to a profile
   instead of reacting — prefer double-tap on media posts.
