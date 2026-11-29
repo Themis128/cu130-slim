@@ -232,7 +232,7 @@ async def cmd_engage(args) -> int:
     try:
         reactions_today, _comments = await _actions_today(db, team_id)
         org_rx_today = _org_rx_today(await _org_events_today(db, team_id))
-        stats = {"scanned": 0, "member_rx": 0, "org_rx": 0, "dedup": 0, "age": 0, "cap": 0, "errors": []}
+        stats: dict[str, Any] = {"scanned": 0, "member_rx": 0, "org_rx": 0, "dedup": 0, "age": 0, "cap": 0, "errors": []}
         actors = {"member"} if args.actor == "member" else ({"organization"} if args.actor == "org" else {"member", "organization"})
 
         for author in _watchlist(args):
