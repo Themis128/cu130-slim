@@ -17,12 +17,63 @@ import argparse
 import json
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 ADB_SERIAL_DEFAULT = "100.84.31.85:35129"
 FB_PKG = "com.facebook.katana"
+U2_AGENT_PKG = "com.github.uiautomator"
+
+
+def _adb_bin() -> str:
+    return shutil.which("adb") or str(Path.home() / ".local/bin/adb")
+
+
+def _adb(serial: str, *args: str, timeout: int = 30) -> str:
+    r = subprocess.run(
+        [_adb_bin(), "-s", serial, "shell", *args],
+        capture_output=True, text=True, timeout=timeout)
+    return (r.stdout or "") + (r.stderr or "")
+
+
+def preflight_u2_agent(serial: str) -> None:
+    """Ensure the uiautomator2 agent APK is installed on the device.
+
+    uiautomator2 self-installs com.github.uiautomator when the on-device
+    version differs from the bundled asset: it UNINSTALLS first, then
+    `pm install` — which fails with INSTALL_FAILED_VERIFICATION_FAILURE
+    when Android's package verifier is enabled, leaving the device with
+    NO agent (observed 2026-11-29 on the S22+, every act failed).
+
+    Heal: keep the verifier disabled (idempotent settings puts) and, if
+    the package is missing, install the bundled asset APK manually.
+    """
+    _adb(serial, "settings", "put", "global",
+         "verifier_verify_adb_installs", "0")
+    _adb(serial, "settings", "put", "global",
+         "package_verifier_enable", "0")
+    if U2_AGENT_PKG in _adb(serial, "pm", "list", "packages"):
+        return
+
+    import uiautomator2
+    apk = (Path(uiautomator2.__file__).parent / "assets"
+           / "app-uiautomator.apk")
+    remote = "/data/local/tmp/app-uiautomator.apk"
+    print(f"u2 agent {U2_AGENT_PKG} missing — installing {apk.name}…")
+    subprocess.run([_adb_bin(), "-s", serial, "push", str(apk), remote],
+                   capture_output=True, timeout=60)
+    r = subprocess.run(
+        [_adb_bin(), "-s", serial, "shell", "pm", "install",
+         "-r", "-t", remote],
+        capture_output=True, text=True, timeout=120)
+    tail = ((r.stdout or "") + (r.stderr or "")).strip()[-200:]
+    if "Success" not in tail:
+        print(f"agent install FAILED: {tail}", file=sys.stderr)
+        sys.exit(2)
+    print("agent installed:", tail.splitlines()[-1] if tail else "ok")
 
 # node-description markers that mean "this post is not an engagement target"
 SKIP_MARKERS = (
@@ -128,8 +179,9 @@ def comment_post(d, text: str, dry: bool, serial: str) -> bool:
             d.send_keys(word)
             if i < len(text.split()) - 1:
                 subprocess.run(
-                    ["adb", "-s", serial, "shell", "input", "keyevent",
-                     "KEYCODE_SPACE"], capture_output=True, timeout=10)
+                    [_adb_bin(), "-s", serial, "shell", "input",
+                     "keyevent", "KEYCODE_SPACE"],
+                    capture_output=True, timeout=10)
             time.sleep(0.15)
     time.sleep(1.0)
     # Send button
@@ -164,6 +216,7 @@ def main() -> int:
                     default="Fundamentals apply everywhere. Keep sharing good work")
     args = ap.parse_args()
 
+    preflight_u2_agent(args.serial)
     d = connect(args.serial)
     # make sure FB app is foreground on feed
     if FB_PKG not in (d.app_current().get("package") or ""):

@@ -54,6 +54,13 @@ the FB sidecar (see `session-ops`).
   `pip install uiautomator2 apkutils` in `~/.venv-igreset` (or any venv
   with adbutils[apk]). Acts as whichever identity the app is in —
   personal profile or cloudless.gr Page (Menu → profile switcher).
+  Self-heals the uiautomator2 agent on start (`preflight_u2_agent`):
+  disables the Android package verifier
+  (`verifier_verify_adb_installs`/`package_verifier_enable` = 0) and
+  reinstalls `app-uiautomator.apk` if `com.github.uiautomator` went
+  missing — uiautomator2's own reinstall path fails with
+  INSTALL_FAILED_VERIFICATION_FAILURE and leaves the device agentless
+  (hit 2026-11-29).
 
 ## Weekly professional-dashboard tasks
 
