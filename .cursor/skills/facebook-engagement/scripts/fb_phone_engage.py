@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""FB feed engagement via the phone app — the live lane since Meta's
+2026-11-29 password change killed every web token/session (OAuthException
+190/460). Owner directives: always use the mobile apps, never browsers.
+
+Drives the Galaxy S22+ Facebook app over ADB with uiautomator2:
+scroll feed -> detect organic post -> like (double-tap on media) or
+comment (word-by-word typing; `input text` truncates at spaces) -> pace.
+
+Usage:
+  fb_phone_engage.py [--likes N] [--comments N] [--serial 100.84.31.85:35129]
+                     [--dry] [--max-seconds 600]
+
+Requires: uiautomator2 (pip), adb device authorized.
+"""
+import argparse
+import json
+import random
+import re
+import subprocess
+import sys
+import time
+
+ADB_SERIAL_DEFAULT = "100.84.31.85:35129"
+FB_PKG = "com.facebook.katana"
+
+# node-description markers that mean "this post is not an engagement target"
+SKIP_MARKERS = (
+    "Ad\u2022Shared with",          # sponsored
+    "Suggested for you",            # suggestions row, not a post action area
+    "Hide ad", "Hide post",
+    "Sponsored",
+)
+
+LIKE_CONFIRM = "Reacted: Like"
+
+
+def connect(serial: str):
+    import uiautomator2 as u2
+    d = u2.connect(serial)
+    d.settings["wait_timeout"] = 5
+    return d
+
+
+def dump_texts(d) -> list[str]:
+    h = d.dump_hierarchy()
+    return re.findall(r'(?:text|content-desc)="([^"]{2,120})"', h)
+
+
+def is_ad_or_skip(d) -> bool:
+    texts = dump_texts(d)
+    joined = " | ".join(texts[:12])
+    return any(m in joined for m in SKIP_MARKERS)
+
+
+def find_photo_bounds(d):
+    """Return (cx, cy) of the largest visible Photo/Image node, or None."""
+    h = d.dump_hierarchy()
+    best = None
+    for m in re.finditer(
+        r'content-desc="(?:Photo|Image|Video)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        h,
+    ):
+        x1, y1, x2, y2 = map(int, m.groups())
+        area = (x2 - x1) * (y2 - y1)
+        if area < 200_000:  # too small — avatar/icon, not post media
+            continue
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+        # prefer media in the middle band of the screen
+        score = area - abs(cy - 1200) * 500
+        if best is None or score > best[0]:
+            best = (score, cx, cy)
+    return (best[1], best[2]) if best else None
+
+
+def already_liked(d) -> bool:
+    return LIKE_CONFIRM in dump_texts(d)
+
+
+def like_post(d, dry: bool) -> bool:
+    """Double-tap the post media; verify 'Reacted: Like' afterwards."""
+    pt = find_photo_bounds(d)
+    if not pt:
+        return False
+    cx, cy = pt
+    if dry:
+        print(f"[dry] would double-tap like at {cx},{cy}")
+        return True
+    d.double_click(cx, cy)
+    time.sleep(1.5)
+    # scroll slightly to force the action bar into view, then confirm
+    d.swipe(540, 1500, 540, 1300, 0.2)
+    time.sleep(1.5)
+    ok = already_liked(d)
+    print(f"like -> {'OK' if ok else 'unconfirmed'}")
+    return ok
+
+
+def comment_post(d, text: str, dry: bool, serial: str) -> bool:
+    """Open comment box, type word-by-word (input text truncates at
+    spaces), send, verify own comment appears."""
+    # find the Comment button
+    h = d.dump_hierarchy()
+    m = re.search(
+        r'content-desc="Comment"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', h
+    )
+    if not m:
+        return False
+    x1, y1, x2, y2 = map(int, m.groups())
+    if dry:
+        print(f"[dry] would comment '{text}'")
+        return True
+    d.click((x1 + x2) // 2, (y1 + y2) // 2)
+    time.sleep(2.5)
+    # focus the AutoCompleteTextView
+    field = d(className="android.widget.AutoCompleteTextView")
+    if field.exists:
+        field.click()
+        time.sleep(0.5)
+    # uiautomator2 send_keys uses the fastinput IME and handles spaces;
+    # fall back to word-by-word `input text` + KEYCODE_SPACE (raw input
+    # text truncates at spaces on this field).
+    try:
+        d.set_input_ime(True)
+        field.set_text(text) if field.exists else d.send_keys(text)
+    except Exception:
+        for i, word in enumerate(text.split()):
+            d.send_keys(word)
+            if i < len(text.split()) - 1:
+                subprocess.run(
+                    ["adb", "-s", serial, "shell", "input", "keyevent",
+                     "KEYCODE_SPACE"], capture_output=True, timeout=10)
+            time.sleep(0.15)
+    time.sleep(1.0)
+    # Send button
+    h2 = d.dump_hierarchy()
+    m2 = re.search(
+        r'content-desc="Send"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', h2
+    )
+    if not m2:
+        print("comment -> no Send button")
+        return False
+    x1, y1, x2, y2 = map(int, m2.groups())
+    d.click((x1 + x2) // 2, (y1 + y2) // 2)
+    time.sleep(3.0)
+    ok = any(t == text or text in t for t in dump_texts(d))
+    print(f"comment -> {'OK' if ok else 'unconfirmed'}")
+    return ok
+
+
+def scroll_feed(d):
+    d.swipe(540, 1600, 540, 900, 0.35)
+    time.sleep(random.uniform(1.5, 3.0))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--serial", default=ADB_SERIAL_DEFAULT)
+    ap.add_argument("--likes", type=int, default=3)
+    ap.add_argument("--comments", type=int, default=1)
+    ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--max-seconds", type=int, default=600)
+    ap.add_argument("--comment-text",
+                    default="Fundamentals apply everywhere. Keep sharing good work")
+    args = ap.parse_args()
+
+    d = connect(args.serial)
+    # make sure FB app is foreground on feed
+    if FB_PKG not in (d.app_current().get("package") or ""):
+        d.app_start(FB_PKG)
+        time.sleep(4)
+
+    deadline = time.time() + args.max_seconds
+    likes = comments = 0
+    seen_posts = 0
+
+    while time.time() < deadline and (likes < args.likes or comments < args.comments):
+        if is_ad_or_skip(d):
+            scroll_feed(d)
+            continue
+        if already_liked(d):
+            # this post is already liked — move on, maybe comment instead
+            if comments < args.comments:
+                if comment_post(d, args.comment_text, args.dry, args.serial):
+                    comments += 1
+            scroll_feed(d)
+            continue
+        pt = find_photo_bounds(d)
+        if pt is None:
+            scroll_feed(d)
+            continue
+        seen_posts += 1
+        # alternate: like most posts, comment occasionally
+        if likes < args.likes and (comments >= args.comments or random.random() < 0.7):
+            if like_post(d, args.dry):
+                likes += 1
+        elif comments < args.comments:
+            if comment_post(d, args.comment_text, args.dry, args.serial):
+                comments += 1
+        # human pacing
+        time.sleep(random.uniform(8, 18))
+        scroll_feed(d)
+
+    print(json.dumps({"likes": likes, "comments": comments,
+                      "posts_seen": seen_posts}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

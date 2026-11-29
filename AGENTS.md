@@ -1005,3 +1005,49 @@ The stack runs on an **8 GB VRAM** GPU (RTX 3070 Laptop). System RAM: Windows ho
     scoring — all 68 FB candidates (group posts) gate out legitimately;
     LI/X actions flow because their posts are SEO-shaped. Not a bug —
     FB engagement needs the session-dependent comment-loop lane instead.
+- **2026-11-29 — Meta Account password is PINNED to `qw12as34`** (user
+  directive, permanent): it is the canonical Meta Account password across
+  FB/IG/Threads. Verified accepted on www.facebook.com login today
+  (reached 2FA gate). Two traps documented: (a) the IG-NATIVE login for
+  cloudless.gr is a DIFFERENT credential — it rejects the Meta Account
+  password with "login information is incorrect"; that rejection does
+  NOT mean the Meta password changed; (b) `credential-reset-ops`
+  fb_reset2.py / ig_pw_reset.py generate a RANDOM `Cl@...!` password if
+  invoked bare — always pass `qw12as34` explicitly, or better: never run
+  a password reset at all (Meta-account recovery goes through emailed
+  codes/backup lanes that leave the password untouched).
+- **2026-11-29 — Meta recovery + passkey + token-death findings**:
+  - **Password-rotation mystery**: Meta Account "Current password" shows
+    "Updated Nov 29, 2026" — rotated AFTER this morning's facebook.com
+    login accepted `qw12as34`. No lane rotated it; suspect Meta
+    forced-reset. Restore path = the passkey below.
+  - **Meta recovery walls**: `/login/identify` by phone only works from a
+    *previously-used device* — fresh headless profile → "No longer have
+    access" → `/auth_platform/lrr_limbo/` "Try another device" dead-end.
+    `fb_reset2.py` identify-fill fix: the cookie-consent overlay swallows
+    ALL pointer events on /login/identify — dismiss it first, then
+    `press_sequentially` + native-setter fallback works.
+  - **Passkey created (owner, 2026-11-29)**: Meta Account fingerprint
+    passkey on the Galaxy S22+ via Accounts Center → Login & security →
+    Passkey → Create passkey (BiometricPrompt, no current pw needed on a
+    logged-in session). Owner directive: NEVER change/delete/rotate it
+    (also pinned in platform-cred-store-ops SKILL.md). This is the
+    durable credential lane — passkey sign-in skips the password.
+  - **All FB tokens dead**: Meta's change invalidated every FB/IG token
+    + the facebook-browser-sidecar session — `debug_token`/Graph return
+    OAuthException 190/460 "user changed their password or Facebook has
+    changed the session". Publish/engagement via API+sidecar is down
+    until re-auth.
+  - **Meta engagement = MOBILE APPS ONLY** (owner directives:
+    "always use the mobile apps", "not the browsers", "add to memory
+    for meta engagement to use my mobile apps only"): ALL Meta-platform
+    engagement acts (FB/IG/Threads — likes, comments, reactions,
+    follows) run ONLY through the mobile apps on the Galaxy S22+ via
+    ADB/uiautomator2 — never browsers, never Graph API, never sidecars,
+    even after token re-auth. Driver:
+    `facebook-engagement/scripts/fb_phone_engage.py`. The app acts in
+    whatever identity context is active — switch personal ↔
+    cloudless.gr Page via Menu → profile switcher. Mechanics in
+    `engagement-ops` SKILL.md "Meta engagement = MOBILE APPS ONLY".
+    SocialAuto still owns candidates/queue/scoring — the phone app is
+    the actuator.

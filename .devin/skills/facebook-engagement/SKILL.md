@@ -25,6 +25,16 @@ So profile-level engagement = browser automation only, via the Playwright MCP
 browser (see `playwright-ops` skill) with a session transplanted from
 the FB sidecar (see `session-ops`).
 
+> **2026-11-29 update**: owner directive — Meta engagement uses mobile
+> apps ONLY (FB/IG/Threads, all acts; never browsers/Graph/sidecars).
+> All FB web tokens/sessions were invalidated by Meta's password change
+> (OAuthException 190/460). The live lane is the Galaxy S22+ FB app
+> driven over ADB/uiautomator2 — `scripts/fb_phone_engage.py` is the
+> automated driver (feed scroll, organic-post detection, double-tap
+> likes, comments). Works in personal-profile AND cloudless.gr Page
+> context (switch via Menu → profile switcher). Mechanics in
+> `engagement-ops` SKILL.md "Meta engagement = MOBILE APPS ONLY".
+
 ## Scripts
 
 - `scripts/transplant_fb.py` — pulls `c_user`/`xs`/`datr`/`fr`/`sb`/`wd`/`dpr`/
@@ -36,6 +46,14 @@ the FB sidecar (see `session-ops`).
   — navigates to a public Page, clicks the "Comment on X's post" button if the
   composer is lazy-rendered, types at human speed, submits with Enter, verifies
   the comment text appears in the DOM. Exit 0 on verified post.
+- `scripts/fb_phone_engage.py [--serial 100.84.31.85:35129] [--max-seconds N]
+  [--dry]` — **the current live engagement lane** (Meta mobile-apps-only
+  rule): uiautomator2 driver for the Galaxy S22+ FB app — feed scroll,
+  organic-post detection (skips ads), double-tap likes verified via
+  "Reacted: Like", comments via `set_text`. Requires
+  `pip install uiautomator2 apkutils` in `~/.venv-igreset` (or any venv
+  with adbutils[apk]). Acts as whichever identity the app is in —
+  personal profile or cloudless.gr Page (Menu → profile switcher).
 
 ## Weekly professional-dashboard tasks
 

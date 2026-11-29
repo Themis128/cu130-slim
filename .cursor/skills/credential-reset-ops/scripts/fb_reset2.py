@@ -151,6 +151,15 @@ def fill_first(page, value):
             if loc.count() and loc.is_visible(timeout=2000):
                 loc.click(timeout=2000)
                 loc.press_sequentially(value, delay=15)
+                # React-controlled inputs swallow raw typing — verify and
+                # fall back to the native setter + input event.
+                if (loc.input_value() or "").strip() != value:
+                    loc.evaluate(
+                        "(el,v)=>{const d=Object.getOwnPropertyDescriptor("
+                        "HTMLInputElement.prototype,'value').set;"
+                        "d.call(el,v);el.dispatchEvent(new Event('input',"
+                        "{bubbles:true}));el.dispatchEvent(new Event('change',"
+                        "{bubbles:true}));}", value)
                 return sel
         except Exception:
             continue
@@ -247,6 +256,7 @@ def main() -> int:
     ap.add_argument("new_password", nargs="?", default=None)
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--profile", default="/tmp/fb-reset-profile")
+    ap.add_argument("--headless", action="store_true")
     ap.add_argument("--ident", default=PHONE, help="phone or email to identify")
     args = ap.parse_args()
     new_pw = args.new_password or gen_password()
@@ -258,7 +268,7 @@ def main() -> int:
 
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
-            args.profile, executable_path=chrome_exe(), headless=False,
+            args.profile, executable_path=chrome_exe(), headless=args.headless,
             viewport={"width": 1280, "height": 900}, locale="en-US",
             env=env_pw,
             args=["--disable-blink-features=AutomationControlled"])
