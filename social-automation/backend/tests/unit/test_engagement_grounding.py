@@ -487,9 +487,7 @@ def test_comment_style_check_rejects_canned_openers():
 
 
 def test_comment_style_check_accepts_plain_grounded():
-    ok, reason = G.comment_style_check(
-        "The audio-cue approach for the turn detector is clever. How do you handle overlapping speakers?"
-    )
+    ok, reason = G.comment_style_check("The audio-cue approach for the turn detector is clever. How do you handle overlapping speakers?")
     assert ok is True and reason == "ok"
 
 

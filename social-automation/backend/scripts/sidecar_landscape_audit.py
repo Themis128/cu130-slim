@@ -47,8 +47,7 @@ TRACKED: dict[str, dict[str, str]] = {
     "daijro/camoufox": {
         "slot": "IG/X sidecar candidate",
         "role": (
-            "Firefox-based anti-detect browser — different engine/fingerprint, "
-            "may hold sessions where Chromium gets flagged (IG AYMH chooser, X verify_code)"
+            "Firefox-based anti-detect browser — different engine/fingerprint, may hold sessions where Chromium gets flagged (IG AYMH chooser, X verify_code)"
         ),
     },
     "browserless/browserless": {
@@ -180,10 +179,7 @@ def discover_new(client: httpx.Client, seen: set[str]) -> tuple[list[dict], list
                 "url": item.get("html_url", ""),
             }
     rows = sorted(found.values(), key=lambda r: -r["stars"])[:8]
-    deltas = [
-        f"new candidate above {_fmt_stars(NEW_CANDIDATE_MIN_STARS)}★: {r['repo']} ({_fmt_stars(r['stars'])}★)"
-        for r in rows
-    ]
+    deltas = [f"new candidate above {_fmt_stars(NEW_CANDIDATE_MIN_STARS)}★: {r['repo']} ({_fmt_stars(r['stars'])}★)" for r in rows]
     return rows, deltas
 
 
@@ -291,20 +287,19 @@ def render_note(
             flags.append(f"stale {r['idle_days']}d")
         flag = f" ⚠ {'; '.join(flags)}" if flags else ""
         lines.append(
-            f"- **{r['repo']}** ({_fmt_stars(r['stars'])}★, {r['license']}, "
-            f"pushed {r.get('idle_days', '?')}d ago){flag} — {r['role']}. "
-            f"Slot: {r['slot']}."
+            f"- **{r['repo']}** ({_fmt_stars(r['stars'])}★, {r['license']}, pushed {r.get('idle_days', '?')}d ago){flag} — {r['role']}. Slot: {r['slot']}."
         )
     lines.append("")
 
     lines += ["## New entrants (search sweep)", ""]
     if new_candidates:
-        lines.append("Auto-filtered: not tracked, not a fork, no k8s/blockchain/domain noise, "
-                     f"≥{_fmt_stars(NEW_CANDIDATE_MIN_STARS)}★, pushed since 2025-06. Eyeball before adopting:")
+        lines.append(
+            "Auto-filtered: not tracked, not a fork, no k8s/blockchain/domain noise, "
+            f"≥{_fmt_stars(NEW_CANDIDATE_MIN_STARS)}★, pushed since 2025-06. Eyeball before adopting:"
+        )
         lines.append("")
         for r in new_candidates:
-            lines.append(f"- [{r['repo']}]({r['url']}) — {_fmt_stars(r['stars'])}★, "
-                         f"idle {r.get('idle_days', '?')}d — {r['description']}")
+            lines.append(f"- [{r['repo']}]({r['url']}) — {_fmt_stars(r['stars'])}★, idle {r.get('idle_days', '?')}d — {r['description']}")
     else:
         lines.append("- none above threshold")
     lines.append("")
