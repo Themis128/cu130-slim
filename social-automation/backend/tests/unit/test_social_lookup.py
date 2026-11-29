@@ -129,3 +129,58 @@ class TestEndpoint:
         )
         fake.assert_awaited_once_with("@alice", platforms=["github", "x"], verify=True)
         assert r.username == "alice"
+
+
+class _StubClient:
+    def __init__(self, status=200, body=None, text=""):
+        self._status = status
+        self._body = body if body is not None else []
+        self.text = text
+        self.requests = []
+
+    async def get(self, url, **kw):
+        self.requests.append(url)
+        r = SimpleNamespace(status_code=self._status, text=self.text)
+        r.json = lambda: self._body
+        return r
+
+
+class TestVerifyPlatform:
+    @pytest.mark.asyncio
+    async def test_reddit_and_twitch_branches(self):
+        import app.services.social_lookup as m
+
+        c = _StubClient(status=200)
+        assert await m._verify_platform(c, "reddit", "alice") is True
+        assert "reddit.com/user/alice" in c.requests[0]
+
+        c = _StubClient(status=404)
+        assert await m._verify_platform(c, "reddit", "alice") is False
+
+        c = _StubClient(status=200, text="12345")
+        assert await m._verify_platform(c, "twitch", "alice") is True
+
+        c = _StubClient(status=200, text="User not found")
+        assert await m._verify_platform(c, "twitch", "alice") is False
+
+        c = _StubClient(status=200, text="")
+        assert await m._verify_platform(c, "twitch", "alice") is False
+
+        c = _StubClient(status=500)
+        assert await m._verify_platform(c, "twitch", "alice") is None
+        assert await m._verify_platform(c, "reddit", "alice") is None
+
+    @pytest.mark.asyncio
+    async def test_unknown_platform_and_error(self):
+        import httpx
+
+        import app.services.social_lookup as m
+
+        c = _StubClient()
+        assert await m._verify_platform(c, "myspace", "alice") is None
+
+        class _Boom:
+            async def get(self, url, **kw):
+                raise httpx.ConnectError("down")
+
+        assert await m._verify_platform(_Boom(), "github", "alice") is None
