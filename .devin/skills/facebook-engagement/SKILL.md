@@ -81,6 +81,43 @@ Meta tokens are invalidated). The phone app exposes the same surface:
 - Profile switcher: Menu → "Open profile switcher" → tap the other
   identity (banner "Switched to X" + Undo appears).
 
+## Page follower-growth strategy (2026-11-29, owner directive)
+
+**Goal**: cloudless.gr Page followers → 500 (FB Stars threshold).
+Baseline: Page = 4 followers, personal profile = 67 (professional
+mode, weekly goals live: 7 posts / 14 stories / reach-more-people
+focus). Pages cannot send friend requests — followers only — so the
+personal profile is the audience asset and the Page is the funnel
+target.
+
+Ranked plays:
+
+1. **Invite friends to like** (one-shot) — Page profile → Invite
+   friends sends a like-invite notification to personal friends.
+   Do once; never spam-repeat (invites are rate-limited and burn
+   trust). Re-run only when the friend count has grown materially.
+2. **Page-identity group engagement** (recurring, highest leverage) —
+   `engagement_candidates` FB rows are group posts; every like/comment
+   made AS the Page shows "cloudless.gr" + Follow affordance to group
+   members. Drive via `fb_phone_engage.py` with the app in Page
+   context (Menu → profile switcher). 3-5 acts/day.
+3. **Reels cadence** — FB's biggest organic reach surface for Pages;
+   1-2 verticals/week (reuse branded-video-pipeline renders).
+4. **Personal→Page cross-promo** — personal posts/stories tagging
+   cloudless.gr with a "Follow" CTA; reshare Page posts to the
+   personal feed. Fits inside the existing 7-posts/14-stories weekly
+   goals — 1-2 of them should funnel to the Page.
+5. **Community replies** — answer every comment on both identities
+   same-day (Creator Dashboard → Community → "Not responded"); replies
+   resurface the post to more feeds.
+6. **Measurement** — `follower_snapshots` already records both
+   identities; check weekly via Page Business Dashboard.
+
+Honest math: 4→500 is a months-long organic climb — the invite blast
++ group visibility + reels are the accelerators; there is no
+API/browser shortcut while Meta tokens are invalidated, and there
+never was for follower growth.
+
 ## Weekly professional-dashboard tasks
 
 Read the task list live via the FB sidecar (port 9226):
