@@ -122,7 +122,14 @@ async def _api_comment(action, db) -> dict | None:
         if res.success:
             return {"ok": True, "resp": {"via": "official-api", "comment_id": res.platform_post_id}}
         logger.warning("[li-actor] api comment refused: %s", res.error)
-        return {"error": f"api_refused: {res.error}", "skip": True}
+        # Capability refusals (groupPost threadUrn / unsupported object type)
+        # are NOT definitive answers — the sidecar's voyager threadUrn comment
+        # is the working lane for group posts. Fall through to it; a real API
+        # refusal means nothing was posted, so no duplicate risk.
+        err = res.error or ""
+        if "groupPost" in err or "threadUrn" in err:
+            return None
+        return {"error": f"api_refused: {err}", "skip": True}
     except Exception as exc:  # noqa: BLE001 — fall back to sidecar
         logger.warning("[li-actor] api comment path error: %s", exc)
         return None
