@@ -486,3 +486,40 @@ async def update_tiktok_audit(
         acc.meta_data = meta
     await db.commit()
     return {"updated": len(accounts), "audit": stamp}
+
+
+class SocialLookupResponse(BaseModel):
+    username: str
+    mode: str = "fast"
+    hits: list[dict[str, Any]] = Field(default_factory=list)
+    not_found: list[str] = Field(default_factory=list)
+    unknown_platforms: list[str] = Field(default_factory=list)
+    verified: bool = False
+    error: str | None = None
+
+
+@router.get("/social-lookup", response_model=SocialLookupResponse)
+async def social_lookup(
+    username: str = Query(..., min_length=1, max_length=200),
+    platforms: str | None = Query(
+        None,
+        description="Comma-separated platform subset; default = all known templates",
+    ),
+    verify: bool = Query(
+        False,
+        description="Probe platforms with a public existence signal (github/gitlab/devto/reddit/twitch)",
+    ),
+    current_user: User = Depends(get_current_user),
+) -> SocialLookupResponse:
+    """Map a public username/handle to candidate social profile URLs.
+
+    Contract mirrors the Curiosity-Docker sidecar (`/scan` → hits[]) adopted
+    for lead-gen enrichment: deterministic URL candidates, plus optional
+    existence verification where a reliable unauthenticated signal exists.
+    """
+    _ = current_user
+    from app.services import social_lookup as sl
+
+    wanted = [p.strip() for p in platforms.split(",")] if platforms else None
+    result = await sl.lookup(username, platforms=wanted, verify=verify)
+    return SocialLookupResponse(**result)
