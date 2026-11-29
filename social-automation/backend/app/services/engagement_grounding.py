@@ -175,6 +175,14 @@ def normalize_llm_comment(raw: str | None) -> str | None:
         text = text[1:-1].strip()
 
     text = " ".join(text.split())
+    # Em/en dashes are the LLM-ism marker the style gate rejects — the
+    # drafting model emits them constantly, so rewrite into plain
+    # punctuation here instead of letting a gate kill an otherwise fine
+    # draft (2026-11-29: first mid-model draft style-killed on "—").
+    text = re.sub(r"\s*[—–]\s*", ", ", text)
+    text = re.sub(r",\s*,+", ", ", text)
+    text = re.sub(r",\s*([.!?])", r"\1", text)
+    text = text.strip(" ,")
     if not text:
         return None
     # Still wrapper-shaped → unusable.
