@@ -150,7 +150,11 @@ async def _run(limit: int):
             (
                 await db.execute(
                     select(EngagementAction)
-                    .where(EngagementAction.action == "comment", or_(EngagementAction.comment_draft.is_(None), EngagementAction.comment_draft == ""), EngagementAction.status == "pending_human_gate")
+                    .where(
+                        EngagementAction.action == "comment",
+                        or_(EngagementAction.comment_draft.is_(None), EngagementAction.comment_draft == ""),
+                        EngagementAction.status == "pending_human_gate",
+                    )
                     .limit(limit)
                 )
             )
