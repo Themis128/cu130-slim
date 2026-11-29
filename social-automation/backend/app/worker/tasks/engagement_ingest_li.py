@@ -34,7 +34,13 @@ FETCH_JS = """(async()=>{
     actor: (el.actor&&el.actor.name&&el.actor.name.text)||"",
     who: (el.actor&&el.actor.description&&el.actor.description.text)||"",
     nav: (el.actor&&el.actor.navigationContext&&el.actor.navigationContext.accessibilityText)||"",
-    nav_url: (el.actor&&el.actor.navigationContext&&(el.actor.navigationContext.actionTarget||el.actor.navigationContext.navigationUrl))||"",
+    // The author's vanity slug rides inside miniProfile attrs on the actor's
+    // name/image — NOT navigationContext (which links the group/company
+    // container for group posts). header/resharedUpdate hold OTHER people,
+    // so they must stay out of this scan.
+    slug: (((((el.actor&&el.actor.name&&el.actor.name.attributes)||[])
+      .concat(((el.actor&&el.actor.image&&el.actor.image.attributes)||[]))
+      .map(a=>a.miniProfile&&a.miniProfile.publicIdentifier).filter(Boolean))[0])||""),
     age: (el.actor&&el.actor.subDescription&&el.actor.subDescription.text)||"",
     // Array.from slices by code point — a raw .slice() can split a UTF-16
     // surrogate pair and Postgres rejects the lone surrogate on insert.
@@ -44,7 +50,6 @@ FETCH_JS = """(async()=>{
 
 _POST_URN_RE = re.compile(r"urn:li:(?:share|ugcPost|activity):\d+")
 _DEGREE_RE = re.compile(r"•\s*(\d(?:st|nd|rd|th)|out)\b")
-_SLUG_RE = re.compile(r"/in/([^/?#]+)")
 _AGE_RE = re.compile(r"(\d+)\s*([mhdw])")
 _AGE_UNIT = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
 
@@ -163,8 +168,7 @@ async def _run():
             raw_actor = (p.get("actor") or "").strip()
             if not headline and raw_actor and raw_actor.lower() != author.lower():
                 headline = raw_actor
-            sm = _SLUG_RE.search(p.get("nav_url") or "")
-            slug = sm.group(1) if sm else ""
+            slug = (p.get("slug") or "").strip()[:160]
             from app.services.engagement import upsert_linkedin_prospect
 
             try:
