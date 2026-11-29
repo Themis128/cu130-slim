@@ -1080,7 +1080,7 @@ async def test_ingest_li_feed(monkeypatch):
     db = _use_db(monkeypatch, _DB([[], []]))
     assert await ING_LI._run() == {"new_candidates": 2, "person": 2, "skipped": 4}
     after = dt.datetime.now(dt.UTC)
-    a, b = db.added
+    a, b = (r for r in db.added if getattr(r, "post_id", None))  # candidates (prospect rows share db.added)
     assert a.post_id == "urn:li:share:7530" and a.author_name == "Ana"
     assert a.platform == "linkedin" and a.is_followed is True
     assert after - a.posted_at >= dt.timedelta(hours=3)
@@ -1104,7 +1104,8 @@ async def test_ingest_li_result_list_payload(monkeypatch):
     _mock_http(monkeypatch, ING_LI, _li({"has_session": True}, posts_payload))
     db = _use_db(monkeypatch, _DB([[]]))
     assert await ING_LI._run() == {"new_candidates": 1, "person": 1, "skipped": 0}
-    assert db.added[0].post_id == "urn:li:share:9"
+    cands = [r for r in db.added if getattr(r, "post_id", None)]
+    assert cands[0].post_id == "urn:li:share:9"
 
 
 # ── TikTok tag ingest ──────────────────────────────────────────────────

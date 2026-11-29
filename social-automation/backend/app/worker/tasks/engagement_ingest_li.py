@@ -11,7 +11,9 @@ silently produced zero candidates.
 Respects the sidecar's own rate-limit cooldown (checks /health first).
 """
 
+import asyncio
 import logging
+import random
 import re
 
 import httpx
@@ -34,6 +36,13 @@ FETCH_JS = """(async()=>{
     actor: (el.actor&&el.actor.name&&el.actor.name.text)||"",
     who: (el.actor&&el.actor.description&&el.actor.description.text)||"",
     nav: (el.actor&&el.actor.navigationContext&&el.actor.navigationContext.accessibilityText)||"",
+    // The author's vanity slug rides inside miniProfile attrs on the actor's
+    // name/image — NOT navigationContext (which links the group/company
+    // container for group posts). header/resharedUpdate hold OTHER people,
+    // so they must stay out of this scan.
+    slug: (((((el.actor&&el.actor.name&&el.actor.name.attributes)||[])
+      .concat(((el.actor&&el.actor.image&&el.actor.image.attributes)||[]))
+      .map(a=>a.miniProfile&&a.miniProfile.publicIdentifier).filter(Boolean))[0])||""),
     age: (el.actor&&el.actor.subDescription&&el.actor.subDescription.text)||"",
     // Array.from slices by code point — a raw .slice() can split a UTF-16
     // surrogate pair and Postgres rejects the lone surrogate on insert.
@@ -42,6 +51,7 @@ FETCH_JS = """(async()=>{
 })()"""
 
 _POST_URN_RE = re.compile(r"urn:li:(?:share|ugcPost|activity):\d+")
+_DEGREE_RE = re.compile(r"•\s*(\d(?:st|nd|rd|th)|out)\b")
 _AGE_RE = re.compile(r"(\d+)\s*([mhdw])")
 _AGE_UNIT = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
 
@@ -148,6 +158,26 @@ async def _run():
             if (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == pid))).scalars().first():
                 continue
             age = _age_seconds(p.get("age", ""))
+            # ICP registry — the "who can buy" layer. Voyager's `who`
+            # (actor.description) is "Name • 2nd" for connections, a bare
+            # job title otherwise; `actor` (actor.name) is the display name.
+            who = p.get("who") or ""
+            dm = _DEGREE_RE.search(who)
+            degree = dm.group(1) if dm else ""
+            headline = _DEGREE_RE.sub("", who).strip().rstrip("• ").strip()
+            if headline.lower() == author.lower():
+                headline = ""
+            raw_actor = (p.get("actor") or "").strip()
+            if not headline and raw_actor and raw_actor.lower() != author.lower():
+                headline = raw_actor
+            slug = (p.get("slug") or "").strip()[:160]
+            from app.services.engagement import upsert_linkedin_prospect
+
+            try:
+                prospect = await upsert_linkedin_prospect(author, headline, degree, db, profile_slug=slug)
+            except Exception:
+                prospect = None  # registry bookkeeping never blocks ingest
+            is_conn = degree == "1st"
             db.add(
                 EngagementCandidate(
                     platform="linkedin",
@@ -156,11 +186,17 @@ async def _run():
                     post_id=pid[:120],
                     post_text=text[:1500],
                     posted_at=datetime.now(UTC) - timedelta(seconds=age),
-                    # Following feed = authors Themis follows; connection
-                    # status isn't exposed in voyager — conservative flags.
-                    is_connection=False,
+                    is_connection=is_conn,
                     is_followed=True,
-                    meta_data={"source": "voyager-feed", "actor": p.get("actor", "")[:120]},
+                    meta_data={
+                        "source": "voyager-feed",
+                        "actor": raw_actor[:120],
+                        "degree": degree,
+                        "headline": headline[:300],
+                        "prospect_handle": (prospect or {}).get("handle", ""),
+                        "profile_slug": slug,
+                        "icp_score": (prospect or {}).get("icp_score", 0.0),
+                    },
                 )
             )
             new += 1
@@ -168,3 +204,268 @@ async def _run():
         await db.commit()
     logger.info("[li-ingest] %d new candidates (%s)", new, seen_types)
     return {"new_candidates": new, **seen_types}
+
+
+# ---------------------------------------------------------------------------
+# ICP prospect scout + warm-up lane
+#
+# The feed only surfaces who the algorithm chooses — mostly educators and
+# influencers, ~0 buyer titles. The scout seeds the registry from LinkedIn
+# people-search (structured voyager JSON, not DOM), then the warm-up task
+# visits top prospects' activity pages and seeds like-candidates so
+# signals.engaged accrues toward the warm-invite threshold.
+# ---------------------------------------------------------------------------
+
+_SCOUT_CURSOR_KEY = "li_outreach:scout_cursor"
+
+# voyager people-search — returns elements[].items[].itemUnion.entityResult
+# with title (name), primarySubtitle (headline), secondarySubtitle (place),
+# badgeText ("• 2nd") and navigationUrl (/in/<slug>). Verified live.
+_SEARCH_URL = (
+    "/voyager/api/search/dash/clusters?count=10&decorationId="
+    "com.linkedin.voyager.dash.deco.search.SearchClusterCollection-175"
+    "&origin=SWITCH_SEARCH_VERTICAL&q=all&query="
+    "(flagshipSearchIntent:SEARCH_SRP,keywords:{kw},"
+    "queryParameters:(resultType:List(PEOPLE)))"
+)
+
+# /debug/eval wraps expr as an async function body — statements + return.
+_SEARCH_JS = """
+const csrf=(document.cookie.match(/JSESSIONID="?([^";]+)/)||[])[1]||"";
+const r=await fetch(SEARCH_URL_PLACEHOLDER,{headers:{"csrf-token":csrf}});
+if (r.status!==200) return JSON.stringify({error:"search_"+r.status});
+const d=await r.json();
+const out=[];
+for (const el of (d.elements||[])) {
+  for (const it of (el.items||[])) {
+    const e=(it.itemUnion||{}).entityResult;
+    if (!e) continue;
+    const m=(e.navigationUrl||"").match(/\\/in\\/([^\\/?#]+)/);
+    if (!m) continue;
+    out.push({
+      slug:m[1],
+      name:(e.title&&e.title.text)||"",
+      headline:(e.primarySubtitle&&e.primarySubtitle.text)||"",
+      location:(e.secondarySubtitle&&e.secondarySubtitle.text)||"",
+      badge:(e.badgeText&&e.badgeText.text)||""
+    });
+  }
+}
+return JSON.stringify(out.slice(0,25));
+"""
+
+# Post URNs off a profile's /recent-activity/all/ page.
+_ACTIVITY_JS = """
+const urns = new Set();
+document.querySelectorAll("[data-urn]").forEach(el => {
+  const u = el.getAttribute("data-urn");
+  if (u && u.match(/urn:li:(activity|share|ugcPost):\\d+/)) urns.add(u);
+});
+document.querySelectorAll("a[href]").forEach(a => {
+  const m = a.href.match(/urn:li:(activity|share|ugcPost):\\d+/);
+  if (m) urns.add(m[0]);
+});
+return JSON.stringify([...urns].slice(0,5));
+"""
+
+_BADGE_DEGREE_RE = re.compile(r"(1st|2nd|3rd)")
+
+
+async def _sidecar_client():
+    """Health gate shared by scout/warmup — returns (client, skip_reason)."""
+    c = httpx.AsyncClient(base_url=SIDECAR, timeout=90)
+    try:
+        h = (await c.get("/health")).json()
+    except Exception:
+        from app.services import stack_ops
+
+        if not await stack_ops.wake("linkedin-browser-sidecar"):
+            await c.aclose()
+            return None, "sidecar unreachable"
+        try:
+            h = (await c.get("/health")).json()
+        except Exception as e:
+            await c.aclose()
+            return None, f"sidecar unreachable: {type(e).__name__}"
+    if h.get("rate_limited"):
+        await c.aclose()
+        return None, "rate_limited"
+    if not h.get("has_session"):
+        await c.aclose()
+        return None, "no_session"
+    return c, ""
+
+
+@shared_task(name="app.worker.tasks.engagement_ingest_li.scout_linkedin_prospects", bind=True, max_retries=0)
+def scout_linkedin_prospects(self):
+    from app.worker._async import run_async
+
+    return run_async(_scout())
+
+
+async def _scout(count: int = 3) -> dict:
+    """People-search voyager API → seed ICP prospects into the registry."""
+    import json as js
+    from urllib.parse import quote, unquote
+
+    from sqlalchemy import select  # noqa: F401 — keeps parity with _run imports
+
+    from app.services.engagement import upsert_linkedin_prospect
+    from app.services.linkedin_invite_outreach import SEARCH_KEYWORDS, _redis
+    from app.worker._async import task_session
+
+    c, why = await _sidecar_client()
+    if c is None:
+        return {"skipped": why}
+    try:
+        r = await _redis()
+        try:
+            cursor = int(await r.get(_SCOUT_CURSOR_KEY) or 0)
+        finally:
+            await r.aclose()
+        new = refreshed = 0
+        async with task_session() as db:
+            for i in range(count):
+                kw = SEARCH_KEYWORDS[(cursor + i) % len(SEARCH_KEYWORDS)]
+                expr = _SEARCH_JS.replace("SEARCH_URL_PLACEHOLDER", js.dumps(_SEARCH_URL.format(kw=quote(kw))))
+                try:
+                    res = await c.post("/debug/eval", json={"expr": expr}, timeout=60)
+                except Exception as exc:
+                    logger.info("[li-scout] eval transport error: %s", str(exc)[:120])
+                    continue
+                raw = res.json().get("value") or res.json().get("result") or "[]"
+                rows = js.loads(raw) if isinstance(raw, str) else raw
+                if isinstance(rows, dict):
+                    logger.info("[li-scout] search returned %s", str(rows)[:120])
+                    continue
+                for row in rows or []:
+                    dm = _BADGE_DEGREE_RE.search(row.get("badge") or "")
+                    degree = dm.group(1) if dm else ""
+                    # non-ASCII names arrive percent-encoded in navigationUrl
+                    slug = unquote((row.get("slug") or "")[:160])
+                    try:
+                        p = await upsert_linkedin_prospect(
+                            (row.get("name") or "")[:160],
+                            (row.get("headline") or "")[:400],
+                            degree,
+                            db,
+                            profile_slug=slug,
+                            geo=(row.get("location") or "")[:80],
+                            extra_signals={"source": "search", "kw": kw[:60], "geo": (row.get("location") or "")[:80]},
+                        )
+                    except Exception:
+                        continue
+                    if p:
+                        new += int(p["is_new"])
+                        refreshed += int(not p["is_new"])
+                await asyncio.sleep(random.uniform(2.0, 4.0))
+            await db.commit()
+        r = await _redis()
+        try:
+            await r.set(_SCOUT_CURSOR_KEY, cursor + count)
+        finally:
+            await r.aclose()
+        logger.info("[li-scout] %d new + %d refreshed prospects", new, refreshed)
+        return {"new": new, "refreshed": refreshed}
+    finally:
+        await c.aclose()
+
+
+@shared_task(name="app.worker.tasks.engagement_ingest_li.warm_linkedin_prospects", bind=True, max_retries=0)
+def warm_linkedin_prospects(self):
+    from app.worker._async import run_async
+
+    return run_async(_warmup())
+
+
+async def _warmup(count: int = 3, posts_per: int = 3) -> dict:
+    """Seed like-candidates from top ICP prospects' recent posts.
+
+    Each prospect's /recent-activity/all/ page yields real post URNs —
+    inserted as candidates, they flow through score→queue→dispatch as
+    likes (posted_at backdated past the freshness bonus so the plan never
+    lands comment/repost), and every act bumps signals.engaged toward the
+    warm-invite threshold.
+    """
+    import json as js
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.models.engagement import EngagementCandidate, LinkedinProspect
+    from app.services.linkedin_invite_outreach import _WARM_ENGAGE_THRESHOLD
+    from app.worker._async import task_session
+
+    c, why = await _sidecar_client()
+    if c is None:
+        return {"skipped": why}
+    try:
+        seeded = 0
+        targets = []
+        async with task_session() as db:
+            rows = (
+                await db.execute(
+                    select(LinkedinProspect).where(
+                        LinkedinProspect.degree.in_(["2nd", "3rd"]),
+                        LinkedinProspect.profile_slug != "",
+                        LinkedinProspect.icp_score >= 3.0,
+                    )
+                )
+            ).scalars().all()
+            for p in sorted(rows, key=lambda x: x.icp_score, reverse=True):
+                sig = p.signals or {}
+                if int(sig.get("engaged", 0)) < _WARM_ENGAGE_THRESHOLD and not sig.get("invited_at"):
+                    targets.append(p)
+                if len(targets) >= count:
+                    break
+            for p in targets:
+                try:
+                    await c.post(
+                        "/debug/navigate",
+                        json={"url": f"https://www.linkedin.com/in/{p.profile_slug}/recent-activity/all/"},
+                        timeout=75,
+                    )
+                    await asyncio.sleep(random.uniform(3.0, 5.0))
+                    res = await c.post("/debug/eval", json={"expr": _ACTIVITY_JS}, timeout=45)
+                except Exception as exc:
+                    logger.info("[li-warm] %s scrape error: %s", p.profile_slug, str(exc)[:120])
+                    continue
+                raw = res.json().get("value") or res.json().get("result") or "[]"
+                urns = js.loads(raw) if isinstance(raw, str) else raw
+                for urn in (urns or [])[:posts_per]:
+                    exists = (
+                        await db.execute(
+                            select(EngagementCandidate).where(EngagementCandidate.post_id == urn)
+                        )
+                    ).scalars().first()
+                    if exists:
+                        continue
+                    db.add(
+                        EngagementCandidate(
+                            platform="linkedin",
+                            author_handle=(p.name or p.handle)[:120],
+                            author_name=(p.name or p.handle)[:120],
+                            post_id=urn[:120],
+                            post_text="",
+                            # Backdated past the freshness tiers — keeps the
+                            # score in like range (warm-up is paced, not hot).
+                            posted_at=datetime.now(UTC) - timedelta(hours=26),
+                            is_connection=False,
+                            is_followed=False,
+                            meta_data={
+                                "source": "prospect-warmup",
+                                "prospect_handle": p.handle,
+                                "profile_slug": p.profile_slug,
+                                "degree": p.degree,
+                                "headline": (p.headline or "")[:300],
+                                "icp_score": p.icp_score,
+                            },
+                        )
+                    )
+                    seeded += 1
+                await asyncio.sleep(random.uniform(2.0, 4.0))
+            await db.commit()
+        logger.info("[li-warm] seeded %d like candidates across %d prospects", seeded, len(targets))
+        return {"seeded": seeded, "prospects": len(targets)}
+    finally:
+        await c.aclose()

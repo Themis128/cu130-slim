@@ -423,6 +423,16 @@ async def _run(limit: int):
                     r.status = "acted"
                     r.acted_at = datetime.now(UTC)
                     done.append(f"{r.platform}:{r.action}@{r.target_author}")
+                    if r.platform == "linkedin":
+                        # Engage-then-connect: member acts accrue on the
+                        # prospect's registry row — the warm-invite lane
+                        # fires once signals.engaged crosses the threshold.
+                        try:
+                            from app.services.engagement import bump_prospect_engaged
+
+                            await bump_prospect_engaged(r.target_author, db)
+                        except Exception:
+                            pass
                 else:
                     md = dict(r.meta_data or {})
                     md["last_error"] = _redact_error(res.get("error", "?"))

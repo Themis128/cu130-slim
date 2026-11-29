@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import random
+import re
 from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
@@ -204,6 +205,12 @@ def score_candidate(c: EngagementCandidate, ryr_tier: str = "medium") -> Engagem
     elif words < 15:
         s += 0.5  # short → like only
 
+    # ICP weight — a person who can actually buy (owner/GM-tier title, GR
+    # signals) matters as much as a CRM lead; stamped by the ingest lane.
+    icp = ((getattr(c, "meta_data", None) or {}).get("icp_score") or 0.0)
+    if icp > 0:
+        s += min(icp, 4.0)
+
     if s < 4.0:
         return EngagementPlan(None, s, 0, None, False, f"below threshold ({s:.1f})")
 
@@ -218,6 +225,154 @@ def score_candidate(c: EngagementCandidate, ryr_tier: str = "medium") -> Engagem
 
 GROWTH_KEYWORDS = {"founder", "startup", "saas", "bootstrap", "mvp", "run rate", "agency", "overhead", "revenue", "growth", "indie", "vc", "funding"}
 TECH_KEYWORDS = {"serverless", "cloudflare", "workers", "edge", "d1", "r2", "vercel", "latency", "next.js", "docker", "k8s", "database", "engineer", "cto"}
+
+# ── ICP registry — the "who can buy" layer ──────────────────────────
+# Greek-SMB buyer titles, EN + EL. Word-boundary ROLE terms only — an
+# industry word ("retail", "ecommerce") in a topic phrase is not a title.
+ICP_BUYER_TITLES = {
+    "owner", "business owner", "shop owner", "founder", "co-founder", "ceo",
+    "managing director", "general manager", "gm", "managing partner",
+    "proprietor", "director", "hotelier", "restaurateur", "franchisee",
+    "ιδιοκτήτης", "ιδιοκτήτρια", "γενικός διευθυντής", "γενική διευθύντρια",
+    "διευθύνων σύμβουλος", "επιχειρηματίας", "ξενοδόχος", "εμπορικός διευθυντής",
+}
+_ICP_BUYER_RE = re.compile(
+    r"\b(" + "|".join(re.escape(t) for t in sorted(ICP_BUYER_TITLES, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+# Geo signals — the ICP is Greek SMB; a GR hint in the headline nudges up.
+ICP_GEO = {"greece", "greek", "hellas", "ελλάδα", "ελληνικ", "athens", "αθήνα", "thessaloniki", "θεσσαλονίκη"}
+# Titles that produce reach but never buy services — influencer economy.
+ICP_NEGATIVE = {
+    "keynote", "speaker", "author", "coach", "mentor", "trainer", "influencer",
+    "podcast", "bestselling", "consultant", "freelance writer", "growth hacker",
+}
+_ICP_NEGATIVE_RE = re.compile(
+    r"\b(" + "|".join(re.escape(t) for t in sorted(ICP_NEGATIVE, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def icp_score(headline: str, name: str = "") -> float:
+    """Score a person 0-5 against the Greek-SMB buyer profile.
+
+    +3 buyer title · +1 geo signal · −3 influencer economy → clamped [0,5].
+    Buyer terms match on word boundaries against the headline only — the
+    person's name is appended solely as a geo hint carrier, never scored
+    for titles ("Dr. Director" jokes aside).
+    """
+    hl = (headline or "").lower()
+    geo_text = (hl + " " + (name or "")).lower()
+    if not geo_text.strip():
+        return 0.0
+    s = 0.0
+    if hl and _ICP_BUYER_RE.search(hl):
+        s += 3.0
+    if any(t in geo_text for t in ICP_GEO):
+        s += 1.0
+    if hl and _ICP_NEGATIVE_RE.search(hl):
+        s -= 3.0
+    return max(0.0, min(5.0, s))
+
+
+def prospect_handle(name: str) -> str:
+    """Canonical registry join key — normalized lowercase display name."""
+    return re.sub(r"\s+", " ", (name or "").strip().lower())[:160]
+
+
+async def upsert_linkedin_prospect(
+    name: str,
+    headline: str,
+    degree: str,
+    db,
+    profile_slug: str = "",
+    geo: str = "",
+    extra_signals: dict | None = None,
+) -> dict | None:
+    """First/last-seen bookkeeping for the person registry.
+
+    Returns {handle, icp_score, degree, is_new} so the caller can stamp
+    candidate meta_data; the scoring bonus flows through score_candidate.
+    Name is the join key — voyager never gives a stable profile id in the
+    feed lane.
+    """
+    from sqlalchemy import select
+
+    from app.models.engagement import LinkedinProspect
+
+    handle = prospect_handle(name)
+    if not handle:
+        return None
+    # Geo rides as scoring context — the search API carries location in a
+    # separate field, not in the headline the classifier reads.
+    score = icp_score(f"{headline} {geo}".strip(), name)
+    row = (
+        await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
+    ).scalars().first()
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
+    if row:
+        row.last_seen_at = now
+        if headline and headline != row.headline:
+            row.headline = headline[:400]
+        if degree:
+            row.degree = degree[:8]
+        if profile_slug and not row.profile_slug:
+            row.profile_slug = profile_slug[:160]
+        row.icp_score = score
+        sig = dict(row.signals or {})
+        if extra_signals:
+            sig.update({k: v for k, v in extra_signals.items() if v})
+        sig["seen_posts"] = int(sig.get("seen_posts", 0)) + 1
+        row.signals = sig
+        is_new = False
+    else:
+        sig = {"seen_posts": 1}
+        if extra_signals:
+            sig.update({k: v for k, v in extra_signals.items() if v})
+        db.add(
+            LinkedinProspect(
+                handle=handle,
+                name=(name or "")[:160],
+                headline=(headline or "")[:400],
+                degree=(degree or "")[:8],
+                profile_slug=(profile_slug or "")[:160],
+                icp_score=score,
+                signals=sig,
+                first_seen_at=now,
+                last_seen_at=now,
+            )
+        )
+        is_new = True
+    return {"handle": handle, "icp_score": score, "degree": degree, "is_new": is_new}
+
+
+async def bump_prospect_engaged(author_name: str, db) -> None:
+    """Count a member act (like/comment/repost) toward warm-invite readiness.
+
+    The engage-then-connect rule: a non-connection prospect earns a warm
+    invite only after enough member acts on their posts — the invite then
+    arrives as recognition, not cold outreach.
+    """
+    from sqlalchemy import select
+
+    from app.models.engagement import LinkedinProspect
+
+    handle = prospect_handle(author_name)
+    if not handle:
+        return
+    row = (
+        await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
+    ).scalars().first()
+    if not row:
+        return
+    from datetime import UTC, datetime
+
+    sig = dict(row.signals or {})
+    sig["engaged"] = int(sig.get("engaged", 0)) + 1
+    sig["last_engaged_at"] = datetime.now(UTC).isoformat()
+    row.signals = sig
 
 
 def classify_vector(author_bio: str, post_text: str) -> tuple[str, str]:

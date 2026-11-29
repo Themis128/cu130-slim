@@ -42,3 +42,27 @@ class EngagementCandidate(Base):
     ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     scored: Mapped[bool] = mapped_column(default=False)
     meta_data: Mapped[dict] = mapped_column(JSONB, default={}, nullable=False)
+
+
+class LinkedinProspect(Base):
+    """Person-level ICP registry — the "who" the engagement engine targets.
+
+    Seeded from voyager feed ingest (author name + headline + connection
+    degree). Signals accumulate per person so a repeat poster with a buyer
+    title keeps climbing; the feed-ingest lane stamps candidate meta_data
+    with icp_score/degree so scoring can weight buyers like CRM leads.
+    """
+
+    __tablename__ = "linkedin_prospects"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    handle: Mapped[str] = mapped_column(String(160), unique=True)  # normalized lowercase name
+    name: Mapped[str] = mapped_column(String(160), default="")
+    headline: Mapped[str] = mapped_column(String(400), default="")
+    degree: Mapped[str] = mapped_column(String(8), default="")  # 1st|2nd|3rd|out|""
+    company: Mapped[str] = mapped_column(String(160), default="")
+    profile_slug: Mapped[str] = mapped_column(String(160), default="")  # /in/<slug> vanity for invites
+    icp_score: Mapped[float] = mapped_column(Float, default=0.0)
+    signals: Mapped[dict] = mapped_column(JSONB, default={}, nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
+    meta_data: Mapped[dict] = mapped_column(JSONB, default={}, nullable=False)
