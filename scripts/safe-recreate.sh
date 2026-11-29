@@ -15,7 +15,15 @@ IMG=$(docker compose images -q "$1" 2>/dev/null | head -1)
 echo "probe image: $IMG"
 docker run --rm --pull never -v "$PWD/.env:/app/.env:ro" "$IMG" sh -c 'test -f /app/.env' \
   && echo "env mount probe: ok"
-docker compose up -d --pull never "$@" 2>&1 | tail -5
+OUT=$(docker compose up -d --pull never "$@" 2>&1) ; echo "$OUT" | tail -5
+# compose#11151: remove/create race leaves a zombie holding the name —
+# "Conflict. The container name \"/x\" is already in use". Rm the stale
+# holders and retry once; the second up converges.
+if printf '%s' "$OUT" | grep -q 'already in use'; then
+  printf '%s' "$OUT" | grep -oE 'name "[^"]+"' | cut -d'"' -f2 \
+    | xargs -r docker rm -f >/dev/null 2>&1
+  docker compose up -d --pull never "$@" 2>&1 | tail -5
+fi
 sleep 8
 for s in "$@"; do
   st=$(docker inspect -f '{{.State.Status}}' "$s" 2>/dev/null || echo missing)
