@@ -32,16 +32,16 @@ from app.services import company_brain
 
 logger = logging.getLogger(__name__)
 
-# SocialAuto workspace (T0C18DXH8P7) channels worth journaling. IDs are
-# stable; names are for the report header. Override/extend via
-# SLACK_OPS_CHANNELS="name:C…;name:C…" if channels are added.
+# www.cloudless.gr workspace channels worth journaling (verified via
+# conversations.list 2026-11-29 — the previous SocialAuto-workspace IDs all
+# returned channel_not_found). IDs are stable; names are for the report
+# header. Override/extend via SLACK_OPS_CHANNELS="name:C…;name:C…".
 _DEFAULT_CHANNELS = {
-    "alerts": "C0C1D46212N",  # #socialauto-alerts
-    "engagement-gate": "C0CBVCZ0W4V",
-    "publishing": "C0C1B8PMTUN",  # #socialauto-publishing
-    "approvals": "C0C1B8WM8BG",
-    "leads": "C0C3XKEHPM1",  # #socialauto-leads
-    "socialauto": "C0C1F1K3DDF",  # #socialauto digests/ops
+    "ops-alerts": "C0C7N9SB59S",
+    "socialauto": "C0BT263L17U",  # #socialauto digests/ops
+    "socialauto-telegram": "C0C8DU44CAV",  # Telegram alert mirror
+    "ads-digest": "C0BBB166815",
+    "github-activity": "C0C7Q7K0Z0S",
 }
 
 _WINDOW_S = 24 * 3600

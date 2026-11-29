@@ -79,8 +79,11 @@ def test_build_report_empty() -> None:
 
 def test_channels_default() -> None:
     ch = _channels()
-    assert ch["alerts"] == "C0C1D46212N"
-    assert "engagement-gate" in ch
+    # Live www.cloudless.gr workspace channel IDs (stale SocialAuto-workspace
+    # IDs returned channel_not_found — journal went blind 2026-11-29).
+    assert ch["ops-alerts"] == "C0C7N9SB59S"
+    assert ch["socialauto"] == "C0BT263L17U"
+    assert "github-activity" in ch
 
 
 def test_channels_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -91,7 +94,7 @@ def test_channels_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_channels_env_override_empty_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SLACK_OPS_CHANNELS", "")
-    assert _channels()["alerts"] == "C0C1D46212N"
+    assert _channels()["ops-alerts"] == "C0C7N9SB59S"
 
 
 # ── enabled flag + slack api + collect_window ───────────────────────────
