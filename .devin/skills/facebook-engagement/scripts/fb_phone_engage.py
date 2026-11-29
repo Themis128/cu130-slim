@@ -152,7 +152,9 @@ def find_photo_bounds(d):
 
 
 def already_liked(d) -> bool:
-    return LIKE_CONFIRM in dump_texts(d)
+    # the node desc is "Reacted: Like, change reaction" — substring match,
+    # not list membership (exact match never hits)
+    return any(LIKE_CONFIRM in t for t in dump_texts(d))
 
 
 def like_post(d, dry: bool) -> bool:
