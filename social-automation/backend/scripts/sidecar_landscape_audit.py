@@ -46,11 +46,18 @@ TRACKED: dict[str, dict[str, str]] = {
     },
     "daijro/camoufox": {
         "slot": "IG/X sidecar candidate",
-        "role": "Firefox-based anti-detect browser — different engine/fingerprint, may hold sessions where Chromium gets flagged (IG AYMH chooser, X verify_code)",
+        "role": (
+            "Firefox-based anti-detect browser — different engine/fingerprint, "
+            "may hold sessions where Chromium gets flagged (IG AYMH chooser, X verify_code)"
+        ),
     },
     "browserless/browserless": {
         "slot": "reference only",
-        "role": "browser-as-a-service Docker sidecar — equivalent to our bridge minus stealth/noVNC; noVNC manual-recovery path is load-bearing, reference for session/queue design",
+        "role": (
+            "browser-as-a-service Docker sidecar — equivalent to our bridge minus "
+            "stealth/noVNC; noVNC manual-recovery path is load-bearing, "
+            "reference for session/queue design"
+        ),
     },
     "almeidapaulopt/tsdproxy": {
         "slot": "nice-to-have",
