@@ -151,6 +151,11 @@ class InstagramAPIClient:
         fields = "id,user_id,username,account_type"
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(url, params=self._params({"fields": fields}))
+            if resp.status_code == 400 and "nonexisting field" in resp.text and "user_id" in resp.text:
+                # Facebook-Graph tokens don't expose user_id (the IGSID) —
+                # only the Instagram Business Login host does. Retry
+                # without it instead of erroring every sweep.
+                resp = await client.get(url, params=self._params({"fields": "id,username,account_type"}))
             self._raise_for_status(resp, url)
             return resp.json()
 
