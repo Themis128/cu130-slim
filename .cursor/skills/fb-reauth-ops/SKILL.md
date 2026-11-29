@@ -31,12 +31,23 @@ session logs out. `scripts/fb_session_heal.py` closes that loop:
   the Meta Account bound to phone `306977777838`. `baltzakis.themis@gmail.com`
   resolves to a DIFFERENT Meta Account with no FB profile — FB answers
   "isn't connected to an account" for it on both /login and /identify.
+- **Hidden-window viewport (root cause of "inert clicks", 2026-11-29)**:
+  the debug Chrome runs minimized — `innerWidth/Height = 0`, every
+  `getBoundingClientRect` box is degenerate, and mouse clicks land
+  nowhere. `_ensure_viewport` (Page.bringToFront +
+  Emulation.setDeviceMetricsOverride 1280x800) runs on every attach /
+  navigate / reload. This was THE blocker behind the all-night
+  click-failures — not `isTrusted`.
 - **Inert-click fallback**: Meta's newer SPA surfaces (saved-profile
   chooser, /recover/initiate Meta-Account picker) accept
   `Input.dispatchMouseEvent` without advancing. Keyboard activation works:
   focus the role=button, send real Enter (rawKeyDown/char/keyUp).
   `_key_enter_text`/`_key_enter_label` implement it; the heal retries the
   chooser (previously clicked once and gave up — `no-login-form` loop).
+- **Chooser escape**: "Continue" on the remembered-profile card loops
+  forever when the stored session is stale. The heal now cycles
+  Continue → Enter → "Use another profile" (reaches the credential
+  form).
 - Reuses an existing facebook.com CDP tab when present — fresh FB tabs
   take ~60-90s before Runtime.evaluate responds on this RAM-tight host;
   the script polls for eval liveness instead of fixed sleeps.
