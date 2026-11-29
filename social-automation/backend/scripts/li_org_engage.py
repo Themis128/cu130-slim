@@ -40,12 +40,12 @@ from typing import Any
 from sqlalchemy import select
 
 DEFAULT_WATCHLIST = (
-    "urn:li:organization:407222",    # Cloudflare
-    "urn:li:organization:1301808",   # Docker
-    "urn:li:organization:1418841",   # GitHub
-    "urn:li:organization:3477522",   # Databricks
+    "urn:li:organization:407222",  # Cloudflare
+    "urn:li:organization:1301808",  # Docker
+    "urn:li:organization:1418841",  # GitHub
+    "urn:li:organization:3477522",  # Databricks
     "urn:li:organization:11130470",  # OpenAI
-    "urn:li:organization:7936402",   # Anthropic
+    "urn:li:organization:7936402",  # Anthropic
     "urn:li:organization:16181286",  # Vercel
     "urn:li:organization:31546644",  # Supabase
 )
@@ -98,10 +98,7 @@ async def _db_ctx():
 
     db = async_session_maker()
     team = (await db.execute(select(Team).limit(1))).scalars().first()
-    accounts = {
-        a.account_type: a.id
-        for a in (await db.execute(select(SocialAccount).where(SocialAccount.platform == "linkedin"))).scalars().all()
-    }
+    accounts = {a.account_type: a.id for a in (await db.execute(select(SocialAccount).where(SocialAccount.platform == "linkedin"))).scalars().all()}
     return db, (team.id if team else None), accounts
 
 
@@ -136,11 +133,7 @@ def _caps() -> tuple[int, int, int]:
 
 
 def _org_rx_today(db_events: list[dict]) -> int:
-    return sum(
-        1
-        for m in db_events
-        if (m or {}).get("action") == "reaction" and (m or {}).get("actor") == "organization"
-    )
+    return sum(1 for m in db_events if (m or {}).get("action") == "reaction" and (m or {}).get("actor") == "organization")
 
 
 async def _org_events_today(db, team_id) -> list[dict]:
@@ -178,9 +171,11 @@ async def cmd_status(args) -> int:
         print("watchlist:", ", ".join(_name(u) for u in _watchlist(args)) or "(empty)")
         print(f"org actor:   {ctx_org[1] if ctx_org else 'NONE'}")
         print(f"member actor:{ctx_member[1] if ctx_member else 'NONE'}")
-        print(f"writes gate: LINKEDIN_FEED_WRITES={os.getenv('LINKEDIN_FEED_WRITES','?')} warmup={warmup}")
-        print(f"today: member_reactions={reactions}/{int(max_rx*warmup)} "
-              f"org_reactions={org_rx}/{int(max_org_rx*warmup)} comments={comments}/{int(max_cx*warmup)}")
+        print(f"writes gate: LINKEDIN_FEED_WRITES={os.getenv('LINKEDIN_FEED_WRITES', '?')} warmup={warmup}")
+        print(
+            f"today: member_reactions={reactions}/{int(max_rx * warmup)} "
+            f"org_reactions={org_rx}/{int(max_org_rx * warmup)} comments={comments}/{int(max_cx * warmup)}"
+        )
     finally:
         await db.close()
     return 0

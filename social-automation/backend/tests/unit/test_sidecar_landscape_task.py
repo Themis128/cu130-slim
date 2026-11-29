@@ -75,17 +75,13 @@ class TestPost:
     async def test_post_failure_swallowed(self, monkeypatch):
         import app.services.slack_notifications as SN
 
-        monkeypatch.setattr(
-            SN, "post_alert_to_slack", AsyncMock(side_effect=RuntimeError("slack down"))
-        )
+        monkeypatch.setattr(SN, "post_alert_to_slack", AsyncMock(side_effect=RuntimeError("slack down")))
         await SL._post("x", alert=True)  # must not raise
 
 
 class TestTask:
     def test_clean_sweep_digest(self, monkeypatch):
-        monkeypatch.setattr(
-            SL, "_run_audit", lambda: (0, {"status": "ok", "deltas": [], "note": "n", "tracked": 7, "new_candidates": 0})
-        )
+        monkeypatch.setattr(SL, "_run_audit", lambda: (0, {"status": "ok", "deltas": [], "note": "n", "tracked": 7, "new_candidates": 0}))
         posted = {}
 
         async def fake_post(text, *, alert):
@@ -134,9 +130,7 @@ class TestTask:
         assert "repo X archived" in posted["text"]
 
     def test_non_ok_status_is_actionable(self, monkeypatch):
-        monkeypatch.setattr(
-            SL, "_run_audit", lambda: (1, {"status": "exit-1", "deltas": [], "note": None, "_tail": "tail"})
-        )
+        monkeypatch.setattr(SL, "_run_audit", lambda: (1, {"status": "exit-1", "deltas": [], "note": None, "_tail": "tail"}))
         posted = {}
 
         async def fake_post(text, *, alert):

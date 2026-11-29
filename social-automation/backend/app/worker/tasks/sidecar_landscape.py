@@ -30,7 +30,7 @@ def _run_audit() -> tuple[int, dict]:
     for line in proc.stdout.splitlines():
         if line.startswith("RESULT_JSON "):
             try:
-                result = json.loads(line[len("RESULT_JSON "):])
+                result = json.loads(line[len("RESULT_JSON ") :])
             except json.JSONDecodeError:
                 logger.warning("sidecar audit: bad RESULT_JSON line")
     if not result:

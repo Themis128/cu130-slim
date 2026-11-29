@@ -83,9 +83,7 @@ class TestLookup:
                 return _Resp(500)
 
         monkeypatch.setattr(SL.httpx, "AsyncClient", lambda **kw: _Client())
-        r = await SL.lookup(
-            "alice", platforms=["github", "gitlab", "devto", "x"], verify=True
-        )
+        r = await SL.lookup("alice", platforms=["github", "gitlab", "devto", "x"], verify=True)
         conf = {h["platform"]: h["confidence"] for h in r["hits"]}
         assert conf["github"] == "verified"
         assert conf["gitlab"] == "verified"

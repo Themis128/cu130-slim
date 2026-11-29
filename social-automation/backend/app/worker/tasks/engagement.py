@@ -164,14 +164,16 @@ async def _run(limit: int):
         # Prefetch every candidate up front — the DMR waits below idle the
         # DB connection long enough for asyncpg to reap it; a dead conn then
         # kills the whole pass (2026-12-01 InterfaceError incident).
-        cand_by_post = {
-            c.post_id: c
-            for c in (
-                await db.execute(
-                    select(EngagementCandidate).where(EngagementCandidate.post_id.in_([a.target_post_id for a in drafts_needed]))
-                )
-            ).scalars().all()
-        } if drafts_needed else {}
+        cand_by_post = (
+            {
+                c.post_id: c
+                for c in (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id.in_([a.target_post_id for a in drafts_needed]))))
+                .scalars()
+                .all()
+            }
+            if drafts_needed
+            else {}
+        )
         row_state: list = []
         for a in drafts_needed:
             cand = cand_by_post.get(a.target_post_id)

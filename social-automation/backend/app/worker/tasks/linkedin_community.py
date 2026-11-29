@@ -76,10 +76,12 @@ async def _seed_reply(db, team_id, comment: dict, bucket: str) -> None:
         return
     exists = (
         await db.execute(
-            select(EngagementAction.id).where(
+            select(EngagementAction.id)
+            .where(
                 EngagementAction.platform == "linkedin",
                 EngagementAction.meta_data["reply_to_comment"].astext == curn,
-            ).limit(1)
+            )
+            .limit(1)
         )
     ).first()
     if exists:
