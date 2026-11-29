@@ -126,6 +126,7 @@ celery_app = Celery(
         "app.worker.tasks.funnel_sync",
         "app.worker.tasks.funnel_score",
         "app.worker.tasks.funnel_audit",
+        "app.worker.tasks.sidecar_landscape",
         "app.worker.tasks.gate_sweep",
         "app.worker.tasks.publish_retry",
         "app.worker.tasks.publish_resurrect",
@@ -456,6 +457,7 @@ celery_app.conf.update(
         "app.worker.tasks.funnel_sync.run_funnel_sync": {"queue": "default"},
         "app.worker.tasks.funnel_score.run_funnel_score": {"queue": "default"},
         "app.worker.tasks.funnel_audit.run_funnel_audit": {"queue": "default"},
+        "app.worker.tasks.sidecar_landscape.run_sidecar_landscape_audit": {"queue": "default"},
         "app.worker.tasks.auto_gates.engagement_autoapprove": {"queue": "default"},
         "app.worker.tasks.engagement.dispatch_engagements": {"queue": "default"},
         "app.worker.tasks.engagement_ingest.ingest_x_feed": {"queue": "default"},
@@ -533,6 +535,13 @@ celery_app.conf.update(
         "funnel-audit": {
             "task": "app.worker.tasks.funnel_audit.run_funnel_audit",
             "schedule": crontab(day_of_week="wed", hour=8, minute=0),
+        },
+        # Daily sidecar/browser-automation landscape audit — refreshes the
+        # rolling Nextcloud Notes entry, alerts on deltas (archived/stale
+        # tracked repos, new entrants above the stars threshold).
+        "sidecar-landscape-audit": {
+            "task": "app.worker.tasks.sidecar_landscape.run_sidecar_landscape_audit",
+            "schedule": crontab(hour=9, minute=50),
         },
         # Public-lead nurture sequence — day 3/7/14 touches on
         # newsletter + free-audit leads (idempotent meta_data stamps).
