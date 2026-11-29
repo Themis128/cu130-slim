@@ -396,6 +396,26 @@ async def test_linkedin_api_comment_refusal_never_hits_sidecar(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_linkedin_api_comment_grouppost_refusal_falls_back_to_sidecar(monkeypatch):
+    # groupPost/threadUrn refusals are capability gaps, not definitive answers —
+    # the sidecar's voyager threadUrn comment is the working lane for group posts.
+    from app.services.linkedin_api import LinkedInPostResult
+
+    _patch_li_api(
+        monkeypatch,
+        result=LinkedInPostResult(
+            success=False,
+            error='HTTP 400: {"message":"root value urn:li:groupPost:13927-1 is of type groupPost"}',
+        ),
+    )
+    calls = _mock_http(monkeypatch, linkedin_actor, _li_handler({"has_session": True}, 201))
+    db = _DB(_li_person_acc())
+    out = await linkedin_actor.act(_action(action="comment", comment_draft="x", target_post_id="urn:li:activity:9"), db)
+    assert out == {"ok": True, "resp": {"voyager_status": 201}}
+    assert calls
+
+
+@pytest.mark.asyncio
 async def test_linkedin_api_comment_infra_failure_falls_back(monkeypatch):
     # No active person account → infra path → sidecar still gets the action
     calls = _mock_http(monkeypatch, linkedin_actor, _li_handler({"has_session": True}, 201))
