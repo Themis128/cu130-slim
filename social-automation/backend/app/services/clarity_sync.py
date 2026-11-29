@@ -10,9 +10,10 @@ Budget discipline (hard API limits, verified in Microsoft Learn 2026-11-30):
 (rolling 24/48/72h), 1000-row cap. So each beat makes exactly ONE call with
 a fixed 3-dimension cross (PageURL x Device x Source — page-level friction
 split by device and traffic origin, the funnel-actionable axes) and upserts
-one ``clarity_insights`` event per day, refreshed each run. 4 beats/day =
-4 calls; the ops tool shares the same daily budget, so on-demand pulls
-should stay rare.
+one ``clarity_insights`` event per day. This lane makes 1 call/day at
+00:11 UTC; the cloudless.gr ETL spends the other 9 pulling every dimension
+into the datalake. The ops tool shares the same wallet — ad-hoc pulls will
+429 once the day's 10 are spent.
 
 The generic ``datalake_export`` analytics-events pass carries the event to
 the lake alongside every other event.

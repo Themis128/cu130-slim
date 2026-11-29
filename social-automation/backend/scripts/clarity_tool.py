@@ -8,8 +8,9 @@ depth. The token lives in the SecretStore (CLARITY_API_TOKEN); env is an
 override. Never printed.
 
 BUDGET: the API allows 10 requests/project/day, max 3 dimensions per call,
-numOfDays 1-3. The clarity-sync beat spends 4/day — every command here
-burns from the same wallet, so keep on-demand pulls rare.
+numOfDays 1-3. The clarity-sync beat spends 1/day and the cloudless.gr
+datalake ETL spends 9 — the wallet is fully allocated, so every command
+here will 429 on days both lanes already ran. Use sparingly.
 
 Run inside the social-api container:
 

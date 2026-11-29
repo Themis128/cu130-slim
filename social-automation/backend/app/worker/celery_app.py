@@ -708,11 +708,13 @@ celery_app.conf.update(
         },
         # Microsoft Clarity UX-friction ingest — consent-gated sessions on
         # cloudless.gr (dead/rage/error clicks, scroll depth, script errors).
-        # ONE call per run (PageURL x Device x Source): the export API caps
-        # at 10 requests/project/day, so 4 beats = 4 calls + ops headroom.
+        # ONE call per day (PageURL x Device x Source): the export API caps
+        # at 10 requests/project/day — the cloudless.gr ETL spends 9 pulling
+        # all dimensions into lake/clarity-insights, this lane keeps the
+        # cross-dimension copy in analytics_events for SocialAuto reporting.
         "clarity-sync": {
             "task": "app.worker.tasks.clarity_sync.sync_clarity",
-            "schedule": crontab(minute=11, hour="*/6"),  # every 6h at :11
+            "schedule": crontab(minute=11, hour=0),  # daily at 00:11 UTC (post-quota-reset)
         },
         # Report → publish hop: latest devapp snapshots → channel actions →
         # schedule_report_actions per team (copy → quality → media →
