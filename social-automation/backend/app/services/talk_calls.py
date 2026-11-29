@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -31,6 +32,11 @@ _OCS = "/ocs/v2.php/apps/spreed/api"
 _CALL_SYS_RE = re.compile(r"^(call_|participant_)", re.IGNORECASE)
 _DURATION_RE = re.compile(r"Duration\s+(?:(\d+):)?(\d{1,2}):(\d{2})")
 _CHAT_LIMIT = 100
+# The v4/room listing returns every listable room the account can see —
+# 4600+ rows on this instance, almost all dormant. Only rooms with chat
+# activity inside this window can contain new call system messages;
+# TalkRoom-mapped tokens are always kept regardless.
+_ROOM_ACTIVITY_WINDOW_S = 72 * 3600
 
 
 def talk_calls_enabled() -> bool:
@@ -71,9 +77,10 @@ async def _rooms(db) -> list[dict[str, str]]:
                     headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                 )
             if resp.status_code < 300:
+                cutoff = time.time() - _ROOM_ACTIVITY_WINDOW_S
                 for room in resp.json().get("ocs", {}).get("data", []):
                     token = room.get("token")
-                    if token:
+                    if token and (room.get("lastActivity") or 0) > cutoff:
                         tokens.setdefault(token, "")
         except Exception:
             logger.warning("talk-calls: room list fetch failed", exc_info=True)

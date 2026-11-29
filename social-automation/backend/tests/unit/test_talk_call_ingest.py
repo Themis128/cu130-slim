@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -157,7 +158,17 @@ def test_actor_prefers_message_parameters():
 @pytest.mark.asyncio
 async def test_rooms_merges_db_rows_and_api_list():
     db = _FakeDB([[("tok-db", "team-1")]])
-    payload = {"ocs": {"data": [{"token": "tok-api"}, {"token": "tok-db"}, {}]}}
+    now = time.time()
+    payload = {
+        "ocs": {
+            "data": [
+                {"token": "tok-api", "lastActivity": now},
+                {"token": "tok-stale", "lastActivity": now - 30 * 86400},
+                {"token": "tok-db"},
+                {},
+            ]
+        }
+    }
 
     def _get(url, **kw):
         return _Resp(200, payload)
@@ -167,6 +178,9 @@ async def test_rooms_merges_db_rows_and_api_list():
     by_token = {r["token"]: r["team_id"] for r in rooms}
     assert by_token["tok-db"] == "team-1"
     assert by_token["tok-api"] == ""
+    # API-listed rooms dormant beyond the activity window are skipped —
+    # the v4/room listing returns thousands of dead rooms on this instance.
+    assert "tok-stale" not in by_token
 
 
 @pytest.mark.asyncio
@@ -247,7 +261,7 @@ async def test_ingest_writes_events_and_dedupes():
         {"systemMessage": "call_left"},  # no id -> skipped
     ]
     chat_payload = {"ocs": {"data": msgs}}
-    room_list_payload = {"ocs": {"data": [{"token": "tok-x"}]}}
+    room_list_payload = {"ocs": {"data": [{"token": "tok-x", "lastActivity": time.time()}]}}
 
     call_n = {"n": 0}
 
@@ -306,7 +320,7 @@ async def test_ingest_room_with_no_call_messages_skips():
 
     async def _get(url, **kw):
         if url.endswith("/room"):
-            return _Resp(200, {"ocs": {"data": [{"token": "tok-quiet"}]}})
+            return _Resp(200, {"ocs": {"data": [{"token": "tok-quiet", "lastActivity": time.time()}]}})
         return _Resp(200, {"ocs": {"data": [{"id": 1, "systemMessage": "chat", "message": "hi"}]}})
 
     with patch.object(TC, "get_settings", return_value=_settings()):
@@ -325,7 +339,7 @@ async def test_ingest_room_without_team_uses_default():
 
     async def _get(url, **kw):
         if url.endswith("/room"):
-            return _Resp(200, {"ocs": {"data": [{"token": "tok-y"}]}})
+            return _Resp(200, {"ocs": {"data": [{"token": "tok-y", "lastActivity": time.time()}]}})
         return _Resp(200, {"ocs": {"data": msgs}})
 
     with patch.object(TC, "get_settings", return_value=_settings()):
