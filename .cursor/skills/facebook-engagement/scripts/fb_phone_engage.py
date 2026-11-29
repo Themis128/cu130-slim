@@ -243,11 +243,17 @@ def comment_post(d, text: str, dry: bool, serial: str) -> bool:
                     capture_output=True, timeout=10)
             time.sleep(0.15)
     time.sleep(1.0)
-    # Send button
+    # Send button — desc varies by context: "Send", "Send comment",
+    # "Send reply"; Page context can also show a "Post" text button.
     h2 = d.dump_hierarchy()
-    m2 = re.search(
-        r'content-desc="Send"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', h2
-    )
+    m2 = None
+    for pat in (
+        r'content-desc="Send[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        r'text="(?:Send|Post)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+    ):
+        m2 = re.search(pat, h2)
+        if m2:
+            break
     if not m2:
         print("comment -> no Send button")
         return False
