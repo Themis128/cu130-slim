@@ -206,3 +206,26 @@ session is a different profile). `sync_facebook_account` writes a
   absent, click `div[role="button"][aria-label*="Comment on"]` first (lazy render).
 - Verify post-submit via `document.body.innerText.includes(snippet)` inside
   `page.evaluate` — `document` is NOT defined in `browser_run_code_unsafe`.
+
+## Page growth surfaces (mobile app, verified 2026-11-29)
+
+Path to the invite hub: Page profile → top-right `⋯` ("More profile
+settings") → **Invite people to connect** → lands on Page → Community →
+"Invite people" tab. Personal profile equivalent: Menu → Creator
+Dashboard → Community → Invite people.
+
+| Card | Status |
+|---|---|
+| See followers you can follow back | WORKS — opens follower list with `Follow back` buttons (Page followed back Themistoklis Baltzakis 2026-11-29) |
+| Connect with people you may know → `Add friend` | WORKS (personal profile only) — real `Button` nodes, tap → becomes `Cancel` (request sent). Dedupe coordinates: each button exposes 2 nodes (wrapper+Button) ~1px apart; tap once per unique position |
+| Invite friends to connect | **INERT** — `clickable="false"`, no clickable ancestor, taps ignored in BOTH Page and personal context. Dead surface; do not retry |
+| Invite people who reacted | Opens but empty until posts get reactions ("No people to invite yet") |
+
+Growth reality: Pages cannot send friend requests — follower growth =
+follow-backs + friend requests (network) + reacted-people invites +
+reels/cross-promo. Pace friend requests (~3/session observed safe);
+FB spam-flags bursts.
+
+u2 note: rapid sequential `u2.connect()` calls can crash the on-device
+agent (`UiAutomationService already registered`) — `adb shell am
+force-stop com.github.uiautomator` then reconnect recovers.
