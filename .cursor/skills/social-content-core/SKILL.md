@@ -92,6 +92,9 @@ Rules: CTA must be earned by the content; real numbers only; rotate phrasing.
 Accounts below monetization thresholds (IG, TikTok, Threads) get product-funnel
 CTAs only.
 
+**Outbound engagement strategy** — the funnel's top-expander (who to engage,
+which actor voice, lane→funnel map): `engagement-ops/LINKEDIN_STRATEGY.md`.
+
 Progress toward each program's gate is measured, not guessed:
 `docker exec social-api python3 /app/scripts/monetization_tool.py report`
 evaluates every account against its thresholds (Stars 500/30d, Creator
