@@ -172,10 +172,10 @@ def like_post(d, dry: bool) -> bool:
     opens the post viewer instead of liking (verified 2026-11-29).
     """
     h = d.dump_hierarchy()
-    # candidate post-like buttons: exclude comment like-buttons
-    # ("...react to the comment") and already-pressed ones (tapping an
-    # active like UNLIKES the post — observed 2026-11-29: 14 unconfirmed
-    # taps were toggle-offs/ misses on pressed/comment buttons)
+    # candidate post-like buttons: exclude only active/reacted state —
+    # tapping a pressed like UNLIKES the post (the 'comment' filter was
+    # a 2026-11-29 regression: the post like button's own desc contains
+    # 'react to the comment', so filtering on it removed every target)
     cands = []
     for m in re.finditer(
         r'content-desc="(Like[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
@@ -183,7 +183,11 @@ def like_post(d, dry: bool) -> bool:
     ):
         desc = m.group(1)
         low = desc.lower()
-        if ("comment" in low or "pressed" in low or "unlike" in low
+        # NOTE: the post's own like button desc is literally
+        # "Like button. Double tap and hold to react to the comment." —
+        # do NOT filter on 'comment'. Only exclude active/reacted state
+        # (tapping a pressed like UNLIKES the post).
+        if ("pressed" in low or "unlike" in low
                 or "change reaction" in low or "reacted" in low):
             continue
         x1, y1, x2, y2 = map(int, m.groups()[1:])
