@@ -134,3 +134,28 @@ non-expiring access token. Docs must be genuine owner documents — the
 same ΑΑΔΕ/ΓΕΜΗ rules above apply; the API does not bypass review.
 Worth pursuing only if the current web "Under Review" resubmit is
 rejected again; track status with `tt_verify_status.py` (6h cron).
+
+## Profile website/link field — eligibility-gated (verified 2026-11-30)
+
+The missing "Website"/"Links → Add" field on Edit profile is NOT a UI
+variant or an ADB limitation — it is TikTok's eligibility gate:
+
+- Personal/creator accounts: ~1,000 followers required.
+- Business accounts: **approved business verification** required
+  ("Registered Business Account" per TikTok support) — the free
+  business-account switch alone is NOT sufficient per multiple 2026
+  sources (Shopify/mochii/OneUp/Janney all corroborate).
+
+@cloudless.gr state: 6 followers, business verification "Under Review"
+(submitted 2026-11-12 via this skill's web path). Until either gate
+clears, Edit profile legitimately shows only photo/Name/Username/Bio +
+"Others → TikTok Studio" — confirmed identical on web (tiktok.com edit
+modal has the same 4 fields; tiktok.com/tiktokstudio has no profile-link
+editor; business.tiktok.com redirects consumer sessions back to
+tiktokstudio).
+
+Actions: none available — do NOT keep retrying ADB/web paths. The bio
+already carries `cloudless.gr/call` as text. The field appears
+automatically once verification approves (watcher:
+`tt_verify_status.py`, 6h cron) or followers reach ~1k. Re-run
+`tiktok_profile_edit.py set-website` after approval to confirm.

@@ -250,3 +250,25 @@ Recovery ladder that was exercised live:
    `social_secrets` (`FACEBOOK_PASSWORD`/`FB_PASSWORD`/`INSTAGRAM_PASSWORD`
    as applicable), root `.env` AND `deploy/socialauto-standalone/.env`
    (env parity — `env_parity_check.py`), and Google Password Manager.
+
+## auth.meta.com recovery lanes — tested 2026-11-30 (phone Chrome CDP)
+
+- `auth.meta.com/forgot_password/` accepts `baltzakis.themis@gmail.com`
+  → account found → offers "Get code via email" → Continue returns
+  **"Invalid Contact Point"** — the account's email recovery contact is
+  stale/removed server-side. `tbaltzakis@cloudless.gr` and the +30
+  mobile both return "No account found" (gmail IS the login identifier;
+  phone is not registered as one).
+- `facebook.com/login/identify` on mobile web redirects to a
+  phone-number-first flow ("Search by email instead" exists but needs a
+  trusted tap — JS .click() doesn't advance it).
+- `account.meta.com` NXDOMAIN — dead redirect target seen mid-flow.
+- IG app profile tap on `cloudless.gr` hangs on "Loading" indefinitely
+  (dead session, not a checkpoint).
+- The Meta-Accounts security hub screen (Contact info / Change password /
+  2FA / Verification selfie / Passkey / Security checks) seen on the
+  phone is the **Facebook app's Accounts Center** — already logged in.
+  "Change password" there still demands the current password
+  (circular); the viable manual lane remains Accounts Center →
+  Password and security → "Forgot your password?" watching for an
+  EMAIL-code option (not SMS) — fetch the code via mail-code-fetch/Gmail.
