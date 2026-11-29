@@ -489,6 +489,7 @@ asserts every live route appears here — regenerate this file when adding route
 - `/api/v1/ops/services/{name}/action` — POST
 - `/api/v1/ops/services` — GET
 - `/api/v1/ops/session-heal` — POST
+- `/api/v1/ops/social-lookup` — GET
 - `/api/v1/ops/tiktok-audit` — PUT
 - `/api/v1/ops/watchers/due` — GET
 - `/api/v1/ops/watchers/sync` — POST
