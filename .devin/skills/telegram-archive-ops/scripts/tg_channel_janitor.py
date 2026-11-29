@@ -68,14 +68,26 @@ def _env(key):
     return os.environ.get(key)
 
 
-def _pg():
+def _pg(retries: int = 3):
+    import time
+
     import psycopg
     user, pw = _env("SOCIAL_POSTGRES_USER"), _env("SOCIAL_POSTGRES_PASSWORD")
     db = _env("SOCIAL_POSTGRES_DB") or "social_automation"
-    if user and pw:
-        return psycopg.connect(
-            f"postgresql://{user}:{pw}@127.0.0.1:5433/{db}", autocommit=True)
-    return None
+    if not (user and pw):
+        return None
+    last = None
+    for attempt in range(retries):
+        try:
+            return psycopg.connect(
+                f"postgresql://{user}:{pw}@127.0.0.1:5433/{db}", autocommit=True)
+        except psycopg.OperationalError as exc:
+            # transient PG windows (engine flaps, restart ripple): the 04:30
+            # 2026-11-28 cron run crashed here AFTER completing its cleanup —
+            # "server closed the connection unexpectedly". Retry with backoff.
+            last = exc
+            time.sleep(5 * (attempt + 1))
+    raise last
 
 
 def _norm_chat(s) -> str:
