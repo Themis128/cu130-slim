@@ -95,7 +95,7 @@ async def _api_comment(action, db) -> dict | None:
         from app.models.social_account import SocialAccount
         from app.services.linkedin_api import LinkedInAPIClient
 
-        reply_to = (action.meta_data or {}).get("reply_to_comment")
+        reply_to = (getattr(action, "meta_data", None) or {}).get("reply_to_comment")
         if reply_to:
             # Community reply — posts AS THE ORG PAGE under our own post
             # (w_organization_social_feed). Replying to comments on our
@@ -169,7 +169,7 @@ async def _guard_comment(action, db) -> str | None:
         return "malformed draft"
     action.comment_draft = draft
     source, pinned = "", None
-    reply_ctx = (action.meta_data or {}).get("commenter_text")
+    reply_ctx = (getattr(action, "meta_data", None) or {}).get("commenter_text")
     if db is not None:
         try:
             from sqlalchemy import select

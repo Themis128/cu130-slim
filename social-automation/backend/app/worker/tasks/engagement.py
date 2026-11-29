@@ -42,7 +42,7 @@ async def _preflight_comment(action, db) -> str | None:
     if draft != action.comment_draft:
         action.comment_draft = draft
     cand = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == action.target_post_id))).scalars().first()
-    source = (action.meta_data or {}).get("commenter_text") or getattr(cand, "post_text", "") or ""
+    source = (getattr(action, "meta_data", None) or {}).get("commenter_text") or getattr(cand, "post_text", "") or ""
     pinned = (getattr(cand, "meta_data", None) or {}).get("pinned_media")
     ok, reason = groundedness_check(draft, source, pinned_media=pinned)
     if not ok:
@@ -180,7 +180,7 @@ async def _run(limit: int):
             from app.services.engagement import classify_vector, min_draft_score, quality_gate
 
             vector, override = classify_vector(cand.author_name + " " + cand.author_handle, cand.post_text)
-            reply_ctx = (a.meta_data or {}).get("commenter_text")
+            reply_ctx = (getattr(a, "meta_data", None) or {}).get("commenter_text")
             if reply_ctx:
                 # Buying-signal reply — drafted against the commenter's own
                 # words, not the post body, and posted as the org page.

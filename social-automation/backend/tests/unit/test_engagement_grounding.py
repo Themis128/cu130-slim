@@ -352,7 +352,8 @@ async def test_dispatch_skips_ungrounded_stored_draft(monkeypatch):
     assert bad.status == "skipped"
     assert bad.comment_draft is None
     assert bad.meta_data["skip_reason"].startswith("ungrounded:")
-    assert BAD_COMMENT in bad.meta_data["rejected_draft"]
+    # stored draft is normalized (em-dash -> comma) before audit
+    assert BAD_COMMENT.replace("latency—good", "latency, good") in bad.meta_data["rejected_draft"]
     assert out["failed"]
 
 
@@ -402,7 +403,7 @@ async def test_dispatch_draft_ungrounded_retries_then_skips(monkeypatch):
     assert a.status == "skipped"
     assert a.comment_draft is None
     assert a.meta_data["skip_reason"].startswith("ungrounded:")
-    assert a.meta_data["rejected_draft"] == BAD_COMMENT
+    assert a.meta_data["rejected_draft"] == BAD_COMMENT.replace("latency—good", "latency, good")
     assert slack.await_count == 0
 
 
