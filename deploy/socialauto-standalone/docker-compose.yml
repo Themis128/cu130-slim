@@ -273,6 +273,8 @@ services:
       - MINIO_SECURE=false
       - LOKI_URL=${LOKI_URL:-http://192.168.1.200:30100}
       - LOKI_PUSH_URL=${LOKI_PUSH_URL:-http://192.168.1.200:30100}
+    volumes:
+      - ../../notebooks:/notebooks
     extra_hosts:
       - host.docker.internal:host-gateway
       # mail.cloudless.gr has a valid LE cert but no public :587 —
