@@ -180,7 +180,7 @@ def main() -> int:
     print(f"\n5-SECOND PROFILE TEST — {len(results)} accounts\n")
     for r in results:
         if "error" in r:
-            print(f"  {r['platform']:<10} @{r['username']:<22} ERROR: {r['error']}")
+            print(f"  {r['platform']:<10} @{str(r.get('username') or '?'):<22} ERROR: {r['error']}")
             continue
         fails = [k for k, v in r["checks"].items() if not v]
         vis = r["vision"]

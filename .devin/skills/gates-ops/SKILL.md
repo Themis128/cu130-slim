@@ -9,7 +9,7 @@ S22+, or the GitHub pipeline. Never prints secrets.
 | #786 WhatsApp Cloud API terms | `cdp_click.py "https://business.facebook.com/wa/manage/home/" "Accept|Agree"` | debug Chrome open + logged in |
 | #785 Meta evidence upload | `cdp_click.py <console-url> "Upload|Continue"` | same |
 | X re-auth approve | `cdp_click.py <oauth-url> "Authorize|Approve"` | same |
-| #789 TikTok website edit | `tiktok_profile_edit.py https://cloudless.gr` | S22+ USB-connected (ADB) |
+| #789 TikTok profile link | `tiktok_profile_edit.py probe` → manual row tap | S22+ ADB + one real-finger tap |
 | #793/#794/#795 approvals | `gate_check.py` + reply `approve`/`done` on the issue | one word |
 | #788 IG password rotation | `social-profile-update`'s session_bootstrap + new `INSTAGRAM_PASSWORD` in .env | edit one secret |
 
@@ -34,11 +34,22 @@ Drives the user's real logged-in Chrome (CDP :9222): navigates, finds a
 button/link whose text matches the regex, clicks it, reports what happened.
 Needs `websocket-client` on Windows python and the debug Chrome running.
 
-## tiktok_profile_edit.py <url>
+## tiktok_profile_edit.py
 
-ADB (S22+): opens TikTok → profile → Edit profile → website field → Save.
-Runs `adb shell` taps/text-input at known-good coordinates; screenshots
-before/after into /tmp for verification. App-side only surface.
+ADB (S22+) TikTok profile-edit driver — node-driven (uiautomator dump), not
+fixed coordinates. Commands: `probe` (node map of current screen),
+`open-edit [handle]` (deep-link → bio tap → ProfileEditActivity, with
+force-stop retry when TikTok restores drafts/watch surfaces), `set-website
+<url>`.
+
+Verified 2026-11-30 on @cloudless.gr (business profile): the CURRENT edit UI
+has NO "Website" field — only photo/header/Name/Username/Bio + an "Others"
+section of link rows (TikTok Studio, Business Suite) below the fold. Row
+taps and their ⋮ Menu taps are INERT to injected `input tap` (real-finger
+taps may still open the sheet). The add-link affordance lives in TikTok
+Studio / business.tiktok.com, not this screen — see `tiktok-verification`
+for the sidecar DOM path. `set-website` fills the field on older consumer
+UI builds and otherwise prints the manual path.
 
 ## Consolidated remaining-input map (2026-10-29)
 

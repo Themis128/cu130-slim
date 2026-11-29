@@ -211,3 +211,42 @@ Response ladder:
 4. Requeue the publishes that failed during the window — media assets
    persist; `publish_retry`/`media_heal` pick them up once the account
    row is `active` again (`account_truth.py` verifies).
+
+## Meta Account password reset — 2026-11-30 findings
+
+The Meta **Account** password (Accounts Center → Password and security) is
+ONE credential shared by Facebook, Instagram, Threads and WhatsApp — it is
+NOT the IG-native password and NOT any per-app password. When it changes,
+every stored lane dies at once (matches the multi-row `190/460 session
+invalidated` signature above).
+
+Recovery ladder that was exercised live:
+
+1. **FB app session alive → password reset without knowing old password.**
+   FB app → Menu → Settings & privacy → Settings → Accounts Center →
+   Password and security → Change password → "Forgot your password?".
+   Reset code arrives by EMAIL (Gmail lane reads it automatically). The
+   in-form "Forgot" link can bounce to the FB login screen (circular) —
+   the working entry is the Accounts Center path, and a full app
+   logout/re-login may be needed first.
+2. **Video selfie PASSED ≠ session minted.** IG recovery accepted the
+   selfie and advanced to SMS verify; SMS to the Greek mobile never
+   arrived (carrier-side, VPN-independent). Auto phone-call lane also
+   failed. WhatsApp lane dead because WhatsApp on the phone was never
+   registered (stuck at "Verifying your number").
+3. **Passkey**: a `accounts.meta.com` passkey existed in Google Password
+   Manager but the IG recovery flow reported "The passkey is no longer
+   available" — Samsung Pass offered a passkey for the phone number,
+   fingerprint fired, Meta rejected it.
+4. **Google Password Manager audit**: contained only the stale
+   `qw12as34` for facebook.com — the vault was NOT the source of truth.
+   The Meta Account password had been changed on 2026-11-29 (Accounts
+   Center shows "Updated Nov 29, 2026") invalidating every stored copy.
+5. **Untested lanes still open**: "Log in with Facebook" inside the IG
+   recovery verify step (rides the live FB app session, zero
+   password/SMS); facebook.com web login "Use passkey" in phone Chrome
+   (CDP lane, `phone-web-auth-ops`).
+6. **After reset**: write the new Meta Account password to ALL stores —
+   `social_secrets` (`FACEBOOK_PASSWORD`/`FB_PASSWORD`/`INSTAGRAM_PASSWORD`
+   as applicable), root `.env` AND `deploy/socialauto-standalone/.env`
+   (env parity — `env_parity_check.py`), and Google Password Manager.
