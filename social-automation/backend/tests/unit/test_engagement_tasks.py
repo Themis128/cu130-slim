@@ -230,10 +230,7 @@ async def test_dispatch_full_sweep(monkeypatch):
                 [],  # stale human-gate expiry query (none in this fixture)
                 [],  # hi-score repost query (none in this fixture)
                 [drafted, long_draft, no_cand, empty],
-                [cand_li],
-                [cand_m],
-                [],
-                [cand_t],
+                [cand_li, cand_m, cand_t],  # single cand_by_post prefetch
                 [],  # unmarked-'approved' count query
                 [ok_like, skip_like, fail_like, no_actor],
             ]
@@ -393,8 +390,11 @@ async def test_gate_ping_skips_undrafted_and_truncates(monkeypatch):
                 [],  # stale human-gate expiry query
                 [],  # hi-score repost query
                 [exact, blank],
-                [_row_cand(platform="linkedin", post_id="p1")],
-                [_row_cand(platform="linkedin", post_id="p2")],
+                [
+                    _row_cand(platform="linkedin", post_id="p1"),
+                    _row_cand(platform="linkedin", post_id="p2"),
+                ],  # single cand_by_post prefetch
+                [],  # unmarked-'approved' count query
                 [],
             ]
         ),
