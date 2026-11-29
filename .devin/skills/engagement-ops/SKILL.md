@@ -57,6 +57,29 @@ Files: `services/engagement.py`, `models/engagement.py`,
   re-runs in dispatch and inside `linkedin_actor` before posting.
 - `normalize_llm_comment` unwraps `{"comment": ...}` JSON / code-fence /
   `Comment:`-label LLM output before it is stored or posted.
+- `comment_style_check` (engagement_grounding.py) gates *voice*, not
+  facts — rejects em/en dashes + canned openers ("I love", "Great point",
+  "Spot on", "This resonates", "Well said", "magic happens", …). Runs in
+  the draft retry loop, `_preflight_comment`, and `linkedin_actor`'s
+  `_guard_comment` — no lane can post slop (LinkedIn demotes auto-comment
+  style since Feb-2026; 2026-11-28 incident: three JSON-wrapped slop
+  drafts reached live comments pre-guard, deleted via the lane below).
+
+## Deleting our own LinkedIn comments (verified 2026-12-01)
+
+- **Canonical lane: `/in/<me>/recent-activity/comments/` on the sidecar.**
+  Post permalinks redirect-loop; `GET /rest/socialActions/{urn}/comments`
+  403s. The activity page renders every own comment inline with a
+  `View more options for <name>’ comment` menu (typographic `’` — match
+  on `View more options for`, never the apostrophe).
+- `/debug/eval` wraps `expr` in an async fn body — needs an explicit
+  `return`; `await` works.
+- Synthetic `.click()` is ignored on dropdown items — dispatch
+  `pointerdown→mousedown→pointerup→mouseup→click` MouseEvents. Delete on
+  this surface is **instant, no confirm dialog** — verify by recounting
+  comment text, not by waiting for a modal.
+- The comments tab re-renders a comment under multiple card groups — the
+  same text appears 2-5×; recount body text, don't count menu buttons.
 
 ## Human gates
 

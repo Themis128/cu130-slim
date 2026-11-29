@@ -5274,3 +5274,29 @@ Follow-ups:
   directive 2026-11-29: "forget meta" — no re-auth attempted. Revisit
   only on explicit request (fb_recover_drive.py passwordless lane +
   TOTP secrets exist).
+
+## 2026-12-01 — LI comment cleanup: JSON-wrapped slop deleted
+
+- [x] **3 acted comments carried raw `{"comment": "..."}` envelopes**
+  (Nov-28 11:45 UTC batch — drafts stored pre-`normalize_llm_comment`
+  era; the deployed image already normalizes at draft-store,
+  `_preflight_comment`, AND `linkedin_actor._guard_comment`). All 3
+  deleted live via `/in/baltzakis-themis/recent-activity/comments/` on
+  the sidecar — the canonical own-comment-delete lane (post permalinks
+  redirect-loop; socialActions REST reads 403). Rows annotated
+  `meta_data.removed_on_platform`. Runbook + UI mechanics (pointer-event
+  sequence, instant-delete no-dialog, typographic-`’` aria-label,
+  multi-render counting) documented in `engagement-ops`.
+- [x] **Voice gate closed end-to-end** — `comment_style_check` bans
+  em/en dashes + canned openers; wired into draft retry loop,
+  `_preflight_comment`, AND `_guard_comment` (last-line — no lane
+  bypasses). PR #2874; CI fixture fix: two tests carried em-dash
+  drafts themselves.
+- [ ] **PR #2874 (engagement-dmr-resilience)** — DMR-timeout draft-skip
+  + style gate; auto-merge armed, awaiting CI green.
+- [ ] **watch: re-enable `LINKEDIN_SCRAPE_PAUSED`** — keep messenger/
+  invites/session-poll beats off until the healed session proves
+  stable (~1d+ of clean feed navigations).
+- [ ] **8 pending_human_gate comments with empty drafts** — awaiting
+  DMR draft passes (beat `*/10m` retries; drafts now normalize+style-
+  gated before storing).
