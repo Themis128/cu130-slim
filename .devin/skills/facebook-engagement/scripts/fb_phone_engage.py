@@ -158,19 +158,36 @@ def already_liked(d) -> bool:
 
 
 def like_post(d, dry: bool) -> bool:
-    """Double-tap the post media; verify 'Reacted: Like' afterwards."""
-    pt = find_photo_bounds(d)
-    if not pt:
-        return False
-    cx, cy = pt
+    """Like the visible post; verify 'Reacted: Like' afterwards.
+
+    Preferred path: tap the 'Like button' action node — present on feed
+    cards AND post-detail views, works in both personal and Page
+    context. Double-tap on media is the fallback: in Page context it
+    opens the post viewer instead of liking (verified 2026-11-29).
+    """
+    h = d.dump_hierarchy()
+    m = re.search(
+        r'content-desc="Like button[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        h,
+    )
+    double_tap = False
+    if m:
+        x1, y1, x2, y2 = map(int, m.groups())
+        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    else:
+        pt = find_photo_bounds(d)
+        if not pt:
+            return False
+        cx, cy = pt
+        double_tap = True
     if dry:
-        print(f"[dry] would double-tap like at {cx},{cy}")
+        print(f"[dry] would {'double-tap' if double_tap else 'tap Like button'} at {cx},{cy}")
         return True
-    d.double_click(cx, cy)
-    time.sleep(1.5)
-    # scroll slightly to force the action bar into view, then confirm
-    d.swipe(540, 1500, 540, 1300, 0.2)
-    time.sleep(1.5)
+    if double_tap:
+        d.double_click(cx, cy)
+    else:
+        d.click(cx, cy)
+    time.sleep(2.0)
     ok = already_liked(d)
     print(f"like -> {'OK' if ok else 'unconfirmed'}")
     return ok
