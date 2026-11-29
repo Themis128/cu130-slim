@@ -5292,11 +5292,12 @@ Follow-ups:
   `_preflight_comment`, AND `_guard_comment` (last-line — no lane
   bypasses). PR #2874; CI fixture fix: two tests carried em-dash
   drafts themselves.
-- [ ] **PR #2874 (engagement-dmr-resilience)** — DMR-timeout draft-skip
-  + style gate; auto-merge armed, awaiting CI green.
-- [ ] **watch: re-enable `LINKEDIN_SCRAPE_PAUSED`** — keep messenger/
-  invites/session-poll beats off until the healed session proves
-  stable (~1d+ of clean feed navigations).
+- [x] **PR #2874 merged + DEPLOYED** — DMR-timeout draft-skip + style
+  gate live in worker image (comment_style_check in all 3 files verified
+  post-recreate).
+- [x] **`LINKEDIN_SCRAPE_PAUSED=false` re-enabled** (>1d clean:
+  has_session + page_ok + zero rate-limit re-arms; messenger/invites/
+  session-poll/newsletter beats restored in worker+beat).
 - [ ] **8 pending_human_gate comments with empty drafts** — awaiting
   DMR draft passes (beat `*/10m` retries; drafts now normalize+style-
   gated before storing).
