@@ -84,3 +84,39 @@ password lane, use this instead):
   code across sends in one recovery session — a bounce to the picker
   means the submit failed, not that the code is stale; `SINCE 15min`
   doveadm search + grep `[0-9]{8}` on the newest uid gets it.
+
+## fb_login_via_ddmcp.py — credential login through the toolbox playwright
+
+Alternate lane for when the debug Chrome is RAM-starved (renderer dies on
+FB's React login repeatedly — 2026-11-29: host at ~1.8GB free, every CDP
+eval dropped mid-page). The DD MCP toolbox's playwright server runs
+browser-side inside Docker and rendered the full flow cleanly.
+
+- Boots `dd_mcp_daemon` (dd-mcp-toolbox skill, ~2.5min boot), navigates
+  /login, dismisses the consent overlay, fills FB_LOGIN_ID + password,
+  submits, polls the 2FA interstitial for a code field (fills
+  META_TOTP_SECRET-derived pyotp code) or device-approval navigation, then
+  dumps c_user/xs/fr/datr/sb cookies. ONE session — the playwright
+  browser dies with the gateway connection.
+- `--dump-cookies PATH` writes the session jar for injection via
+  fb_session_heal.py's cookie-store helpers.
+
+## New gate findings (2026-11-29, playwright lane)
+
+- **/two_step_verification/authentication/?encrypted_context=... renders
+  BLANK for 40s+ in BOTH lanes** — it is FB's device-approval hold ("Was
+  this you?" push to the trusted phone), not a broken page. No code input
+  ever appears there. Poll the URL for resolution or approve on the phone
+  (FB app → ☰ → Settings & privacy → Password and security → Login
+  alerts / "Where you're logged in").
+- **`/two_step_verification/two_factor/` direct-nav = "Not Found"** — the
+  TOTP form is bound to the authentication/ interstitial's context; you
+  can't shortcut past the hold.
+- **Consent overlay swallows the submit**: "Decline optional cookies" /
+  "Only allow essential cookies" sits ABOVE the Log in button —
+  `elementFromPoint` on the button returns the overlay. Dismiss first or
+  every click/Enter/JS-submit silently no-ops.
+- Identifier confirmed: `+306977777838` works; both gmail and
+  tbaltzakis@cloudless.gr get "isn't connected to an account".
+- **mbasic.facebook.com is retired** (redirects to www; requests lane
+  needs FB's encrypted token flow — abandoned).

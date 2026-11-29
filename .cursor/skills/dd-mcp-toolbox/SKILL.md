@@ -1,0 +1,92 @@
+---
+name: dd-mcp-toolbox
+description: >-
+  Drive the Docker Desktop MCP Toolkit from WSL — the persistent stdio
+  gateway driver (78 tools: github-official, playwright, context7, resend),
+  the direct single-server bypass for when the secrets engine wedges, and
+  the PR-sweep runner. Use when the IDE's mcp-docker handle is dead, when
+  batch toolbox calls are needed in one session, or when gateway secret
+  resolution hangs. Complements docker-mcp-ops (which covers WSL↔Windows
+  profile sharing) — this skill is the runtime driver layer.
+---
+
+# DD MCP toolbox — runtime drivers
+
+`docker-mcp-ops` explains *why* the shared profile works; this skill is
+*how to actually drive it* from scripts.
+
+## The one rule that matters
+
+**The gateway is per-connection.** `docker.exe mcp gateway run` serves
+stdio; when your process exits or the pipe closes, the gateway dies and
+all per-server state (including the playwright browser) resets. Batch
+every tool call for a task inside ONE process.
+
+## scripts/dd_mcp_daemon.py — gateway driver
+
+```python
+import sys; sys.path.insert(0, ".../dd-mcp-toolbox/scripts")
+from dd_mcp_daemon import connect
+
+g = connect(profile="github")          # boots gateway + initialize (~2.5 min!)
+g.tool_text("github-official__list_pull_requests",
+            {"owner": "Themis128", "repo": "cu130-slim", "state": "open"})
+```
+
+Gotchas (learned the hard way):
+
+- **Boot is ~2.5 min** — the gateway enumerates the full 313-server catalog
+  before answering `initialize`. Always `timeout>=300` on that call.
+- Tool names are `server__tool` prefixed: `github-official__update_pull_request_branch`,
+  `playwright__browser_run_code_unsafe`.
+- `DOCKER_HOST=tcp://localhost:2375` (dockersock-bridge) — set automatically.
+- If boot hangs past 5 min, suspect the **`/mnt/c` 9p fsbridge** — it kills
+  the Windows-side `docker.exe` spawn mid-boot. `ls /mnt/c` to verify; it
+  self-recovers, then retry (wsl-fsbridge-ops has the heal procedure).
+
+## scripts/direct_server_mcp.py — secrets-engine bypass
+
+When Docker Desktop's secrets resolver is wedged (gateway tools hang,
+`docker mcp secret` fails), spawn the catalog image directly — secrets
+come from env vars you pass, engine doesn't need the secrets store:
+
+```python
+from direct_server_mcp import connect_github, DirectMcp
+
+g = connect_github(pat)                     # github-mcp-server, ~seconds
+g.tool_text("list_pull_requests", {...})    # names UNPREFIXED
+
+# or any image:
+DirectMcp(image="mcp/context7:latest", env={})
+```
+
+Differences: unprefixed tool names, instant boot, `--rm` container tied to
+the process. Get the PAT from `GITHUB_TOKEN` in `.env` — never print it.
+
+## scripts/pr_sweep_toolbox.py — PR treadmill via toolbox
+
+```bash
+cd ~/cu130-slim
+GITHUB_TOKEN=$(grep -oP '^GITHUB_TOKEN=\K.*' .env) \
+  python3 .devin/skills/dd-mcp-toolbox/scripts/pr_sweep_toolbox.py [--direct]
+```
+
+Lists open PRs → `pull_request_read` `get_status` per PR →
+`update_pull_request_branch` on every non-failing one. `--direct` takes
+the bypass lane. `gh` CLI remains the preferred sweep when healthy; this
+is for when the user asks for the toolbox explicitly or `gh` auth is off.
+
+## playwright lane patterns
+
+- `playwright__browser_run_code_unsafe` takes `{"code": "async (page) => {...}"}`
+  — return `JSON.stringify(obj)` and parse it back.
+- Use real locators (`page.getByRole`, `input[name=email]`), NOT aria-refs
+  from `browser_snapshot` — refs flake on 5s timeouts.
+- `browser_navigate` first for heavy pages; `run_code_unsafe`'s default
+  nav timeout is tighter.
+- Browser resets between sessions — never split a login flow across runs.
+
+## Verified toolbox (2026-11-29, profile `github`)
+
+github-official (44 tools) · playwright (23) · context7 (2) ·
+resend send-email · 8 gateway meta-tools.
