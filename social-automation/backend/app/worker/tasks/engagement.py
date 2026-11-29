@@ -7,8 +7,7 @@ import re
 from datetime import UTC, datetime
 
 from celery import shared_task
-from sqlalchemy import or_, select
-from sqlalchemy.exc import InterfaceError
+from sqlalchemy import select
 
 from app.worker._async import task_session
 
@@ -59,7 +58,6 @@ def dispatch_engagements(self, limit: int = 10):
 
 
 async def _run(limit: int):
-    from app.core.config import get_settings
     from app.models.engagement import EngagementAction, EngagementCandidate
     from app.services.dmr import call_dmr_chat
     from app.services.engagement import (
@@ -150,27 +148,15 @@ async def _run(limit: int):
             (
                 await db.execute(
                     select(EngagementAction)
-                    .where(EngagementAction.action == "comment", or_(EngagementAction.comment_draft.is_(None), EngagementAction.comment_draft == ""), EngagementAction.status == "pending_human_gate")
+                    .where(EngagementAction.action == "comment", EngagementAction.comment_draft.is_(None), EngagementAction.status == "pending_human_gate")
                     .limit(limit)
                 )
             )
             .scalars()
             .all()
         )
-        # Prefetch every candidate up front — the DMR waits below idle the
-        # DB connection long enough for asyncpg to reap it; a dead conn then
-        # kills the whole pass (2026-12-01 InterfaceError incident).
-        cand_by_post = {
-            c.post_id: c
-            for c in (
-                await db.execute(
-                    select(EngagementCandidate).where(EngagementCandidate.post_id.in_([a.target_post_id for a in drafts_needed]))
-                )
-            ).scalars().all()
-        } if drafts_needed else {}
-        row_state: list = []
         for a in drafts_needed:
-            cand = cand_by_post.get(a.target_post_id)
+            cand = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == a.target_post_id))).scalars().first()
             if not cand:
                 continue
             from app.services.engagement import classify_vector, min_draft_score, quality_gate
@@ -200,10 +186,8 @@ async def _run(limit: int):
                     resp = await call_dmr_chat(
                         prompt + hint,
                         platform="linkedin",
-                        model_override=get_settings().DMR_MID_MODEL,
                         temperature=0.6,
                         max_tokens=120,
-                        timeout=120,
                     )
                 except Exception as exc:
                     # DMR down/cold-loading must not abort dispatch — a failed
@@ -244,17 +228,7 @@ async def _run(limit: int):
                     a.status = "skipped"
                     a.comment_draft = None
                     logger.info("engagement draft failed grounding: %s post=%s", ground_reason, a.target_post_id)
-            row_state.append((a, a.status, a.comment_draft, a.meta_data))
-        try:
-            await db.commit()
-        except InterfaceError:
-            # The DMR waits reaped the connection mid-loop — rollback
-            # restores a live one; row state is re-applied and committed.
-            logger.warning("engagement draft commit lost DB conn — retrying")
-            await db.rollback()
-            for obj, st, dr, md in row_state:
-                obj.status, obj.comment_draft, obj.meta_data = st, dr, md
-            await db.commit()
+        await db.commit()
 
         # real-time per-item gate pings — dedicated channel webhook with
         # native deep links (platform:// schemes open the mobile app)
@@ -370,61 +344,50 @@ async def _run(limit: int):
         )
         done, failed = [], []
         for r in rows:
-            try:
-                actor = actors.get(r.platform)
-                if not actor:
-                    r.status = "pending_actor"
-                    failed.append(f"{r.platform}:no-actor")
-                    continue
-                # Human gate: with COMMENT_REQUIRE_APPROVAL on (default), gated
-                # actions only reach an actor when a human approved them via
-                # POST /engagement/{id}/approve (stamps meta_data.approved_via).
-                if comment_require_approval() and r.action in ("comment", "repost", "duet_flag") and (r.meta_data or {}).get("approved_via") != "human":
-                    r.status = "pending_human_gate"
-                    continue
-                # 'approved' is human-only — belt-and-braces guard behind the
-                # SQL filter above so an unmarked row can never reach an actor.
-                if r.status == "approved" and (r.meta_data or {}).get("approved_via") != "human":
-                    continue
-                # Last-line draft guard: normalise stored wrappers and re-check
-                # grounding against the source post before any actor posts it.
-                if r.action == "comment" and r.comment_draft:
-                    guard_reason = await _preflight_comment(r, db)
-                    if guard_reason:
-                        md = dict(r.meta_data or {})
-                        md["skip_reason"] = guard_reason
-                        md["rejected_draft"] = r.comment_draft
-                        r.meta_data = md
-                        r.status = "skipped"
-                        r.comment_draft = None
-                        failed.append(f"{r.target_author}:{guard_reason[:60]}")
-                        continue
-                res = await actor(r, db)
-                if res.get("ok"):
-                    r.status = "acted"
-                    r.acted_at = datetime.now(UTC)
-                    done.append(f"{r.platform}:{r.action}@{r.target_author}")
-                else:
+            actor = actors.get(r.platform)
+            if not actor:
+                r.status = "pending_actor"
+                failed.append(f"{r.platform}:no-actor")
+                continue
+            # Human gate: with COMMENT_REQUIRE_APPROVAL on (default), gated
+            # actions only reach an actor when a human approved them via
+            # POST /engagement/{id}/approve (stamps meta_data.approved_via).
+            if comment_require_approval() and r.action in ("comment", "repost", "duet_flag") and (r.meta_data or {}).get("approved_via") != "human":
+                r.status = "pending_human_gate"
+                continue
+            # 'approved' is human-only — belt-and-braces guard behind the
+            # SQL filter above so an unmarked row can never reach an actor.
+            if r.status == "approved" and (r.meta_data or {}).get("approved_via") != "human":
+                continue
+            # Last-line draft guard: normalise stored wrappers and re-check
+            # grounding against the source post before any actor posts it.
+            if r.action == "comment" and r.comment_draft:
+                guard_reason = await _preflight_comment(r, db)
+                if guard_reason:
                     md = dict(r.meta_data or {})
-                    md["last_error"] = _redact_error(res.get("error", "?"))
-                    if res.get("skip"):
-                        md["skip_count"] = int(md.get("skip_count") or 0) + 1
-                        r.status = "failed" if md["skip_count"] >= 12 else "pending_actor"
-                    else:
-                        r.status = "failed"
+                    md["skip_reason"] = guard_reason
+                    md["rejected_draft"] = r.comment_draft
                     r.meta_data = md
-                    failed.append(f"{r.target_author}:{res.get('error', '?')[:60]}")
-            except InterfaceError:
-                # DMR/sidecar waits idle the pooled conn until asyncpg reaps
-                # it — rollback clears the dead conn and the row retries on
-                # the next beat instead of killing the whole pass.
-                await db.rollback()
-                failed.append(f"{r.target_author}:db-conn-lost")
-        try:
-            await db.commit()
-        except InterfaceError:
-            await db.rollback()
-            logger.warning("engagement dispatch commit lost DB conn — row states retry next pass")
+                    r.status = "skipped"
+                    r.comment_draft = None
+                    failed.append(f"{r.target_author}:{guard_reason[:60]}")
+                    continue
+            res = await actor(r, db)
+            if res.get("ok"):
+                r.status = "acted"
+                r.acted_at = datetime.now(UTC)
+                done.append(f"{r.platform}:{r.action}@{r.target_author}")
+            else:
+                md = dict(r.meta_data or {})
+                md["last_error"] = _redact_error(res.get("error", "?"))
+                if res.get("skip"):
+                    md["skip_count"] = int(md.get("skip_count") or 0) + 1
+                    r.status = "failed" if md["skip_count"] >= 12 else "pending_actor"
+                else:
+                    r.status = "failed"
+                r.meta_data = md
+                failed.append(f"{r.target_author}:{res.get('error', '?')[:60]}")
+        await db.commit()
         return {"scored": len(fresh), "drafted": len(drafts_needed), "dispatched": done, "failed": failed}
 
 

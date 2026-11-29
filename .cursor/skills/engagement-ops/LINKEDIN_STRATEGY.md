@@ -28,6 +28,14 @@ ingest produced mostly random international tech connections — not ICP.
 The fix below shifts targeting weight to the two layers that carry real
 buyers.
 
+**Member-content mix (audit 2026-11-30)**: the ~3.5 posts/week member
+cadence is on target, but the last posts skew offer-pitch ("I help small
+teams…") over the value-first rotation the MSP playbook prescribes —
+client-question, problem-fixed, checklist, opinion, market take. One
+Greek-ecosystem share (Project Future) and one personality+insight post
+(GTA-6/cloud bills) were the right shape. Rebalance toward ~80% value /
+~20% offer; the founder profile does the converting, not the pitch.
+
 ## Targeting — three audiences (researched)
 
 Per 2026 B2B engagement guidance, comments/reactions land where buyers
@@ -88,6 +96,7 @@ profile repeatedly (page-view = LinkedIn's own intent signal).
 | `linkedin_community` (*/2h) | **Reply to comments on OUR posts** — buying signals land here first; spam hide + lead/question alerts |
 | `linkedin_messenger` / DM lane | Conversation stage — InMail/DM replies; the audit CTA handoff |
 | `linkedin_invites` / `li_connect.py` | ICP connect requests — the pipeline builder; paused during restriction |
+| `linkedin_invite_outreach` (daily, 5/day) | Cold prospecting — keyword people-search + paced invites. Keywords retargeted 2026-11-30 to Greek SMB owner titles (Greek + English); note sells "whole digital presence, no IT dept", not platform guides |
 | `linkedin_leads_sync` + lead routing | People who raised hands (Lead Gen Forms) → nurture; the engagement→CRM writeback |
 | `linkedin_intel` (Ad Library watch) | What competitors/ecosystem advertise → content + target-post intelligence |
 | `linkedin_ads_*` + `linkedin_lead_boost` | Paid amplification of winning organic posts — boost after engagement proves a post |
