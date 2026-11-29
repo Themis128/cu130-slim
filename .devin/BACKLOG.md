@@ -5249,11 +5249,13 @@ Follow-ups:
   `ops_watchers` during the LinkedIn restriction; flip back on
   (`ops_ctl watchers toggle celery-engagement-ingest-li-feed on`) once
   the sidecar circuit clears AND stays clear, else feed ingest starves.
-- [ ] **watch: PR #2852 merged → worker redeploy** — groupPost comment
-  fallback is on master (verified merged 2026-11-29 ~15:3x) but needs the
-  baked image rebuilt + `social-worker-default` recreated (standalone
-  compose is image-only, `pull_policy: never`; CI build-and-push +
-  `compose pull` + recreate downstream).
+- [x] **PR #2852 merged + DEPLOYED** — groupPost comment fallback
+  verified live in the recreated `social-worker-default` image
+  (linkedin_actor.py:125-130 present) after the 13:35 UTC build-and-push
+  + compose pull wave (2026-11-29 ~15:4x EET). The container "churn"
+  this session was the deploy treadmill working as designed — merges →
+  build → pull → recreate waves; `Created` wedges converge via
+  compose-healer within ~2 min.
 - [ ] **watch: x_web daily cap** — 4/5 slots used 2026-11-28; deferred
   twitter target `faec6612` auto-publishes at next free slot (~18:53 UTC).
   X API credits still $0 — x_web/browser-bridge are the only lanes.
