@@ -166,14 +166,27 @@ def like_post(d, dry: bool) -> bool:
     opens the post viewer instead of liking (verified 2026-11-29).
     """
     h = d.dump_hierarchy()
-    m = re.search(
-        r'content-desc="Like button[^"]*"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+    # candidate post-like buttons: exclude comment like-buttons
+    # ("...react to the comment") and already-pressed ones (tapping an
+    # active like UNLIKES the post — observed 2026-11-29: 14 unconfirmed
+    # taps were toggle-offs/ misses on pressed/comment buttons)
+    cands = []
+    for m in re.finditer(
+        r'content-desc="(Like[^"]*)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
         h,
-    )
+    ):
+        desc = m.group(1)
+        low = desc.lower()
+        if ("comment" in low or "pressed" in low or "unlike" in low
+                or "change reaction" in low or "reacted" in low):
+            continue
+        x1, y1, x2, y2 = map(int, m.groups()[1:])
+        cy = (y1 + y2) // 2
+        cands.append((abs(cy - 1200), (x1 + x2) // 2, cy))
     double_tap = False
-    if m:
-        x1, y1, x2, y2 = map(int, m.groups())
-        cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
+    if cands:
+        cands.sort()
+        _, cx, cy = cands[0]
     else:
         pt = find_photo_bounds(d)
         if not pt:
