@@ -86,7 +86,17 @@ Suggested cron (user): `*/30 * * * * python3 .../docker_engine_guard.py --alert`
    `/usr/local/bin/dd-user-distro-proxy` — never point ExecStart back
    into `/mnt/wsl/docker-desktop/`. If ETXTBSY recurs, check for other
    processes holding files under that mount.
-6. Everything else → `wsl-docker-doctor` skill (`fix` ladder L1–L4).
+6. **Wedged restart / duplicate backend** (seen 2026-11-29): a timed-out
+   `docker desktop restart` leaves TWO competing `com.docker.backend`
+   processes — `desktop status` claims "running" but `backend.sock` and
+   the engine pipe never appear, and `desktop restart` itself wedges on
+   the running procs. Fix = kill the whole DockerDesktop process tree
+   and cold-start: `scripts/dd_restart.ps1` (vendored; synced to
+   `C:\Users\tbaltzakis\devin-scripts\dd-restart.ps1` by the heal).
+   `backend_dead_heal.sh` detects this class (duplicate backend procs,
+   or status=running with dead sockets >10m) and runs it, same
+   cooldown/budget bookkeeping as the restart lane.
+7. Everything else → `wsl-docker-doctor` skill (`fix` ladder L1–L4).
 
 ## History
 
@@ -101,3 +111,8 @@ Suggested cron (user): `*/30 * * * * python3 .../docker_engine_guard.py --alert`
   `/usr/local/bin/dd-user-distro-proxy` (a copy) so DD can always
   overwrite the original. Guard caught it live via `engine-down` +
   `distro-services-missing`.
+- 2026-11-29: `docker desktop restart` timed out on running processes →
+  duplicate `com.docker.backend` (old wedged + new) competed; status
+  claimed "running" with dead sockets. Manual fix = tree-kill +
+  cold-start (`dd_restart.ps1`); `backend_dead_heal.sh` extended to
+  detect and heal this class automatically.

@@ -9,6 +9,14 @@
 # errors. The only remediation is `docker desktop restart` (the nightly
 # 03:20 cron covers the slow-degradation case; this covers the hard drop).
 #
+# Second class (seen 2026-11-29): a timed-out `docker desktop restart`
+# leaves TWO competing com.docker.backend processes — `desktop status`
+# claims "running" but backend.sock/engine pipe never appear. `desktop
+# restart` cannot fix this (it wedges on the running procs); the only
+# heal is killing the whole DockerDesktop process tree and cold-starting
+# (dd-restart.ps1). Detected via duplicate backend procs, or status=running
+# with dead sockets persisting >10 min.
+#
 # Runs every 10 min from cron. Exits quietly when: docker works, the
 # backend is already starting, or a restart happened inside the cooldown.
 # Logs transitions only to ~/logs/backend-dead-heal.log; TG #ops on action.
@@ -34,6 +42,58 @@ if [ "$(timeout 15 docker info --format '{{.Name}}' 2>/dev/null)" = "docker-desk
   exit 0
 fi
 
+source "$OPS_HOME/scripts/win-hidden.sh"
+dd_status() { winrun "$DOCKER_EXE" desktop status 2>/dev/null | awk '/^Status/{print $2}'; }
+backend_count() {
+  winps -NoProfile -Command "(Get-Process com.docker.backend -ErrorAction SilentlyContinue | Measure-Object).Count" 2>/dev/null | tr -dc '0-9'
+}
+
+# Wedge class: duplicate backends or status=running with dead sockets.
+# `desktop restart` cannot recover this — kill the tree, cold-start.
+wedge=0; reason=""
+bc="$(backend_count)"
+if [ "${bc:-0}" -ge 2 ] 2>/dev/null; then
+  wedge=1; reason="duplicate com.docker.backend (count=$bc)"
+elif [ "$(dd_status)" = "running" ] && [ ! -S "$SOCK_DIR/backend.sock" ]; then
+  # Status claims running but the backend never published sockets — wedge
+  # if it persists >10 min (one pass). "starting" is handled below.
+  wedge_since=0
+  [ -f "$STATE.wedge" ] && wedge_since=$(cat "$STATE.wedge")
+  if [ $(( $(date +%s) - wedge_since )) -gt 600 ]; then
+    wedge=1; reason="status=running but backend.sock dead >10m"
+  else
+    [ "$wedge_since" = 0 ] && date +%s >"$STATE.wedge"
+    exit 0
+  fi
+else
+  rm -f "$STATE.wedge"
+fi
+
+if [ "$wedge" = 1 ]; then
+  now=$(date +%s); restarts=0; last=0
+  [ -f "$STAMP" ] && read -r last restarts <"$STAMP" || true
+  if [ $((now - last)) -lt "$COOLDOWN_S" ]; then exit 0; fi
+  if [ "$restarts" -ge "$MAX_RESTARTS" ]; then
+    if [ "$(cat "$STATE" 2>/dev/null)" != "escalated" ]; then
+      log "backend wedged after $restarts heals ($reason) — escalating"
+      alert "backend-dead-heal: Docker Desktop wedged ($reason) and tree-kill restarts exhausted — needs manual fix (wsl --shutdown or Desktop reinstall)"
+      echo escalated >"$STATE"
+    fi
+    exit 1
+  fi
+  # Self-heal the host copy of the kill+restart ps1 (canonical repo copy
+  # ships next to this script — survives scratch-file sweeps).
+  WEDGE_PS1_HOST="/mnt/c/Users/tbaltzakis/devin-scripts/dd-restart.ps1"
+  cp -f "$(dirname "$0")/dd_restart.ps1" "$WEDGE_PS1_HOST" 2>/dev/null || true
+  log "backend wedged ($reason) — killing DockerDesktop tree + cold start"
+  alert "backend-dead-heal: Desktop wedged ($reason) — killing process tree and cold-starting"
+  echo restarting >"$STATE"
+  winps -NoProfile -File 'C:\Users\tbaltzakis\devin-scripts\dd-restart.ps1' >>"$LOG" 2>&1
+  rm -f "$STATE.wedge"
+  echo "$now $((restarts + 1))" >"$STAMP"
+  exit 0
+fi
+
 # Confine to the backend-dead signature so we don't restart for unrelated
 # flaps (vsock coin-toss, socket theft — those have their own lanes).
 backend_sock_missing=0
@@ -43,9 +103,6 @@ journal_hits=$(journalctl -u dd-user-distro-proxy --since '-15m' --no-pager 2>/d
 if [ "$backend_sock_missing" = 0 ] && [ "${journal_hits:-0}" -lt 2 ]; then
   exit 0   # proxy dead for another reason — guard alerts, doctor fixes
 fi
-
-source "$OPS_HOME/scripts/win-hidden.sh"
-dd_status() { winrun "$DOCKER_EXE" desktop status 2>/dev/null | awk '/^Status/{print $2}'; }
 
 # A restart is already in flight (watchdog, nightly cron, or us) — wait.
 if [ "$(dd_status)" = "starting" ]; then
