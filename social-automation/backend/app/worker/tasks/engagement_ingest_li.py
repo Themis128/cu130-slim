@@ -42,6 +42,7 @@ FETCH_JS = """(async()=>{
 })()"""
 
 _POST_URN_RE = re.compile(r"urn:li:(?:share|ugcPost|activity):\d+")
+_DEGREE_RE = re.compile(r"•\s*(\d(?:st|nd|rd|th)|out)\b")
 _AGE_RE = re.compile(r"(\d+)\s*([mhdw])")
 _AGE_UNIT = {"m": 60, "h": 3600, "d": 86400, "w": 604800}
 
@@ -148,6 +149,25 @@ async def _run():
             if (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == pid))).scalars().first():
                 continue
             age = _age_seconds(p.get("age", ""))
+            # ICP registry — the "who can buy" layer. Voyager's `who`
+            # (actor.description) is "Name • 2nd" for connections, a bare
+            # job title otherwise; `actor` (actor.name) is the display name.
+            who = p.get("who") or ""
+            dm = _DEGREE_RE.search(who)
+            degree = dm.group(1) if dm else ""
+            headline = _DEGREE_RE.sub("", who).strip().rstrip("• ").strip()
+            if headline.lower() == author.lower():
+                headline = ""
+            raw_actor = (p.get("actor") or "").strip()
+            if not headline and raw_actor and raw_actor.lower() != author.lower():
+                headline = raw_actor
+            from app.services.engagement import upsert_linkedin_prospect
+
+            try:
+                prospect = await upsert_linkedin_prospect(author, headline, degree, db)
+            except Exception:
+                prospect = None  # registry bookkeeping never blocks ingest
+            is_conn = degree == "1st"
             db.add(
                 EngagementCandidate(
                     platform="linkedin",
@@ -156,11 +176,16 @@ async def _run():
                     post_id=pid[:120],
                     post_text=text[:1500],
                     posted_at=datetime.now(UTC) - timedelta(seconds=age),
-                    # Following feed = authors Themis follows; connection
-                    # status isn't exposed in voyager — conservative flags.
-                    is_connection=False,
+                    is_connection=is_conn,
                     is_followed=True,
-                    meta_data={"source": "voyager-feed", "actor": p.get("actor", "")[:120]},
+                    meta_data={
+                        "source": "voyager-feed",
+                        "actor": raw_actor[:120],
+                        "degree": degree,
+                        "headline": headline[:300],
+                        "prospect_handle": (prospect or {}).get("handle", ""),
+                        "icp_score": (prospect or {}).get("icp_score", 0.0),
+                    },
                 )
             )
             new += 1
