@@ -109,6 +109,53 @@ EXTRACT_JS = """(async () => {
   return JSON.stringify([...acc.values()].slice(0, 15));
 })()"""
 
+# Logged-in SPA anchor hydration: timestamp anchors keep `?__cft__`-only
+# hrefs forever — untrusted events (mouseover/mousedown/click) never
+# materialise the canonical permalink. The ONLY thing that resolves it is
+# a real trusted click, which routes to /groups/<g>/posts/<id>/. This
+# snippet re-finds a post by its text signature (the same
+# txt.slice(0,100) key EXTRACT_JS dedupes on), scrolls through the
+# virtualised feed until the post is visible, and returns the timestamp
+# anchor's viewport centre so the caller can fire a trusted
+# /session/mouse-click and read location.href.
+RESOLVE_RECT_JS = """(async (sig) => {
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const TS = /^(\\d+\\s?[smhdwy]\\b|just now|yesterday|a few|about an? |\\d+\\s?min)/i;
+  const PLACEHOLDER = /^\\?__cft__|^https?:\\/\\/[^/]+\\/?\\?__cft__/;
+  const find = () => {
+    const f = document.querySelector('div[role=feed]');
+    if (!f) return null;
+    for (const el of [...f.children]) {
+      if (!(el.innerText || '').includes(sig)) continue;
+      const links = [...el.querySelectorAll('a[href]')];
+      const a = links.find(a => TS.test((a.innerText || '').trim()) && PLACEHOLDER.test(a.getAttribute('href') || ''))
+        || links.find(a => TS.test((a.innerText || '').trim()))
+        || links.find(a => PLACEHOLDER.test(a.getAttribute('href') || '') && (a.innerText || '').trim().length < 12);
+      if (a) return {el, a};
+    }
+    return null;
+  };
+  window.scrollTo(0, 0);
+  await sleep(1200);
+  for (let i = 0; i < 10; i++) {
+    const hit = find();
+    if (hit) {
+      hit.a.scrollIntoView({block: 'center'});
+      await sleep(400);
+      const r = hit.a.getBoundingClientRect();
+      return (r.width > 0 && r.height > 0) ? {x: r.x + r.width / 2, y: r.y + r.height / 2} : null;
+    }
+    window.scrollBy(0, 1400);
+    await sleep(900);
+  }
+  return null;
+})"""
+
+# Trusted clicks are expensive (~10s each: scroll-scan + click + reload).
+# Cap per group so a DOM variant that never yields canonicals can't
+# stall the sweep.
+_RESOLVE_MAX = 8
+
 _GROUP_POST = re.compile(r"/groups/([\w.-]+)/(?:posts|permalink)/(\d+)")
 _GROUP_MULTI = re.compile(r"/groups/([\w.-]+)/?\?[^#]*?multi_permalinks=(\d+)")
 _PAGE_POST = re.compile(r"/([\w.-]+)/posts/([\w.-]+)")
@@ -231,6 +278,27 @@ async def _restore_fb_session(c, url: str) -> bool:
     return (await _ev(c, LOGGED_OUT_JS)) is not True
 
 
+async def _resolve_permalink(c, group_url: str, sig: str) -> str | None:
+    """Recover a post's canonical permalink via a trusted timestamp click.
+
+    Logged-in SPA anchors keep ``?__cft__``-only hrefs; a real mouse click
+    on the timestamp anchor routes to ``/groups/<g>/posts/<id>/``. The
+    group feed is re-navigated afterwards so later resolves see a fresh,
+    deterministic feed state. Returns None when the post can't be
+    relocated, the click is refused, or the landing URL isn't canonical.
+    """
+    rect = await _ev(c, f"{RESOLVE_RECT_JS}({js.dumps(sig)})")
+    if not isinstance(rect, dict):
+        return None
+    click = await c.post("/session/mouse-click", json={"x": rect["x"], "y": rect["y"]}, headers=HEADERS)
+    if click.status_code >= 400:
+        return None
+    await asyncio.sleep(5)
+    pid = canonical_permalink(await _ev(c, "location.href") or "")
+    await navigate(c, group_url)
+    return pid
+
+
 async def _run():
     import datetime as dt
 
@@ -285,15 +353,22 @@ async def _run():
                 # Unknown age → assume stale (>24h): freshness scoring
                 # must reflect the real post age, not ingest time.
                 unknown_age = now - dt.timedelta(hours=25)
+                resolved = 0
                 for p in posts:
                     if _CHAT_NOISE.search(p.get("txt") or ""):
                         continue
                     href = p.get("href", "")
                     pid = canonical_permalink(href)
                     if not pid:
-                        if href:
-                            unusable += 1
-                        continue
+                        sig = (p.get("txt") or "")[:80]
+                        if sig and resolved < _RESOLVE_MAX:
+                            resolved += 1
+                            pid = await _resolve_permalink(c, nav_url, sig)
+                            await asyncio.sleep(4)
+                        if not pid:
+                            if href:
+                                unusable += 1
+                            continue
                     keys = [pid, legacy_post_id(href)]
                     if (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id.in_(keys)))).scalars().first():
                         continue
