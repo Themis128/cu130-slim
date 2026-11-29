@@ -22,6 +22,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,7 +37,7 @@ APPS = ["265077368", "264925843", "265077464", "265081467", "227354605"]
 PRODUCTS_URL = "https://www.linkedin.com/developers/apps/{app}/products"
 
 # Card-text -> state, same classification as li_product_state.py.
-RANK = {"DENIED": 0, "REQ": 1, "FORM": 1, "REVIEW": 2, "added": 3}
+RANK = {"DENIED": 0, "REAPPLY": 0, "REQ": 1, "FORM": 1, "REVIEW": 2, "added": 3}
 
 EVAL_CARDS = r"""
 JSON.stringify([...document.querySelectorAll('[class*=product],[class*=card]')]
@@ -47,7 +48,9 @@ JSON.stringify([...document.querySelectorAll('[class*=product],[class*=card]')]
 
 def _classify(txt: str) -> str:
     t = txt.lower()
-    if "access denied" in t:
+    if "reapply" in t:
+        return "REAPPLY"
+    if "access denied" in t or "access was denied" in t:
         return "DENIED"
     if "review in progress" in t or "review" in t:
         return "REVIEW"
@@ -66,6 +69,9 @@ def _product_map(cards: list[str]) -> dict[str, str]:
     """Dedupe nested card texts by head, keep the strongest state seen."""
     out: dict[str, str] = {}
     for card in cards:
+        if "identity vetting failed" in card.lower():
+            out["[app] identity-vetting"] = "DENIED"
+            continue
         head = card.split("  ")[0][:40].strip()
         if not head or head.lower().startswith(_NON_PRODUCT):
             continue
@@ -114,6 +120,19 @@ def _probe_app_sidecar(app: str) -> dict:
             "raw_count": len(cards)}
 
 
+def _ws_url(base: str, tab_id: str) -> str | None:
+    """Fresh webSocketDebuggerUrl for a target — the URL returned by
+    /json/new goes stale when the initial navigation swaps processes."""
+    try:
+        tabs = json.loads(urllib.request.urlopen(base + "/json", timeout=10).read())
+        for t in tabs:
+            if t.get("id") == tab_id:
+                return t.get("webSocketDebuggerUrl")
+    except Exception:
+        pass
+    return None
+
+
 def _probe_apps_cdp(apps: list[str]) -> dict[str, dict]:
     """One tab, sequential Page.navigate — gentler than open/close per app."""
     base = mdp._cdp_base()
@@ -122,25 +141,56 @@ def _probe_apps_cdp(apps: list[str]) -> dict[str, dict]:
     tab = mdp._open_tab(base, PRODUCTS_URL.format(app=apps[0]))
     tab_id = tab.get("id", "")
     out: dict[str, dict] = {}
-    c = mdp.CDP(tab["webSocketDebuggerUrl"])
+    c = None
     try:
-        time.sleep(9)  # let the first page load
+        time.sleep(9)  # let the first page load before attaching the ws
+        ws = _ws_url(base, tab_id) or tab.get("webSocketDebuggerUrl")
+        c = mdp.CDP(ws)
         for i, app in enumerate(apps):
             if i:
-                c.cmd("Page.navigate",
-                      {"url": PRODUCTS_URL.format(app=app)})
+                nav = c.cmd("Page.navigate",
+                            {"url": PRODUCTS_URL.format(app=app)})
+                if "_error" in nav:
+                    fresh = _ws_url(base, tab_id)
+                    if fresh:
+                        c.close()
+                        c = mdp.CDP(fresh)
+                        c.cmd("Page.navigate",
+                              {"url": PRODUCTS_URL.format(app=app)})
                 time.sleep(10)
             try:
-                raw = c.eval(EVAL_CARDS)
+                raw = None
+                for _attempt in range(4):
+                    # ws attached mid-navigation gets killed at commit —
+                    # reconnect with the fresh target URL each attempt
+                    fresh = _ws_url(base, tab_id)
+                    if fresh and c is not None:
+                        c.close()
+                    c = mdp.CDP(fresh or tab.get("webSocketDebuggerUrl"))
+                    raw = c.eval(EVAL_CARDS)
+                    if raw:
+                        break
+                    time.sleep(4)
+                if raw is None:
+                    probe = c.cmd("Runtime.evaluate",
+                                  {"expression": "document.readyState",
+                                   "returnByValue": True}, timeout=15)
+                    out[app] = {"via": "cdp", "status": "eval-error",
+                                "detail": json.dumps(probe)[:160]}
+                    continue
                 cards = json.loads(raw) if raw else []
-                out[app] = {"via": "cdp",
-                            "products": _product_map(cards or []),
-                            "raw_count": len(cards or [])}
+                res = {"via": "cdp",
+                       "products": _product_map(cards or []),
+                       "raw_count": len(cards or [])}
+                if not cards:
+                    res["status"] = "empty"
+                out[app] = res
             except Exception as e:
                 out[app] = {"status": "eval-error",
                             "detail": str(e)[:160]}
     finally:
-        c.close()
+        if c is not None:
+            c.close()
         mdp._close_tab(base, tab_id)
     return out
 
