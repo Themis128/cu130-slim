@@ -184,6 +184,9 @@ def write_env_tokens() -> bool:
     print(f".env updated (backup {backup.name}) — recreate publishing "
           "services to pick up the fresh session")
     return True
+
+
+def load_env() -> dict[str, str]:
     env: dict[str, str] = {}
     for line in (ROOT / ".env").read_text().splitlines():
         m = re.match(r"^([A-Z0-9_]+)=(.*)$", line.strip())
