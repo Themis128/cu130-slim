@@ -104,3 +104,14 @@ Scripted: `scripts/safe-recreate.sh <services>` does probe → up →
 start-fallback. `scripts/compose-converge.sh` is the bounded healer
 (CORE allowlist, restart-only — replaced whole-project `up -d` which
 OOM-churned the stack mid-recreate, killing api+workers twice).
+
+### Recreate name-conflict race (compose#11151)
+
+`docker compose up --force-recreate` intermittently fails
+`Conflict. The container name "/x" is already in use` — a known
+remove/create race upstream (docker/compose#11151, unfixed): the old
+container lingers as a zombie (Created/Dead, or a hash-prefixed orphan
+like `c36d5a26_redis`) still holding the name. Remedy is the retry:
+`docker rm -f` every name in the conflict output, re-run `up` — the
+second pass converges. `safe-recreate.sh` does this automatically since
+2026-11-30 (grep `already in use` → rm holders → one retry).
