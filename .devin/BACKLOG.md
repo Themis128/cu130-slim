@@ -5298,6 +5298,55 @@ Follow-ups:
 - [x] **`LINKEDIN_SCRAPE_PAUSED=false` re-enabled** (>1d clean:
   has_session + page_ok + zero rate-limit re-arms; messenger/invites/
   session-poll/newsletter beats restored in worker+beat).
-- [ ] **8 pending_human_gate comments with empty drafts** — awaiting
-  DMR draft passes (beat `*/10m` retries; drafts now normalize+style-
-  gated before storing).
+- [x] **8 pending_human_gate comments with empty drafts** — RESOLVED
+  2026-12-01 (PR #2883): drafts route to `DMR_MID_MODEL` (4B instruct,
+  right-sized for 15-45 word comments) with `call_dmr_chat(timeout=120)`
+  — the hardcoded 30s non-schema timeout guaranteed ReadTimeout behind
+  the single-slot engine queue. Verified: all 7 remaining gated rows
+  carry clean 3C drafts post-merge (awaiting human approval by design).
+
+## 2026-12-01 — PR #2883 merged + deployed (engagement stack)
+
+- [x] **CI fix chain** — SimpleNamespace fixtures lack `meta_data`
+  (getattr'd all new reads); `cand_by_post` prefetch is ONE query so
+  per-action candidate slots in two fixtures merged into a single
+  result (a leftover slot had shifted the queue onto the new
+  unmarked-approved count → `scalar()` returned a row → `%d` TypeError).
+  Verified locally in social-api (ephemeral pytest venv — the image
+  ships no pytest): 195/195 across the three touched test files.
+- [x] **Deployed** — pulled `social-backend(-api)-latest` (merge
+  commit build), recreated all 8 backend containers; `cand_by_post`/
+  `DMR_MID_MODEL`/gpu-heartbeat/`_seed_reply` verified live in image.
+  Hot-patch treadmill over for this stack.
+- [x] **Stale-lock incident closed + prevented** — `gpu:media_busy`
+  was orphaned with zero active renders (holder SIGKILLed → `finally`
+  skipped) starving DMR ~40min; cleared manually. Fix shipped in PR:
+  `media_gpu_lock` refreshes `gpu:media_busy` on a 30s heartbeat with
+  90s TTL — a dead holder's flag now self-expires ≤90s.
+- [x] **Em/en-dash drafts normalized instead of rejected** —
+  `normalize_llm_comment` rewrites `—`/`–` to `, ` (+ duplicate-comma
+  cleanup) before gates run; mid model emits dashes constantly so the
+  old hard-fail killed ~7/8 drafts. Tests updated to expect the
+  normalized draft in `rejected_draft` (audit stores what would post).
+- [x] **Buying-signal reply loop live** — lead/question comments on
+  org posts seed `pending_human_gate` reply actions
+  (`meta_data.commenter_text`/`reply_to_comment`); draft prompt +
+  grounding honor the commenter's words; actor posts AS THE ORG PAGE
+  via `parentComment` (community management on our own post — the
+  org-never-comments rule's carved exception). Dry-run results can't
+  be marked acted.
+- [x] **Invite outreach retargeted to ICP** — `SEARCH_KEYWORDS` was
+  SMM-guide audience ("social media manager" etc.); now Greek-SMB
+  buyer titles EN+EL (`small business owner Greece`, `managing
+  director Greece SME`, `hotelier owner Greece`, `ιδιοκτήτης
+  επιχείρησης`, `γενικός διευθυντής εταιρεία`); note sells "whole
+  digital presence, no IT dept". Strategy doc updated.
+- [ ] **watch: reply-seeding fires on next lead/question comment** —
+  `moderate_linkedin_community` verified clean (10 org posts scanned,
+  0 comments at check time); seed path fires on the next real comment.
+- [ ] **decide: member content mix** — audit 2026-11-30: ~3.5 member
+  posts/wk on cadence but skews offer-pitch; playbook wants ~80%
+  value / ~20% offer (operational insight, client questions,
+  checklists, opinions). Content-gen side change, not yet coded.
+- [ ] **decide: LinkedIn profile conversion audit** — headline/
+  banner/featured-section → free-audit CTA surface never audited.
