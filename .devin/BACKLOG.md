@@ -5245,10 +5245,17 @@ Follow-ups:
   `scripts/li_org_engage.py` (status/posts/engage/react/comment — same
   dedup/caps/warmup ledger as the watchlist worker) + `linkedin-org-engage`
   skill.
-- [ ] **re-enable: celery-engagement-ingest-li-feed** — gated off in
-  `ops_watchers` during the LinkedIn restriction; flip back on
-  (`ops_ctl watchers toggle celery-engagement-ingest-li-feed on`) once
-  the sidecar circuit clears AND stays clear, else feed ingest starves.
+- [x] **re-enable: celery-engagement-ingest-li-feed** — DONE 2026-11-29
+  ~16:40 EET. Root cause found: the stale `li_at` in storage state was
+  the redirect-loop source (server.js:205 documents this — a flagged
+  li_at makes /feed/ loop forever; cooldowns can't fix it, only a fresh
+  login can). Post-expiry probe gave SESSION_ERROR logged_in:false →
+  `POST /login/start` re-login completed with NO 2FA challenge →
+  `logged_in:true` clean /feed/ 200 → watcher re-enabled via
+  `ops_ctl watchers toggle celery-engagement-ingest-li-feed on`.
+  `LINKEDIN_SCRAPE_PAUSED=true` KEPT ON deliberately: messenger/invites/
+  session-poll beats resuming at full volume right after a restriction is
+  the slide-then-spike pattern — re-enable scrape beats gradually later.
 - [x] **PR #2852 merged + DEPLOYED** — groupPost comment fallback
   verified live in the recreated `social-worker-default` image
   (linkedin_actor.py:125-130 present) after the 13:35 UTC build-and-push
