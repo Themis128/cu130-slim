@@ -27,6 +27,13 @@ and ``materialize_report_videos`` (20min, render retry budget 48h/2 attempts):
   stack-recreate though the R2 object was intact). Re-armed only when a
   head-check proves every media_id resolves; missing bytes stay for
   media_heal. Same ≤7d age and ≤4-rows guards as Part 1.
+- Posts stuck PUBLISHING after their queue drained — ``_rollup_post_status``
+  only runs inside publish tasks, so once the last queue row goes terminal
+  nothing re-rolls the post (2026-11-28: f5b8493d sat 'publishing' for days
+  with every target skipped/cancelled/failed-terminal). Pending targets
+  left on such posts are orphaned — no queue row will ever claim them —
+  and get the same skipped-orphan sweep as Part 4 before the post rolls
+  to its real terminal state.
 
 Content-terminal failures (duplicate, prompt leak, quality gate, mangled
 copy) are NEVER resurrected — deterministic, needs a human.
@@ -50,6 +57,7 @@ logger = logging.getLogger(__name__)
 _TARGET_MIN_AGE = timedelta(hours=20)  # cadence between re-arms
 _TARGET_MAX_AGE = timedelta(days=7)
 _SKIP_MIN_AGE = timedelta(minutes=45)  # let the racing publish pass settle
+_STUCK_SETTLE = timedelta(minutes=30)  # post idle before we call it stuck
 _MAX_QUEUE_ROWS = 4  # lifetime publish attempts per (post, account)
 _POST_MAX_AGE = timedelta(days=5)
 _MAX_RESURRECTIONS = 2
@@ -339,6 +347,54 @@ async def _sweep() -> dict:
             tgt.error_class = None
             storage_revived += 1
 
+        # --- Part 6: posts stuck PUBLISHING with a drained queue -----------
+        # _rollup_post_status only runs inside publish tasks — once the last
+        # queue row goes terminal nothing re-rolls the post, so it sits
+        # 'publishing' forever (2026-11-28: f5b8493d, all targets resolved,
+        # zero in-flight rows). A 'pending' target here is orphaned — no
+        # queue row will ever claim it — and gets Part 4's skipped-orphan
+        # treatment before the roll.
+        posts_finalized = 0
+        stuck_post_ids = (
+            (
+                await db.execute(
+                    select(Post.id).where(
+                        Post.status == PostStatus.PUBLISHING,
+                        Post.updated_at < now - _STUCK_SETTLE,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for pid in stuck_post_ids:
+            post = await db.get(Post, pid)
+            if post is None:
+                continue
+            active = (
+                await db.execute(
+                    select(func.count())
+                    .select_from(PublishQueue)
+                    .where(
+                        PublishQueue.post_id == post.id,
+                        PublishQueue.status.in_([QueueStatus.PENDING, QueueStatus.PROCESSING]),
+                    )
+                )
+            ).scalar_one()
+            if active:
+                continue
+            targets = (await db.execute(select(PostTarget).where(PostTarget.post_id == post.id))).scalars().all()
+            for tgt in targets:
+                if tgt.status == "pending" and (tgt.updated_at or now) < now - _STUCK_SETTLE:
+                    tgt.status = "skipped"
+                    tgt.error_class = "orphaned_target"
+                    tgt.error_message = "post queue drained — orphaned target swept"
+            from app.worker.tasks.publishing import _rollup_post_status
+
+            await _rollup_post_status(post, db)
+            if post.status != PostStatus.PUBLISHING:
+                posts_finalized += 1
+
         await db.commit()
 
     out = {
@@ -346,8 +402,9 @@ async def _sweep() -> dict:
         "posts_revived": posts_revived,
         "targets_skipped": targets_skipped,
         "storage_revived": storage_revived,
+        "posts_finalized": posts_finalized,
     }
-    if targets_revived or posts_revived or targets_skipped or storage_revived:
+    if targets_revived or posts_revived or targets_skipped or storage_revived or posts_finalized:
         try:
             from app.services.slack_notifications import post_alert_to_slack
 
@@ -355,7 +412,8 @@ async def _sweep() -> dict:
                 ":recycle: publish-resurrect: re-armed "
                 f"{targets_revived} failed target(s), {posts_revived} failed video post(s), "
                 f"{storage_revived} storage-skip target(s), "
-                f"skipped {targets_skipped} orphaned target(s) "
+                f"skipped {targets_skipped} orphaned target(s), "
+                f"finalized {posts_finalized} stuck-publishing post(s) "
                 "(infra-class failures only — content-terminal stays dead)"
             )
         except Exception as exc:  # noqa: BLE001

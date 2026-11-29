@@ -56,7 +56,10 @@ class _DB:
         return self._q.pop(0) if self._q else _Result([])
 
     async def get(self, _model, key):
-        return self._posts.get(key)
+        try:
+            return self._posts.get(key)
+        except TypeError:
+            return None  # unhashable canned leftover → treat as not-found
 
     def add(self, obj):
         self.added.append(obj)
@@ -376,7 +379,13 @@ def test_sweep_empty(monkeypatch):
     db = _DB([_Result([]), _Result([])])
     _wire(monkeypatch, db)
     out = R.run_publish_resurrect_sweep()
-    assert out == {"targets_revived": 0, "posts_revived": 0, "targets_skipped": 0, "storage_revived": 0}
+    assert out == {
+        "targets_revived": 0,
+        "posts_revived": 0,
+        "targets_skipped": 0,
+        "storage_revived": 0,
+        "posts_finalized": 0,
+    }
     assert db.commits == 1
 
 
@@ -570,6 +579,7 @@ def _storage_skip_results(tgt, *, active=0, rows=1):
         _Result([], scalar=active),  # active queue rows
         _Result([], scalar=rows),  # lifetime queue rows
         _Result([SimpleNamespace(storage_path="media/x.mp4", storage_backend="r2")]),  # MediaAsset
+        _Result([]),  # stuck PUBLISHING post ids (part 6 — may be left unconsumed)
     ]
 
 
@@ -777,3 +787,95 @@ def test_sweep_keeps_storage_skip_when_precheck_raises(monkeypatch):
     assert out["storage_revived"] == 0
     assert tgt.status == "skipped"
     assert not db.added
+
+
+# ── sweep: posts stuck PUBLISHING after their queue drained ─────────────
+
+
+def _pending_target(post_id, updated_at, account_id=None):
+    return SimpleNamespace(
+        post_id=post_id,
+        status="pending",
+        error_message=None,
+        error_class=None,
+        social_account_id=account_id or uuid.uuid4(),
+        updated_at=updated_at,
+    )
+
+
+def _stuck_post_results(post, targets, *, active=0):
+    return [
+        _Result([]),  # failed targets
+        _Result([]),  # failed posts
+        _Result([]),  # orphaned posts
+        _Result([]),  # dead_post_ids
+        _Result([]),  # storage skips
+        _Result([post.id]),  # stuck PUBLISHING post ids
+        _Result([], scalar=active),  # active queue rows
+        _Result(targets),  # post targets
+    ]
+
+
+def _patch_rollup(monkeypatch, final_status=PostStatus.FAILED):
+    import app.worker.tasks.publishing as pub
+
+    async def _fake(post, db):
+        post.status = final_status
+
+    rollup = AsyncMock(side_effect=_fake)
+    monkeypatch.setattr(pub, "_rollup_post_status", rollup)
+    return rollup
+
+
+def test_sweep_finalizes_stuck_publishing_post(monkeypatch):
+    """Queue drained + stale-pending target → orphan-swept, post rolled."""
+    from datetime import UTC, datetime, timedelta
+
+    pid = uuid.uuid4()
+    post = _post(pid=pid, status=PostStatus.PUBLISHING, reason=None)
+    stale = datetime.now(UTC) - timedelta(hours=1)
+    tgt = _pending_target(pid, stale)
+    db = _DB(_stuck_post_results(post, [tgt]), posts={pid: post})
+    rollup = _patch_rollup(monkeypatch)
+    _wire(monkeypatch, db)
+
+    out = R.run_publish_resurrect_sweep()
+
+    assert out["posts_finalized"] == 1
+    assert tgt.status == "skipped"
+    assert tgt.error_class == "orphaned_target"
+    assert "orphaned" in tgt.error_message
+    rollup.assert_awaited_once()
+
+
+def test_sweep_leaves_stuck_post_with_inflight_queue(monkeypatch):
+    post = _post(status=PostStatus.PUBLISHING, reason=None)
+    db = _DB(_stuck_post_results(post, [], active=1), posts={post.id: post})
+    rollup = _patch_rollup(monkeypatch)
+    _wire(monkeypatch, db)
+
+    out = R.run_publish_resurrect_sweep()
+
+    assert out["posts_finalized"] == 0
+    rollup.assert_not_awaited()
+
+
+def test_sweep_keeps_fresh_and_null_pending_targets(monkeypatch):
+    """Only stale pending targets are orphaned — fresh/NULL ones may still be
+    mid-flow, and a post that stays PUBLISHING is not counted."""
+    from datetime import UTC, datetime
+
+    pid = uuid.uuid4()
+    post = _post(pid=pid, status=PostStatus.PUBLISHING, reason=None)
+    fresh = _pending_target(pid, datetime.now(UTC))
+    null_ts = _pending_target(pid, None)
+    db = _DB(_stuck_post_results(post, [fresh, null_ts]), posts={pid: post})
+    rollup = _patch_rollup(monkeypatch, final_status=PostStatus.PUBLISHING)
+    _wire(monkeypatch, db)
+
+    out = R.run_publish_resurrect_sweep()
+
+    assert out["posts_finalized"] == 0
+    assert fresh.status == "pending"
+    assert null_ts.status == "pending"
+    rollup.assert_awaited_once()
