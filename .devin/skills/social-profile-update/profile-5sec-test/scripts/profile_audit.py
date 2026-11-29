@@ -180,13 +180,17 @@ def main() -> int:
     print(f"\n5-SECOND PROFILE TEST — {len(results)} accounts\n")
     for r in results:
         if "error" in r:
-            print(f"  {r['platform']:<10} @{str(r.get('username') or '?'):<22} ERROR: {r['error']}")
+            plat = str(r.get("platform") or "?")
+            user = str(r.get("username") or "?")
+            print(f"  {plat:<10} @{user:<22} ERROR: {r['error']}")
             continue
         fails = [k for k, v in r["checks"].items() if not v]
         vis = r["vision"]
         vtxt = vis.get("pass")
         vtxt = {True: "PASS", False: "FAIL"}.get(vtxt, vis.get("verdict", "?"))
-        print(f"  {r['platform']:<10} @{r['username']:<22} score {r['score']}  avatar:{vtxt}")
+        plat = str(r.get("platform") or "?")
+        user = str(r.get("username") or "?")
+        print(f"  {plat:<10} @{user:<22} score {r['score']}  avatar:{vtxt}")
         if fails:
             print(f"    failing: {', '.join(fails)}")
         if isinstance(vis, dict) and vis.get("suggestion"):
