@@ -184,6 +184,40 @@ def test_report_promo_credit_safety(monkeypatch):
     assert "stays inside the promo credit" in out4
 
 
+def test_report_promo_credit_as_of_charge(monkeypatch):
+    settings = R.get_settings()
+    monkeypatch.setattr(settings, "LINKEDIN_ADS_CREDIT_EUR", 200.0)
+    monkeypatch.setattr(settings, "LINKEDIN_ADS_CREDIT_AS_OF", "2026-11-01")
+    m = _metrics(
+        status="active",
+        spend_eur=10.0,
+        account_spend_eur=10.0,
+        campaign_id="c1",
+        campaign_name="Boost",
+        raw={
+            "daily_by_campaign": {
+                "c1": [
+                    {"dateRange": {"start": {"year": 2026, "month": 11, "day": 15}}, "costInLocalCurrency": 5.0},
+                    {"dateRange": {"start": {"year": 2026, "month": 10, "day": 15}}, "costInLocalCurrency": 9.0},
+                    {"dateRange": {}},
+                    None,
+                ]
+            }
+        },
+    )
+    out = R.build_report_text(m, None, None)
+    assert "spent since" in out and "€195" in out
+
+
+def test_report_promo_credit_bad_as_of(monkeypatch):
+    settings = R.get_settings()
+    monkeypatch.setattr(settings, "LINKEDIN_ADS_CREDIT_EUR", 200.0)
+    monkeypatch.setattr(settings, "LINKEDIN_ADS_CREDIT_AS_OF", "not-a-date")
+    m = _metrics(status="active", spend_eur=10.0, account_spend_eur=10.0, campaign_id="c1", campaign_name="Boost", raw={})
+    out = R.build_report_text(m, None, None)
+    assert "Promo credit" in out
+
+
 # ── async layer ───────────────────────────────────────────────────────
 
 

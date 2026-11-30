@@ -445,6 +445,19 @@ def _fmt_money(v: float) -> str:
     return f"€{v:,.2f}".rstrip("0").rstrip(".") if v else "€0"
 
 
+def _schedule_end(m: CampaignMetrics) -> date | None:
+    """Campaign's own schedule end — accepts date or ISO/CM-format string."""
+    end = m.schedule_end
+    if not end:
+        return None
+    if isinstance(end, date):
+        return end
+    try:
+        return date.fromisoformat(end)
+    except (ValueError, TypeError):
+        return _parse_schedule_date(str(end))
+
+
 def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_date: date | None) -> str:
     """Human-friendly summary — plain language, no jargon."""
     today = datetime.now(ZoneInfo(get_settings().APP_TIMEZONE)).date()
@@ -522,7 +535,7 @@ def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_d
     # Pace + card safety insight
     settings = get_settings()
     credit = settings.LINKEDIN_ADS_CREDIT_EUR
-    campaign_end = date.fromisoformat(m.schedule_end) if m.schedule_end else end_date
+    campaign_end = _schedule_end(m) or end_date
     if campaign_end and m.budget_eur:
         days_left = (campaign_end - today).days
         if m.status == "active" and m.spend_eur:
@@ -1071,15 +1084,7 @@ async def run_daily_report(force: bool = False) -> dict[str, Any]:
         # Final once the campaign's own schedule end passes — LINKEDIN_ADS_END_DATE
         # is a manual override, but a campaign reporting daily forever after its
         # runSchedule.end is noise (paused coupon campaign, 2026-11-30).
-        sched_end: date | None = None
-        if metrics.schedule_end:
-            if isinstance(metrics.schedule_end, date):
-                sched_end = metrics.schedule_end
-            else:
-                try:
-                    sched_end = date.fromisoformat(metrics.schedule_end)
-                except (ValueError, TypeError):
-                    sched_end = _parse_schedule_date(str(metrics.schedule_end))
+        sched_end = _schedule_end(metrics)
         campaign_end = sched_end or end_date
         is_final = bool(campaign_end and today >= campaign_end)
         snapshot = AdCampaignSnapshot(

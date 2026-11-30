@@ -456,3 +456,40 @@ async def test_run_daily_report_prior_day_snapshot_runs(monkeypatch):
     monkeypatch.setattr(R, "send_email_smtp", Mock())
     out = await R.run_daily_report()
     assert out["ok"] is True and "skipped" not in out
+
+
+@pytest.mark.asyncio
+async def test_run_daily_report_schedule_end_variants(monkeypatch):
+    """metrics.schedule_end drives campaign_end — date obj, ISO str, unparseable."""
+    from datetime import date as _date
+
+    for sched in (_date.today(), _date.today().isoformat(), "soon"):
+        db = _DB([])
+        _patch_daily_run(monkeypatch, db)
+        monkeypatch.setattr(
+            R,
+            "collect_metrics",
+            AsyncMock(return_value=_metrics(status="active", spend_eur=1.0, clicks=1, schedule_end=sched)),
+        )
+        monkeypatch.setattr(R, "_render_report_notebook", AsyncMock(return_value=None))
+        monkeypatch.setattr(R, "build_org_section", AsyncMock(return_value=""))
+        monkeypatch.setattr(R, "send_email_smtp", Mock())
+        out = await R.run_daily_report()
+        assert out["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_run_daily_report_upsert_daily_paths(monkeypatch):
+    db = _DB([])
+    _patch_daily_run(monkeypatch, db)
+    monkeypatch.setattr(R, "_render_report_notebook", AsyncMock(return_value=None))
+    monkeypatch.setattr(R, "build_org_section", AsyncMock(return_value=""))
+    monkeypatch.setattr(R, "send_email_smtp", Mock())
+    # rows persisted → second commit + info log
+    monkeypatch.setattr(R, "_upsert_ad_daily", AsyncMock(return_value=3))
+    out = await R.run_daily_report()
+    assert out["ok"] is True
+    # upsert failure → swallowed, report still delivered
+    monkeypatch.setattr(R, "_upsert_ad_daily", AsyncMock(side_effect=RuntimeError("pg boom")))
+    out2 = await R.run_daily_report()
+    assert out2["ok"] is True
