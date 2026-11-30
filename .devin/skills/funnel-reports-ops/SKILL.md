@@ -1,6 +1,6 @@
 ---
 name: funnel-reports-ops
-description: Operate the SocialAuto funnel report suite — daily lead/inbox pulse, UTM→booking attribution digest, weekly content scoreboard, monthly funnel economics, plus the 6h unified-inbox snapshot feed. Use when a funnel report is missing/wrong, when adding a new report, when checking what the reports actually measure, or when attribution/inbox data looks stale.
+description: Operate the SocialAuto funnel report suite — the morning executive digest (publishing truth + funnel pulse + exceptions), on-demand lead/inbox pulse and UTM→booking attribution builders, weekly content scoreboard, monthly funnel economics, plus the 6h unified-inbox snapshot feed. Use when a funnel report is missing/wrong, when adding a new report, when checking what the reports actually measure, or when attribution/inbox data looks stale.
 ---
 
 # Funnel reports ops
@@ -13,20 +13,33 @@ allocation, monthly = economics; every section ends in an action line).
 
 | Report | Beat | Task | Email subject |
 |---|---|---|---|
-| Lead & inbox pulse | daily 10:30 Athens | `app.worker.tasks.funnel_reports.run_lead_pulse` | `[Cloudless] Lead pulse — YYYY-MM-DD` |
-| Attribution digest | daily 11:00 | `run_attribution_digest` | `[Cloudless] Attribution digest — …` |
+| Morning executive digest | daily 07:45 Athens | `app.worker.tasks.funnel_reports.run_exec_digest` | `[Cloudless] Morning brief — YYYY-MM-DD · N published · N failed · N leads` |
+| Lead & inbox pulse | on-demand only | `run_lead_pulse` | `[Cloudless] Lead pulse — YYYY-MM-DD` |
+| Attribution digest | on-demand only | `run_attribution_digest` | `[Cloudless] Attribution digest — …` |
 | Content scoreboard | Mon 08:30 | `run_content_weekly` | `[Cloudless] Content scoreboard — …` |
 | Funnel economics | 1st 09:00 | `run_funnel_monthly` | `[Cloudless] Funnel economics — …` |
 | Inbox snapshot (no email) | every 6h :15 | `app.worker.tasks.inbox_snapshot.run_inbox_snapshot` | — |
 
-All four email reports dedupe per Athens day via Redis keys
+The exec digest (2026-11-30) folded the standalone lead-pulse and
+attribution dailies into one morning email — their builders remain for
+on-demand `run`/`build` but no longer hold a beat. It counts *publishing
+truth* (`post_targets.published_at` + `platform_post_id`), splits real
+failures from guard-rail skips, and self-checks claimed vs verified
+publishes. All email reports dedupe per Athens day via Redis keys
 `funnelreport:sent:{key}:{date}` (20h TTL) — a watcher resend cannot
-double-mail. Builders live in `app/services/funnel_reports.py`; the
-`FunnelReport`/`_send`/`BUILDERS` contract is the extension point for new
-reports.
+double-mail. Builders live in `app/services/funnel_reports.py` +
+`app/services/exec_digest.py`; the `FunnelReport`/`_send`/`BUILDERS`
+contract is the extension point for new reports.
 
 ## Data sources each report reads
 
+- **exec_digest** — `post_targets` joined to `social_accounts` +
+  `posts` (published/failed/skipped by `published_at`/`updated_at`),
+  `publish_queue` state + stale locks, `leads`, EspoCRM
+  `Lead`/`Opportunity`, `web_analytics_events` consultation visits +
+  `booking_created`, `inbox_snapshot` latest summaries +
+  `whatsapp_frt_stats`, non-active `social_accounts`,
+  `ad_daily_metrics` spend.
 - **lead_pulse** — `leads` (SocialAuto), EspoCRM `Lead`/`Opportunity`
   (`espocrm_client.list_all`), live unified-inbox capture
   (`inbox_snapshot.capture` → also persists a snapshot batch),

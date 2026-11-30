@@ -1,0 +1,219 @@
+"""Coverage for app/services/exec_digest.py — the morning executive digest.
+
+Verifies the publishing-truth semantics (targets with platform_post_id, not
+Post.status counts), the failed-vs-guarded-skip split, and the FunnelReport
+contract used by the shared delivery/dedupe path.
+"""
+
+import uuid
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock
+
+import pytest
+
+import app.services.exec_digest as EX
+import app.services.funnel_reports as FR
+import app.services.inbox_snapshot as IBX
+
+
+class _Result:
+    def __init__(self, rows=(), scalar=None, one=None):
+        self._rows = list(rows)
+        self._scalar = scalar
+        self._one = one if one is not None else (self._rows[0] if self._rows else None)
+
+    def all(self):
+        return self._rows
+
+    def scalars(self):
+        return self
+
+    def scalar(self):
+        return self._scalar
+
+    def one(self):
+        return self._one
+
+
+class _Session:
+    def __init__(self, queue):
+        self.queue = queue
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, *a, **k):
+        assert self.queue, "unexpected db.execute"
+        return self.queue.pop(0)
+
+
+def _patch_db(monkeypatch, results):
+    queue = list(results)
+    monkeypatch.setattr(EX, "async_session_maker", lambda: _Session(queue))
+
+
+def test_registered_in_builders():
+    assert FR.BUILDERS.get("exec_digest") is EX.build_exec_digest
+
+
+def test_skip_class():
+    assert EX._skip_class("Skipped: identical media already published") == "dedup"
+    assert EX._skip_class("orphan target — parent post is failed") == "orphan"
+    assert EX._skip_class("seo_score below quality gate") == "policy/quality"
+    assert EX._skip_class("image does not match content") == "media/QA"
+    assert EX._skip_class(None) == "other"
+
+
+@pytest.mark.asyncio
+async def test_build_exec_digest_truth(monkeypatch):
+    pid1, pid2 = uuid.uuid4(), uuid.uuid4()
+    tid = uuid.uuid4()
+    _patch_db(
+        monkeypatch,
+        [
+            # session 1 — published targets in window
+            _Result(
+                rows=[
+                    ("twitter", "t-123", pid1, datetime.now(UTC), "Agencies talk a lot"),
+                    ("linkedin", "urn:li:1", pid2, datetime.now(UTC), "Your business grows"),
+                    ("threads", None, pid2, datetime.now(UTC), "smoke test"),
+                ]
+            ),
+            # session 2 — failed/skipped targets, failed posts, stale, queue
+            _Result(
+                rows=[
+                    ("failed", "instagram", "video render failed: comfyui 400"),
+                    ("skipped", "threads", "Skipped: identical media already published"),
+                    ("skipped", "instagram", "Skipped: identical content in 30d window"),
+                    ("skipped", "facebook", "orphan target — parent post is failed"),
+                ]
+            ),
+            _Result(rows=[(uuid.uuid4(), "video render failed: [Errno -2] Name or service not known")]),
+            _Result(scalar=1),  # stale locks
+            _Result(rows=[("pending", 3), ("completed", 40)]),
+            # session 3 — consult visits, bookings
+            _Result(rows=[("linkedin", 4), (None, 2)]),
+            _Result(rows=[("linkedin", 1)]),
+            # session 4 — team ids for inbox snapshots
+            _Result(rows=[tid]),
+            # session 5 — non-active accounts, ad spend
+            _Result(rows=[("threads", "cloudless.gr", "revoked"), ("instagram", "cloudless.gr", "disabled")]),
+            _Result(one=(17.0, 0, 42)),
+        ],
+    )
+
+    monkeypatch.setattr(EX, "_social_leads_by_source", AsyncMock(return_value={"website": 18}))
+    monkeypatch.setattr(
+        EX,
+        "_espo_count",
+        AsyncMock(side_effect=[{"(unset)": 0}, {"Qualification": 1}]),
+    )
+    monkeypatch.setattr(
+        IBX,
+        "latest_summary",
+        AsyncMock(
+            return_value=IBX.InboxSummary(
+                by_platform={"whatsapp": {"total": 3, "unread": 1}},
+                unread_conversations=[{"platform": "whatsapp", "sender": "Bob", "preview": "hi"}],
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        IBX,
+        "whatsapp_frt_stats",
+        AsyncMock(return_value={"unanswered": [{"name": "Bob", "waiting_hours": "5h"}]}),
+    )
+
+    report = await EX.build_exec_digest()
+
+    assert report.key == "exec_digest"
+    text = report.to_text()
+
+    # publishing truth — targets, one unverified (threads missing pid)
+    assert "twitter: 1" in text and "linkedin: 1" in text and "threads: 1" in text
+    assert "3 targets across 2 posts; 2 verified" in text
+    assert "unverified" in text
+
+    # failed vs guarded split — 1 real failed target + 1 failed post,
+    # 3 skips classified
+    assert "REAL FAILURES" in text.upper()
+    assert "comfyui 400" in text
+    assert "dedup 2" in text and "orphan 1" in text
+    assert "not failures" in text.lower()
+
+    # queue + stale lock flagged
+    assert "stale locks (>15min processing): 1" in text
+
+    # funnel
+    assert "website 18" in text
+    assert "linkedin: 4" in text or "linkedin 4" in text
+
+    # exceptions + verification
+    assert "revoked" in text and "disabled" in text
+    assert "€17.00" in text
+    assert "3 reported, 2 verified" in text
+
+    # subject carries the true counts
+    assert "3 published" in report.subject and "2 failed" in report.subject and "18 leads" in report.subject
+
+
+@pytest.mark.asyncio
+async def test_build_exec_digest_clean_window(monkeypatch):
+    _patch_db(
+        monkeypatch,
+        [
+            _Result(rows=[]),  # no publishes
+            _Result(rows=[]),  # no failed/skipped
+            _Result(rows=[]),  # no failed posts
+            _Result(scalar=0),  # no stale locks
+            _Result(rows=[]),  # empty queue
+            _Result(rows=[]),  # consult
+            _Result(rows=[]),  # bookings
+            _Result(rows=[]),  # team ids → inbox loop never runs
+            _Result(rows=[]),  # dead accounts
+            _Result(one=(None, None, None)),  # ad spend
+        ],
+    )
+    monkeypatch.setattr(EX, "_social_leads_by_source", AsyncMock(return_value={}))
+    monkeypatch.setattr(EX, "_espo_count", AsyncMock(return_value={}))
+    import app.services.inbox_snapshot as ibx
+
+    monkeypatch.setattr(ibx, "whatsapp_frt_stats", AsyncMock(return_value={}))
+
+    report = await EX.build_exec_digest()
+    text = report.to_text()
+    assert "none in window" in text
+    assert "clean window" in text
+    assert "0 published" in report.subject
+
+
+@pytest.mark.asyncio
+async def test_build_exec_digest_inbox_failures_nonfatal(monkeypatch):
+    """A dead inbox_snapshot/whatsapp_frt_stats must not kill the digest —
+    the except guards degrade to an empty inbox section."""
+    tid = uuid.uuid4()
+    _patch_db(
+        monkeypatch,
+        [
+            _Result(rows=[]),  # no publishes
+            _Result(rows=[]),  # no failed/skipped
+            _Result(rows=[]),  # no failed posts
+            _Result(scalar=0),  # no stale locks
+            _Result(rows=[]),  # empty queue
+            _Result(rows=[]),  # consult
+            _Result(rows=[]),  # bookings
+            _Result(rows=[tid]),  # team ids → inbox loop runs
+            _Result(rows=[]),  # dead accounts
+            _Result(one=(None, None, None)),  # ad spend
+        ],
+    )
+    monkeypatch.setattr(EX, "_social_leads_by_source", AsyncMock(return_value={}))
+    monkeypatch.setattr(EX, "_espo_count", AsyncMock(return_value={}))
+    monkeypatch.setattr(IBX, "latest_summary", AsyncMock(side_effect=RuntimeError("snapshot store down")))
+    monkeypatch.setattr(IBX, "whatsapp_frt_stats", AsyncMock(side_effect=RuntimeError("frt down")))
+
+    report = await EX.build_exec_digest()
+    assert "0 published" in report.subject

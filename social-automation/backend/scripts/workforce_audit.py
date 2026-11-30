@@ -747,6 +747,21 @@ WORKFORCE = [
         # artifact — celery run-count is the evidence here
     ),
     Worker(
+        "exec-digest",
+        "app.worker.tasks.funnel_reports.run_exec_digest",
+        "default",
+        DAY,
+        goal="Deliver one morning email answering 'what matters today' — publishing truth, funnel pulse, exceptions",
+        guardrails=(
+            "published counts come from post_targets.published_at + platform_post_id, never Post.status counts",
+            "skipped targets are reported as guard-rail skips, never as failures",
+            "real data only — every section cites a live query, silence when a source is empty",
+        ),
+        autonomy="auto",
+        fallback="email failure releases the Redis dedupe lock so a resend can fire; delivery watcher tracks the subject",
+        # funnel reports email out-of-band — celery run-count is the evidence
+    ),
+    Worker(
         "failure-learner",
         "app.worker.tasks.failure_learning.run_failure_learning_sweep",
         "default",

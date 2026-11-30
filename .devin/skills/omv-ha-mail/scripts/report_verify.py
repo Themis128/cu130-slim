@@ -70,11 +70,32 @@ def fetch_report_subjects():
     return subs
 
 
+# Subjects that carry a publish-count claim — "· N published ·" in the
+# morning brief / daily digest family.
+_CLAIM_RE = re.compile(r"(\d+)\s+published")
+
+
+def _claimed_publishes(subs):
+    """Largest publish-count claim found in report subjects today."""
+    claims = []
+    for s in subs:
+        if not re.search(r"Morning brief|SocialAuto daily|digest", s["subject"], re.I):
+            continue
+        m = _CLAIM_RE.search(s["subject"])
+        if m:
+            claims.append(int(m.group(1)))
+    return max(claims) if claims else None
+
+
 def actual_posts():
+    # Publishing truth = post_targets rows that actually went out:
+    # published_at in window AND a platform_post_id recorded. Post.status
+    # counts overstate it (batch-created content, smoke tests).
     r = subprocess.run(
         ["docker", "exec", "social-postgres", "psql", "-U", "social_user",
          "-d", "social_automation", "-tAc",
-         f"select count(*) from posts where status='published' "
+         f"select count(*) from post_targets where status='published' "
+         f"and platform_post_id is not null "
          f"and published_at > now()-interval '{DAYS} days'"],
         capture_output=True, text=True, timeout=20)
     return int(r.stdout.strip() or 0)
@@ -85,17 +106,24 @@ def main():
     reported = [s for s in subs if re.search(
         r"socialauto|post|publish|digest|report", s["subject"], re.I)]
     actual = actual_posts()
+    claimed = _claimed_publishes(subs)
     print(json.dumps({"report_emails": len(reported),
-                      "actual_posts": actual, "days": DAYS}))
+                      "actual_posts": actual,
+                      "claimed_publishes": claimed, "days": DAYS}))
     flagged = [s for s in subs if re.search(
         r"disk|warn|alert|error|fail", s["subject"], re.I)]
-    if reported or flagged:
+    mismatch = claimed is not None and claimed != actual
+    if reported or flagged or mismatch:
         lines = ["📧 Domain-mail cross-check:"]
         for s in reported[:4]:
             lines.append(f"• {s['subject'][:60]}")
         for s in flagged[:4]:
             lines.append(f"⚠️ {s['subject'][:60]}")
-        lines.append(f"Actual posts ({DAYS}d): {actual}")
+        if claimed is not None:
+            mark = " ⚠️ MISMATCH" if mismatch else ""
+            lines.append(f"Claimed publishes: {claimed} · actual targets: {actual}{mark}")
+        else:
+            lines.append(f"Actual published targets ({DAYS}d): {actual}")
         script = SEND_PY % ("-1004436942504", "\\n".join(lines), "\\n".join(lines))
         subprocess.run(["docker", "exec", "-i", "social-api", "python", "-"],
                        input=script, capture_output=True, text=True, timeout=60)

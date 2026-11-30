@@ -72,11 +72,15 @@ def _outbox_drain() -> None:
 
 
 _TASK_NAMES = {
+    "exec_digest": "app.worker.tasks.funnel_reports.run_exec_digest",
     "lead_pulse": "app.worker.tasks.funnel_reports.run_lead_pulse",
     "attribution": "app.worker.tasks.funnel_reports.run_attribution_digest",
     "content_weekly": "app.worker.tasks.funnel_reports.run_content_weekly",
     "funnel_monthly": "app.worker.tasks.funnel_reports.run_funnel_monthly",
 }
+
+# Reports that also post their full text to the Slack digest channel.
+_SLACK_KEYS = {"exec_digest"}
 
 
 def _dedupe_lock(key: str) -> Any:
@@ -105,6 +109,13 @@ async def _run_report(key: str, send: bool) -> dict[str, Any]:
     if send:
         report = await _send(report)
         emailed = report.emailed
+        if key in _SLACK_KEYS:
+            try:
+                from app.services.slack_notifications import post_digest_text_to_slack
+
+                await post_digest_text_to_slack(report.to_text()[:3900])
+            except Exception:  # noqa: BLE001 — Slack detail is best-effort
+                pass
     return {
         "report": key,
         "emailed": emailed,
@@ -160,6 +171,11 @@ def _execute(key: str, send: bool, _dedupe_retries: int = 0) -> dict[str, Any]:
             except Exception:  # noqa: BLE001
                 pass
         raise
+
+
+@shared_task(name="app.worker.tasks.funnel_reports.run_exec_digest")
+def run_exec_digest(send: bool = True, _dedupe_retries: int = 0) -> dict[str, Any]:
+    return _execute("exec_digest", send, _dedupe_retries)
 
 
 @shared_task(name="app.worker.tasks.funnel_reports.run_lead_pulse")

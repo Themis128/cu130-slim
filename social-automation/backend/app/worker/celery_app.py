@@ -377,6 +377,7 @@ celery_app.conf.update(
         "app.worker.tasks.digest.send_daily_strategy_report": {"queue": "reports"},
         "app.worker.tasks.promo_scan.run_promo_scan": {"queue": "reports"},
         "app.worker.tasks.linkedin_ads_report.send_linkedin_ads_report": {"queue": "reports"},
+        "app.worker.tasks.funnel_reports.run_exec_digest": {"queue": "reports"},
         "app.worker.tasks.funnel_reports.run_lead_pulse": {"queue": "reports"},
         "app.worker.tasks.funnel_reports.run_attribution_digest": {"queue": "reports"},
         "app.worker.tasks.funnel_reports.run_content_weekly": {"queue": "reports"},
@@ -1107,27 +1108,18 @@ celery_app.conf.update(
                 "fallback_to_code": False,
             },
         },
-        # Daily lead & inbox pulse → email. New SocialAuto/EspoCRM leads,
-        # opportunities/bookings, unanswered WhatsApp threads and consultation
-        # visits in the last 24h. Operational scan — fires mid-morning so the
-        # day's response workload is visible before it goes stale.
-        "daily-lead-pulse": {
-            "task": "app.worker.tasks.funnel_reports.run_lead_pulse",
+        # Morning executive digest → email + Slack. One email that answers
+        # "what matters today": publishing truth (per-platform targets with a
+        # real platform_post_id, not status counts), real failures split from
+        # guard-rail skips, funnel pulse (leads/bookings/inbox) and money
+        # exceptions (ad spend vs credit). Replaces the standalone daily
+        # lead-pulse and attribution emails — those builders still run
+        # on-demand via the report-send endpoint.
+        "daily-exec-digest": {
+            "task": "app.worker.tasks.funnel_reports.run_exec_digest",
             "schedule": crontab(
-                hour=settings.LEAD_PULSE_HOUR,
-                minute=settings.LEAD_PULSE_MINUTE,
-            ),
-            "kwargs": {"send": True},
-        },
-        # Daily UTM/referrer → consultation → lead attribution digest → email.
-        # 7-day window: joins web-analytics events, SocialAuto leads and
-        # EspoCRM opportunities so the report shows which channel actually
-        # converts, not just which one gets traffic.
-        "daily-attribution-digest": {
-            "task": "app.worker.tasks.funnel_reports.run_attribution_digest",
-            "schedule": crontab(
-                hour=settings.ATTRIBUTION_DIGEST_HOUR,
-                minute=settings.ATTRIBUTION_DIGEST_MINUTE,
+                hour=settings.EXEC_DIGEST_HOUR,
+                minute=settings.EXEC_DIGEST_MINUTE,
             ),
             "kwargs": {"send": True},
         },

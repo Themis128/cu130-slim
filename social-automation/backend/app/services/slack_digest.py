@@ -90,8 +90,8 @@ class DigestReport:
             f"_{when}_ · last {self.days} day(s)",
             "",
             "*At a glance*",
-            f"• Posts: *{o.get('total_posts', 0)}* total · "
-            f"*{o.get('published_posts', 0)}* published · "
+            f"• Posts: *{o.get('published_posts', 0)}* actually published · "
+            f"*{o.get('total_posts', 0)}* created · "
             f"*{o.get('scheduled_posts', 0)}* scheduled · "
             f"*{o.get('draft_posts', 0)}* drafts · "
             f"*{o.get('failed_posts', 0)}* need attention",
@@ -420,9 +420,30 @@ async def build_daily_digest(
     since = now - timedelta(days=max(1, days))
     since_24h = now - timedelta(hours=24)
 
-    # Post status counts for period
+    # Post status counts for period — measures drafting throughput (posts
+    # created in the window by current status), NOT what actually went out.
     post_counts = await db.execute(select(Post.status, func.count(Post.id)).where(Post.team_id == team.id, Post.created_at >= since).group_by(Post.status))
     counts = {status: count for status, count in post_counts.all()}
+
+    # Publishing truth for the window: post_targets that actually went out —
+    # published_at inside the window AND a platform_post_id recorded — joined
+    # through the team's social accounts. This is the number the "published"
+    # label must report; Post.status counts alone overstate it (batch-created
+    # content, smoke tests, and status drift).
+    pub_rows = await db.execute(
+        select(SocialAccount.platform, func.count(PostTarget.post_id))
+        .join(SocialAccount, SocialAccount.id == PostTarget.social_account_id)
+        .join(Post, Post.id == PostTarget.post_id)
+        .where(
+            Post.team_id == team.id,
+            PostTarget.status == "published",
+            PostTarget.published_at >= since,
+            PostTarget.published_at <= now,
+            PostTarget.platform_post_id.isnot(None),
+        )
+        .group_by(SocialAccount.platform)
+    )
+    published_by_platform = {p: int(c) for p, c in pub_rows.all()}
 
     accounts_count = await db.execute(
         select(func.count(SocialAccount.id)).where(
@@ -515,7 +536,11 @@ async def build_daily_digest(
 
     overview = {
         "total_posts": sum(counts.values()),
-        "published_posts": counts.get(PostStatus.PUBLISHED, 0),
+        # True publish count (post_targets.published_at in window + pid set).
+        "published_posts": sum(published_by_platform.values()),
+        "published_by_platform": published_by_platform,
+        # Created-in-window status counts kept for transparency.
+        "created_published": counts.get(PostStatus.PUBLISHED, 0),
         "scheduled_posts": counts.get(PostStatus.SCHEDULED, 0),
         "draft_posts": counts.get(PostStatus.DRAFT, 0),
         "failed_posts": counts.get(PostStatus.FAILED, 0),

@@ -125,25 +125,18 @@ REPORTS = [
                    {}),
     },
     {
-        "key": "lead_pulse",
-        "label": "Daily lead & inbox pulse",
+        "key": "exec_digest",
+        "label": "Morning executive digest",
         "kind": "count",
-        "pattern": r"\[Cloudless\] Lead pulse",
+        "pattern": r"\[Cloudless\] Morning brief",
         "expected": 1,
-        "due_hour": 11,          # beat 10:30 + margin
-        "resend": ("app.worker.tasks.funnel_reports.run_lead_pulse",
+        "due_hour": 8,           # beat 07:45 + margin
+        "resend": ("app.worker.tasks.funnel_reports.run_exec_digest",
                    {"send": True}),
     },
-    {
-        "key": "attribution",
-        "label": "Daily attribution digest",
-        "kind": "count",
-        "pattern": r"\[Cloudless\] Attribution digest",
-        "expected": 1,
-        "due_hour": 12,          # beat 11:00 + margin
-        "resend": ("app.worker.tasks.funnel_reports.run_attribution_digest",
-                   {"send": True}),
-    },
+    # lead_pulse + attribution are folded into the exec digest — builders stay
+    # available for on-demand sends (celery send_task, same task names) but
+    # no longer run on a daily beat, so they must not be expected in the inbox.
     {
         "key": "content_weekly",
         "label": "Weekly content scoreboard",
