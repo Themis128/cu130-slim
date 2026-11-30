@@ -322,3 +322,30 @@ fb-reauth-ops pickup checklist can run (device-trust `lrr_limbo` may
 still gate fresh browsers; the phone sessions above are the trusted
 devices). `meta_lock_check`'s 4 revoked rows are healable again via the
 normal OAuth/sidecar lanes.
+
+## Bridge unlock lane — verified end-to-end 2026-12-01
+
+The lane that actually unlocked the account after owner rotation
+(`mn12qw34` — stored in `social_secrets` `FACEBOOK_PASSWORD`/`FB_PASSWORD`/
+`INSTAGRAM_PASSWORD`/`INSTAGRAM_PASSWORD_T_BALTZAKIS`/`THREADS_PASSWORD`
+plus BOTH `.env` files and every `.env.bak-*` — old literal fully purged):
+
+1. `scripts/meta_unlock_bridge.py` — bridge :9223 full driver:
+   picker → "Use another profile" → `/session/login` with the secret-store
+   password → reads the "tap NN" code off the checkpoint page and waits for
+   approval → verifies c_user/xs cookies.
+2. Password acceptance is detectable: wrong passwords stay on /login with
+   "The password you entered is incorrect"; correct ones redirect into
+   `facebook.com/checkpoint/…` (or `auth_platform/afad`) for push-2FA.
+3. **Push-2FA codes are per-attempt** — each fresh login gets a NEW "tap NN".
+   Approving a stale notification does nothing. The tap must land on the
+   attempt that is currently waiting.
+4. **The phone-side security prompt "Change your password / Not now" blocks
+   everything** — dismissing with "Not now" clears the checkpoint server-side;
+   the NEXT login goes straight through with zero 2FA. That is the unlock.
+5. After unlock: IG web login via the picker → Meta Account password gate →
+   `/accounts/onetap/` "Save login info" persists BOTH IG profiles
+   (cloudless.gr + t_baltzakis) in one browser.
+6. Emaillogin/`web_emaillogin` links self-consume on first open — a link the
+   owner's phone already used returns `invalid_link`. Codes in
+   "Use NNNNNN to log into Instagram" mails are per-login too.

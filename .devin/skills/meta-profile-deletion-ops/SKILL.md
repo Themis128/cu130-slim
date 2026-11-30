@@ -50,7 +50,7 @@ python3 .devin/skills/meta-profile-deletion-ops/scripts/meta_delete_drive.py \
   Gmail one — `baltzakis_t` lived in the phone-number (+30 697 777 7838)
   Meta Account, NOT `baltzakis.themis@gmail.com`'s.
 - The deletion password gate validates the password of **the Meta
-  Account holding the profile** — `zx21as43` (Gmail account) gets
+  Account holding the profile** — `mn12qw34` (Gmail Meta Account) gets
   "Current password is incorrect" and that is expected.
 - Recovery: the gate's **"Forgot password?"** sends a reset email to the
   account's contact address (which WAS the Gmail we control even for the
