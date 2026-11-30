@@ -78,7 +78,7 @@ async def _run(limit: int):
         fresh = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.scored == False).limit(50))).scalars().all()  # noqa: E712
         for c in fresh:
             age = (c.ingested_at - c.posted_at).total_seconds()
-            await queue_engagement(
+            res = await queue_engagement(
                 Cand(
                     platform=c.platform,
                     author_handle=c.author_handle,
@@ -94,7 +94,10 @@ async def _run(limit: int):
                 ),
                 db,
             )
-            c.scored = True
+            # Daily-cap skips are retryable — marking them scored would
+            # consume the candidate permanently without ever acting.
+            if not (res or {}).get("queued_for_tomorrow"):
+                c.scored = True
         await db.commit()
 
         # expire stale human-gate items — a draft older than 7d is dead
