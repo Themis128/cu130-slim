@@ -80,7 +80,7 @@ def render_slides(spec: dict, workdir: Path) -> list[Path]:
         # text is non-ASCII, point every weight at DejaVu (installed in the
         # image at /usr/share/fonts/truetype/dejavu/).
         "import app.services.carousel_pipeline as _cp\n"
-        "if any(ord(c) > 127 for c in json.dumps(slides)):\n"
+        "if any(ord(c) > 127 for c in json.dumps(slides, ensure_ascii=False)):\n"
         "    _dj = '/usr/share/fonts/truetype/dejavu/'\n"
         "    _cp._FONT_FILES['bold'] = _dj + 'DejaVuSans-Bold.ttf'\n"
         "    _cp._FONT_FILES['semibold'] = _dj + 'DejaVuSans.ttf'\n"
