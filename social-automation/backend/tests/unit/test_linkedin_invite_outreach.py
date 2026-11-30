@@ -68,12 +68,16 @@ def _patch_common(monkeypatch, *, session=True, scrape=None, connect=None, redis
     async def _funnel():
         return {"ok": True}
 
+    async def _mark_slug(slug, plain=False, degree=""):
+        calls.setdefault("mark_slug", []).append({"slug": slug, "plain": plain, "degree": degree})
+
     monkeypatch.setattr(SIO, "_session_ok", _session_ok)
     monkeypatch.setattr(SIO, "_check_accepted", _accepted)
     monkeypatch.setattr(SIO, "funnel_stats", _funnel)
     monkeypatch.setattr(SIO, "_scrape_slugs", _scrape)
     monkeypatch.setattr(SIO, "_post", _post)
     monkeypatch.setattr(SIO, "_redis", _redis_factory)
+    monkeypatch.setattr(SIO, "_mark_invited_slug", _mark_slug)
     # keep pacing deterministic
     monkeypatch.setattr(SIO.asyncio, "sleep", _noop_sleep)
     monkeypatch.setattr(SIO.random, "uniform", lambda a, b: 0.0)
@@ -586,3 +590,150 @@ async def test_send_invite_success_first_try(monkeypatch):
     res = await SIO._send_invite("some-slug", "hi")
     assert res["invited"] is True
     assert "note_dropped" not in res
+
+
+@pytest.mark.asyncio
+async def test_scrape_slugs_populates_slug_meta(monkeypatch):
+    """Dict items from the eval populate _SLUG_META; plain strings still work."""
+    posts = []
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        posts.append(path)
+        if path == "/debug/eval":
+            return {"value": [{"s": "jane-doe-1", "n": "Jane Doe", "d": "2nd"}, "plain-slug"]}
+        return {}
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    monkeypatch.setattr(SIO.asyncio, "sleep", _noop_sleep)
+    SIO._SLUG_META.clear()
+    slugs = await SIO._scrape_slugs("kw")
+    assert slugs == ["jane-doe-1", "plain-slug"]
+    assert SIO._SLUG_META["jane-doe-1"] == {"name": "Jane Doe", "degree": "2nd"}
+
+
+@pytest.mark.asyncio
+async def test_cold_invite_registers_prospect(monkeypatch):
+    calls, _ = _patch_common(monkeypatch, scrape=["cold-slug"], connect={"invited": True})
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == ["cold-slug"]
+    assert calls["mark_slug"] == [{"slug": "cold-slug", "plain": False, "degree": ""}]
+
+
+@pytest.mark.asyncio
+async def test_cold_pending_and_connected_registered(monkeypatch):
+    results = iter([{"code": "PENDING"}, {"already_connected": True}])
+
+    def _connect(payload):
+        return next(results)
+
+    calls, _ = _patch_common(monkeypatch, scrape=["s1", "s2"], connect=_connect)
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == []
+    assert calls["mark_slug"] == [
+        {"slug": "s1", "plain": False, "degree": ""},
+        {"slug": "s2", "plain": False, "degree": "1st"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_mark_invited_slug_upserts_and_stamps(monkeypatch):
+    """The cold invitee becomes a real-name prospect row + invited_at."""
+    marked = []
+
+    async def _upsert(name, headline, degree, db, profile_slug="", geo="", extra_signals=None):
+        return {"handle": "stamatis yperifanos", "icp_score": 3.0, "degree": degree, "is_new": True}
+
+    class _Sess:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def commit(self):
+            return None
+
+    async def _mark(handle, plain=False):
+        marked.append((handle, plain))
+
+    import app.services.engagement as ENG
+    import app.db.session as DBS
+
+    SIO._SLUG_META.clear()
+    SIO._SLUG_META["stamatis-yperifanos-797bb939"] = {"name": "Stamatis Yperifanos", "degree": "2nd"}
+    monkeypatch.setattr(ENG, "upsert_linkedin_prospect", _upsert)
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _Sess())
+    monkeypatch.setattr(SIO, "_mark_invited", _mark)
+    await SIO._mark_invited_slug("stamatis-yperifanos-797bb939", plain=True)
+    assert marked == [("stamatis yperifanos", True)]
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_probes_cold_invitees(monkeypatch):
+    """Invited rows that aren't degree-1st get a dry_run degree probe;
+    already_connected stamps accepted_at and queues the thank-you DM."""
+    import app.db.session as DBS
+
+    row = SimpleNamespace(
+        id=7,
+        degree="2nd",
+        profile_slug="cold-slug",
+        signals={"invited_at": "2026-01-01T00:00:00+00:00"},
+    )
+    state = {"committed": [], "row": row}
+
+    class _Scalars:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return _Scalars(self._rows)
+
+    class _Sess:
+        def __init__(self, rows):
+            self._rows = rows
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def execute(self, q):
+            # first execute → degree==1st sweep (empty); second → pending
+            if not getattr(self, "_n", 0):
+                self._n = 1
+                return _Result([])
+            return _Result(self._rows)
+
+        async def get(self, model, pid):
+            return row if pid == 7 else None
+
+        async def commit(self):
+            state["committed"].append(dict(row.signals))
+
+    posts = []
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        posts.append(payload)
+        if path == "/connect":
+            return {"already_connected": True}
+        return {}
+
+    sessions = iter([_Sess([row]), _Sess([row]), _Sess([row])])
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: next(sessions, _Sess([row])))
+    monkeypatch.setattr(SIO, "_post", _post)
+    accepted = await SIO._check_accepted()
+    assert len(accepted) == 1
+    assert accepted[0].profile_slug == "cold-slug"
+    assert row.signals.get("accepted_at")
+    assert row.degree == "1st"
+    dm = [p for p in posts if p.get("vanity") == "cold-slug" and p.get("text")]
+    assert dm and "Thanks for connecting" in dm[0]["text"]

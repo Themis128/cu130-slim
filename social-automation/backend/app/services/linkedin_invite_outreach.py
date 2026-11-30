@@ -21,6 +21,7 @@ import json
 import logging
 import random
 import re
+import types
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -65,6 +66,12 @@ _WARM_ENGAGE_THRESHOLD = 2
 _SENT_KEY = "li_outreach:sent"
 _CURSOR_KEY = "li_outreach:kw_cursor"
 _SENT_TTL = 60 * 60 * 24 * 180  # 180 days
+
+# slug -> {name, degree} captured by _scrape_slugs — lets cold invites
+# register real-name prospect rows that join later feed ingest.
+_SLUG_META: dict[str, dict] = {}
+# Cap on per-run dry_run degree probes for invited-not-accepted rows.
+_ACCEPT_PROBE_MAX = 5
 
 
 def _base_url() -> str:
@@ -141,12 +148,21 @@ async def _scrape_slugs(keyword: str, limit: int = 25) -> list[str]:
     # /debug/eval wraps expr as `(async () => { <expr> })()` — it must be a
     # function body ending in `return`, not a self-invoking expression.
     expr = r"""
-    const seen = new Set(); const out = [];
+    const seen = new Map();
     document.querySelectorAll('a[href*="/in/"]').forEach(a => {
       const m = a.href.match(/\/in\/([^\/?#]+)/);
-      if (m && !seen.has(m[1])) { seen.add(m[1]); out.push(m[1]); }
+      if (!m) return;
+      const name = (a.innerText || a.getAttribute('aria-label') || '')
+        .split('\n').map(s => s.trim()).filter(Boolean)[0] || '';
+      const card = a.closest('li, .entity-result, .reusable-search__result-container, div[data-chameleon-result-urn]') || a.parentElement;
+      const cardText = card ? (card.innerText || '') : '';
+      const dm = cardText.match(/\b(1st|2nd|3rd)\b/);
+      const prev = seen.get(m[1]);
+      // Prefer the anchor carrying the person's name over the bare photo
+      // link — first-seen wins unless it has no name and this one does.
+      if (!prev || (!prev.n && name)) seen.set(m[1], { s: m[1], n: name || (prev && prev.n) || '', d: dm ? dm[1] : (prev && prev.d) || '' });
     });
-    return out.slice(0, LIMIT_PLACEHOLDER);
+    return [...seen.values()].slice(0, LIMIT_PLACEHOLDER);
     """.replace("LIMIT_PLACEHOLDER", str(limit))
     res = await _post("/debug/eval", {"expr": expr}, timeout=45.0)
     val = res.get("value") or res.get("result") or []
@@ -155,7 +171,15 @@ async def _scrape_slugs(keyword: str, limit: int = 25) -> list[str]:
             val = json.loads(val)
         except Exception:
             val = []
-    return [s for s in val if isinstance(s, str) and s][:limit]
+    slugs: list[str] = []
+    for item in val:
+        if isinstance(item, str):
+            if item:
+                slugs.append(item)
+        elif isinstance(item, dict) and item.get("s"):
+            slugs.append(item["s"])
+            _SLUG_META[item["s"]] = {"name": item.get("n") or "", "degree": item.get("d") or ""}
+    return slugs[:limit]
 
 
 async def _warm_targets(sent_set: set, limit: int) -> list:
@@ -259,6 +283,7 @@ async def _check_accepted() -> list:
     from app.models.engagement import LinkedinProspect
 
     accepted = []
+    probes: list = []
     try:
         async with async_session_maker() as db:
             rows = (await db.execute(select(LinkedinProspect).where(LinkedinProspect.degree == "1st"))).scalars().all()
@@ -270,9 +295,52 @@ async def _check_accepted() -> list:
                     accepted.append(p)
             if accepted:
                 await db.commit()
+            # Cold-lane acceptances: invited prospects whose row never gets
+            # a degree flip because feed ingest may not resurface them.
+            # /connect dry_run+visit:false resolves the member via the
+            # identity API (no profile nav) and reports already_connected.
+            pending = (
+                (
+                    await db.execute(
+                        select(LinkedinProspect).where(
+                            LinkedinProspect.degree != "1st",
+                            LinkedinProspect.profile_slug != "",
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            probes = [
+                (p.id, p.profile_slug)
+                for p in pending
+                if (p.signals or {}).get("invited_at") and not (p.signals or {}).get("accepted_at")
+            ][: _ACCEPT_PROBE_MAX]
     except Exception as exc:
         logger.warning("acceptance check failed: %s", exc)
         return []
+
+    for pid, pslug in probes:
+        try:
+            res = await _post(
+                "/connect",
+                {"vanity": pslug, "dry_run": True, "visit": False},
+                timeout=60.0,
+                allow_error=True,
+            )
+            if not (res.get("already_connected") or res.get("distance") == "DISTANCE_1"):
+                continue
+            async with async_session_maker() as db:
+                row = await db.get(LinkedinProspect, pid)
+                if row:
+                    sig = dict(row.signals or {})
+                    sig["accepted_at"] = datetime.now(UTC).isoformat()
+                    row.signals = sig
+                    row.degree = "1st"
+                    await db.commit()
+                    accepted.append(types.SimpleNamespace(id=pid, profile_slug=pslug))
+        except Exception as exc:
+            logger.info("[li-invite] acceptance probe failed for %s: %s", pslug, str(exc)[:120])
 
     for p in accepted:
         if not p.profile_slug:
@@ -373,6 +441,36 @@ async def _mark_invited(handle: str, plain: bool = False) -> None:
         logger.warning("invited_at mark failed for %s: %s", handle, exc)
 
 
+async def _mark_invited_slug(slug: str, plain: bool = False, degree: str = "") -> None:
+    """Register a cold-lane invitee as a real prospect row and stamp
+    invited_at — without this, cold invites only live in the Redis
+    sent-set: funnel_stats undercounts and _check_accepted can never
+    detect their acceptance. The scrape's captured name makes the row
+    join future feed ingest (name-keyed) so a degree flip lands here.
+    """
+    meta = _SLUG_META.get(slug) or {}
+    name = meta.get("name") or slug.replace("-", " ")
+    deg = degree or meta.get("degree") or ""
+    try:
+        from app.db.session import async_session_maker
+        from app.services.engagement import upsert_linkedin_prospect
+
+        async with async_session_maker() as db:
+            res = await upsert_linkedin_prospect(
+                name,
+                "",
+                deg,
+                db,
+                profile_slug=slug,
+                extra_signals={"source": "search"},
+            )
+            await db.commit()
+        if res and res.get("handle"):
+            await _mark_invited(res["handle"], plain=plain)
+    except Exception as exc:
+        logger.warning("cold invite registration failed for %s: %s", slug, exc)
+
+
 async def send_profile_invites(count: int = 5) -> dict[str, Any]:
     """Send up to `count` connection invites to scraped relevant profiles."""
     if not await _session_ok():
@@ -453,6 +551,7 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         if res.get("invited"):
             sent.append(slug)
             sent_set.add(slug)
+            await _mark_invited_slug(slug, plain=bool(res.get("note_dropped")))
             await asyncio.sleep(random.uniform(30, 90))
         elif code == "RATE_LIMITED":
             return {
@@ -462,6 +561,8 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
             }
         elif res.get("already_connected") or code in ("PENDING", "NO_RECIPIENT"):
             sent_set.add(slug)  # don't retry dead ends
+            if res.get("already_connected") or code == "PENDING":
+                await _mark_invited_slug(slug, degree="1st" if res.get("already_connected") else "")
         else:
             logger.info("invite %s not sent: %s", slug, str(res)[:160])
 
