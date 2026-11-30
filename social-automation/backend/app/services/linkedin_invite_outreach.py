@@ -95,6 +95,28 @@ async def _get(path: str, timeout: float = 30.0) -> dict[str, Any]:
         return r.json()
 
 
+async def _send_invite(vanity: str, note: str | None) -> dict[str, Any]:
+    """POST /connect, falling back to a plain invite when LinkedIn's
+    custom-message quota is exhausted (CUSTOM_INVITE_LIMIT_REACHED) —
+    the connection itself outranks the note. Marks note_dropped so the
+    caller can record which form actually went out."""
+    res = await _post(
+        "/connect",
+        {"vanity": vanity, "note": note or "", "visit": False},
+        timeout=120.0,
+        allow_error=True,
+    )
+    if note and "CUSTOM_INVITE_LIMIT" in str(res.get("error", "")):
+        res = await _post(
+            "/connect",
+            {"vanity": vanity, "visit": False},
+            timeout=120.0,
+            allow_error=True,
+        )
+        res.setdefault("note_dropped", True)
+    return res
+
+
 async def _redis():
     import redis.asyncio as aioredis
 
@@ -327,7 +349,7 @@ async def funnel_stats() -> dict:
     return stats
 
 
-async def _mark_invited(handle: str) -> None:
+async def _mark_invited(handle: str, plain: bool = False) -> None:
     from sqlalchemy import select
 
     from app.db.session import async_session_maker
@@ -341,6 +363,8 @@ async def _mark_invited(handle: str) -> None:
 
                 sig = dict(row.signals or {})
                 sig["invited_at"] = datetime.now(UTC).isoformat()
+                if plain:
+                    sig["invite_note"] = "dropped_quota"
                 row.signals = sig
                 await db.commit()
     except Exception as exc:
@@ -377,12 +401,7 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         attempted += 1
         note = await _warm_note(p)
         try:
-            res = await _post(
-                "/connect",
-                {"vanity": p.profile_slug, "note": note, "visit": False},
-                timeout=120.0,
-                allow_error=True,
-            )
+            res = await _send_invite(p.profile_slug, note)
         except Exception as exc:
             logger.info("warm invite %s transport error: %s", p.profile_slug, str(exc)[:160])
             continue
@@ -390,7 +409,7 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         if res.get("invited"):
             sent.append(p.profile_slug)
             sent_set.add(p.profile_slug)
-            await _mark_invited(p.handle)
+            await _mark_invited(p.handle, plain=bool(res.get("note_dropped")))
             await asyncio.sleep(random.uniform(30, 90))
         elif code == "RATE_LIMITED":
             return {"status": "rate_limited", "sent": sent, "attempted": attempted}
@@ -424,12 +443,7 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         # `code` field (PENDING / NO_RECIPIENT / RATE_LIMITED / NO_CSRF) —
         # allow_error keeps the body so we can honor each code.
         try:
-            res = await _post(
-                "/connect",
-                {"vanity": slug, "note": _INVITE_NOTE, "visit": False},
-                timeout=120.0,
-                allow_error=True,
-            )
+            res = await _send_invite(slug, _INVITE_NOTE)
         except Exception as exc:
             logger.info("invite %s transport error: %s", slug, str(exc)[:160])
             continue
