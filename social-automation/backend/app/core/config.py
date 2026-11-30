@@ -665,6 +665,9 @@ class Settings(BaseSettings):
     LINKEDIN_ADS_CAMPAIGN_ID: str = ""
     LINKEDIN_ADS_END_DATE: str = ""  # ISO date, e.g. "2026-10-01"
     LINKEDIN_ADS_CREDIT_EUR: float = 0.0  # promo credit on the ad account (0 = hide)
+    # When set (ISO date), CREDIT_EUR is the credit balance REMAINING as of
+    # that date — the report subtracts spend since AS_OF, not lifetime spend.
+    LINKEDIN_ADS_CREDIT_AS_OF: str = ""
     LINKEDIN_ADS_EMAIL_TO: str = ""  # falls back to DIGEST_EMAIL_TO
 
     # Daily free-promotion scan (Europe/Athens via Celery timezone).

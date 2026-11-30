@@ -409,14 +409,16 @@ async def test_run_daily_report_code_path_org_failure_and_bad_end_date(monkeypat
 
 @pytest.mark.asyncio
 async def test_run_daily_report_same_day_dedupe_skips(monkeypatch):
-    from datetime import datetime
+    from datetime import UTC, datetime
 
     db = _DB([])
     _patch_daily_run(monkeypatch, db)
     collect = AsyncMock()
     monkeypatch.setattr(R, "collect_metrics", collect)
     # naive captured_at = UTC-stored row written earlier today → dedupe hit
-    monkeypatch.setattr(R, "_latest_snapshot", AsyncMock(return_value=SimpleNamespace(captured_at=datetime.now())))
+    # (UTC clock — naive local time shifts past midnight when the local tz
+    # is ahead of UTC and the dedupe compares in Athens time)
+    monkeypatch.setattr(R, "_latest_snapshot", AsyncMock(return_value=SimpleNamespace(captured_at=datetime.now(UTC).replace(tzinfo=None))))
     out = await R.run_daily_report()
     assert out["ok"] is True and out["skipped"] == "report already sent today"
     collect.assert_not_called()
