@@ -445,6 +445,19 @@ def _fmt_money(v: float) -> str:
     return f"€{v:,.2f}".rstrip("0").rstrip(".") if v else "€0"
 
 
+def _schedule_end(m: CampaignMetrics) -> date | None:
+    """Campaign's own schedule end — accepts date or ISO/CM-format string."""
+    end = m.schedule_end
+    if not end:
+        return None
+    if isinstance(end, date):
+        return end
+    try:
+        return date.fromisoformat(end)
+    except (ValueError, TypeError):
+        return _parse_schedule_date(str(end))
+
+
 def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_date: date | None) -> str:
     """Human-friendly summary — plain language, no jargon."""
     today = datetime.now(ZoneInfo(get_settings().APP_TIMEZONE)).date()
@@ -522,7 +535,7 @@ def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_d
     # Pace + card safety insight
     settings = get_settings()
     credit = settings.LINKEDIN_ADS_CREDIT_EUR
-    campaign_end = date.fromisoformat(m.schedule_end) if m.schedule_end else end_date
+    campaign_end = _schedule_end(m) or end_date
     if campaign_end and m.budget_eur:
         days_left = (campaign_end - today).days
         if m.status == "active" and m.spend_eur:
@@ -556,13 +569,39 @@ def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_d
         elif m.status == "draft":
             lines.append("*Note:* the ad set is still a draft — it isn't spending. Launch it in Campaign Manager when the creative is approved.")
     if credit:
-        # Credit is account-level — other campaigns share it, so charge the
-        # total account spend, not just this campaign's.
-        charged = m.account_spend_eur or m.spend_eur
-        remaining = credit - charged
-        other = charged - m.spend_eur
-        credit_note = f" ({_fmt_money(other)} spent by other campaigns in the account)" if other > 0.005 else ""
-        lines.append(f"💳 *Promo credit:* {_fmt_money(charged)} of {_fmt_money(credit)} used — *{_fmt_money(remaining)} left*.{credit_note}")
+        credit_as_of: date | None = None
+        if settings.LINKEDIN_ADS_CREDIT_AS_OF:
+            try:
+                credit_as_of = date.fromisoformat(settings.LINKEDIN_ADS_CREDIT_AS_OF)
+            except ValueError:
+                logger.warning("Bad LINKEDIN_ADS_CREDIT_AS_OF: %r", settings.LINKEDIN_ADS_CREDIT_AS_OF)
+        if credit_as_of:
+            # CREDIT_EUR is the balance remaining AS OF that date — charge
+            # only spend since then, from the adAnalytics daily rows.
+            charged = 0.0
+            for days in (m.raw.get("daily_by_campaign") or {}).values():
+                for d in days or []:
+                    dr_start = ((d or {}).get("dateRange") or {}).get("start") or {}
+                    try:
+                        day = date(int(dr_start["year"]), int(dr_start["month"]), int(dr_start["day"]))
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    if day >= credit_as_of:
+                        charged += float(d.get("costInLocalCurrency") or 0.0)
+            charged = round(charged, 2)
+            remaining = round(credit - charged, 2)
+            lines.append(
+                f"💳 *Promo credit:* {_fmt_money(credit)} left as of {credit_as_of.isoformat()} — "
+                f"{_fmt_money(charged)} spent since → *{_fmt_money(remaining)} left*."
+            )
+        else:
+            # Credit is account-level — other campaigns share it, so charge the
+            # total account spend, not just this campaign's.
+            charged = m.account_spend_eur or m.spend_eur
+            remaining = credit - charged
+            other = charged - m.spend_eur
+            credit_note = f" ({_fmt_money(other)} spent by other campaigns in the account)" if other > 0.005 else ""
+            lines.append(f"💳 *Promo credit:* {_fmt_money(charged)} of {_fmt_money(credit)} used — *{_fmt_money(remaining)} left*.{credit_note}")
         # Worst case = charged so far + the remaining lifetime exposure of
         # EVERY campaign that can still deliver — active spends on, paused
         # resumes in one click, drafts launch. A resumable campaign without
@@ -1027,7 +1066,7 @@ async def run_daily_report(force: bool = False) -> dict[str, Any]:
 
         campaign_id = settings.LINKEDIN_ADS_CAMPAIGN_ID
         finished_before = await _final_sent(db, campaign_id)
-        if finished_before and end_date and today > end_date:
+        if finished_before:
             return {"ok": True, "skipped": "campaign finished, final report already sent"}
 
         prev = await _latest_snapshot(db, campaign_id)
@@ -1042,7 +1081,12 @@ async def run_daily_report(force: bool = False) -> dict[str, Any]:
                 return {"ok": True, "skipped": "report already sent today"}
         metrics = await collect_metrics(db)
 
-        is_final = bool(end_date and today >= end_date)
+        # Final once the campaign's own schedule end passes — LINKEDIN_ADS_END_DATE
+        # is a manual override, but a campaign reporting daily forever after its
+        # runSchedule.end is noise (paused coupon campaign, 2026-11-30).
+        sched_end = _schedule_end(metrics)
+        campaign_end = sched_end or end_date
+        is_final = bool(campaign_end and today >= campaign_end)
         snapshot = AdCampaignSnapshot(
             team_id=team_id,
             platform="linkedin",
@@ -1078,7 +1122,7 @@ async def run_daily_report(force: bool = False) -> dict[str, Any]:
         rendered = await _render_report_notebook(
             campaign_id=campaign_id,
             status=metrics.status,
-            end_date=end_date,
+            end_date=campaign_end,
             is_final=is_final,
             metrics=metrics,
         )
@@ -1087,7 +1131,7 @@ async def run_daily_report(force: bool = False) -> dict[str, Any]:
         if rendered is not None:
             report, report_html, report_attachments = rendered
         else:
-            report = build_report_text(metrics, prev, end_date)
+            report = build_report_text(metrics, prev, campaign_end)
             try:
                 report += await build_org_section(db)
             except Exception as exc:  # noqa: BLE001 — organic section is best-effort
