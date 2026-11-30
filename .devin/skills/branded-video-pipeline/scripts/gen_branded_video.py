@@ -41,8 +41,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import subprocess
 import sys
+import unicodedata
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 SKILL_LIB = Path(__file__).resolve().parents[2] / "_lib"
@@ -58,6 +63,36 @@ C_DIR = "/tmp/_bv_slides"
 QA_LIMITS = {"min_bytes": 75_000, "max_bytes": 500 * 1024 * 1024,
              "min_dur": 3.0, "max_dur": 1800.0, "max_fps": 30.0}
 
+# ── Pre-render text gate (LanguageTool, same service the publish path uses) ──
+# stack-ops publishes the languagetool sidecar on 127.0.0.1:8010.
+LT_URL = os.environ.get("BV_LANGUAGETOOL_URL", "http://127.0.0.1:8010")
+# Mirror of app/core/config.py defaults — style/voice categories never block.
+LT_SKIP_CATEGORIES = {"STYLE", "TYPOGRAPHY", "REDUNDANCY", "WIKIPEDIA",
+                      "COLLOQUIALISMS", "CASUAL", "CREATIVE_WRITING",
+                      # slide chips/labels are lowercase BY DESIGN
+                      "CASING"}
+LT_SKIP_PREFIXES = ("AI_HB_", "PREMIUM_")
+# Tech vocabulary LanguageTool en-US doesn't know — spelled correctly, would
+# be mangled by naive auto-fix (paygo→Pago). Extend via BV_SPELLCHECK_ALLOW.
+LT_ALLOWLIST = {
+    "runbook", "runbooks", "paygo", "cta", "saas", "api", "apis", "sdk",
+    "cpu", "gpu", "ssd", "hdd", "vm", "vms", "vmware", "hypervisor",
+    "kubernetes", "k8s", "docker", "nginx", "postgres", "postgresql", "mysql",
+    "redis", "kafka", "kubernetes", "terraform", "ansible", "devops",
+    "sre", "finops", "sdlc", "ci/cd", "cicd", "iot", "ar/vr", "crm", "erp",
+    "seo", "aeo", "geo", "llm", "llms", "gpt", "rag", "fine-tuning",
+    "fine tuning", "prompt engineering", "mcp", "oauth", "sso", "2fa", "mfa",
+    "gdpr", "dpa", "pci", "dss", "iso", "sla", "slo", "sli", "rto", "rpo",
+    "mttr", "mtbf", "kpi", "okr", "roi", "tco", "capex", "opex", "smbo",
+    "smsp", "msp", "isp", "wan", "lan", "vpn", "sd-wan", "wifi", "iot",
+    "rds", "ec2", "s3", "ebs", "lambda", "azure", "gcp", "aws", "oci",
+    "on-prem", "onprem", "hybrid", "multicloud", "single-tenant", "multi-tenant",
+    "white-label", "whitelabel", "e2e", "b2b", "b2c", "diy", "faq", "n/a",
+}
+_LT_BLOCK_CATEGORIES = {"TYPOS", "MISC", "UNUSED", "GRAMMAR", "PUNCTUATION",
+                        "CONFUSED_WORDS", "NONSTANDARD", "MISSING_PUNCT",
+                        "PHRASAL", "COLLOCATIONS", "TERMINOLOGY", "EN_GB"}
+
 
 def sh(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, **kw)
@@ -66,6 +101,92 @@ def sh(cmd: list[str], **kw) -> subprocess.CompletedProcess:
 def die(msg: str, code: int = 1) -> None:
     print(f"ERROR: {msg}", file=sys.stderr)
     sys.exit(code)
+
+
+def _lt_normalize(text: str) -> str:
+    """Mirror of app.services.spellcheck._normalize (NFKC + ws collapse)."""
+    text = unicodedata.normalize("NFKC", text)
+    text = "".join(ch for ch in text
+                   if unicodedata.category(ch) not in ("Cc", "Cf") or ch in "\n\r\t")
+    return re.sub(r"[ \t]+", " ", text).strip()
+
+
+def _slide_strings(slides: list[dict]) -> list[tuple[str, str]]:
+    """(label, text) pairs for every user-visible string in the spec."""
+    out: list[tuple[str, str]] = []
+    for i, s in enumerate(slides):
+        for field in ("title", "body", "highlight"):
+            v = s.get(field)
+            if isinstance(v, str) and v.strip():
+                out.append((f"slide{i}.{field}", v))
+        cd = s.get("chart_data")
+        if isinstance(cd, dict):
+            for k, v in cd.items():
+                if isinstance(v, str) and v.strip():
+                    out.append((f"slide{i}.chart_data.{k}", v))
+                elif isinstance(v, list):
+                    for j, item in enumerate(v):
+                        if isinstance(item, str) and item.strip():
+                            out.append((f"slide{i}.chart_data.{k}[{j}]", item))
+    return out
+
+
+def spellcheck_gate(slides: list[dict], caption_path: str | None,
+                    strict: bool) -> None:
+    """LanguageTool check on every rendered string BEFORE pixels are burned.
+
+    Advisory by default (warn + continue — matches the publish path's
+    'spellcheck never blocks' posture); --strict-spellcheck exits non-zero on
+    misspelling-class findings so bad copy can't reach the renderer.
+    LanguageTool down → warn and continue (advisory, same as platform).
+    """
+    extra_allow = {w.strip().lower() for w in
+                   os.environ.get("BV_SPELLCHECK_ALLOW", "").split(",") if w.strip()}
+    allow = LT_ALLOWLIST | extra_allow
+    pairs = _slide_strings(slides)
+    if caption_path and Path(caption_path).exists():
+        pairs.append(("caption", Path(caption_path).read_text()))
+    findings: list[str] = []
+    errors: list[str] = []
+    for label, raw in pairs:
+        text = _lt_normalize(raw)
+        if len(text) < 3:
+            continue
+        data = urllib.parse.urlencode({"text": text, "language": "en-US"}).encode()
+        try:
+            req = urllib.request.Request(f"{LT_URL}/v2/check", data=data,
+                                         headers={"Content-Type":
+                                                  "application/x-www-form-urlencoded"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                matches = json.loads(resp.read()).get("matches", [])
+        except Exception as exc:
+            print(f"WARN spellcheck unavailable ({exc}) — continuing without gate",
+                  file=sys.stderr)
+            return
+        for m in matches:
+            rule = m.get("rule") or {}
+            cat = (rule.get("category") or {}).get("id", "")
+            rid = rule.get("id", "")
+            if cat in LT_SKIP_CATEGORIES or rid.startswith(LT_SKIP_PREFIXES):
+                continue
+            off, ln = m.get("offset", 0), m.get("length", 0)
+            word = text[off:off + ln].strip().lower()
+            if word in allow:
+                continue
+            repl = (m.get("replacements") or [{}])[0].get("value", "")
+            line = (f"{label}: '{text[off:off+ln]}' [{cat}/{rid}] "
+                    f"{m.get('message','')[:70]} -> '{repl}'")
+            (errors if cat in _LT_BLOCK_CATEGORIES else findings).append(line)
+    for f in findings:
+        print(f"SPELLCHECK note: {f}", file=sys.stderr)
+    for f in errors:
+        print(f"SPELLCHECK error: {f}", file=sys.stderr)
+    if errors and strict:
+        die(f"spellcheck gate: {len(errors)} error-class finding(s) — fix spec "
+            f"or re-run with --spellcheck report")
+    if findings or errors:
+        print(f"spellcheck: {len(errors)} error(s), {len(findings)} note(s) "
+              f"across {len(pairs)} strings", file=sys.stderr)
 
 
 def render_slides(spec: dict, workdir: Path) -> list[Path]:
@@ -281,6 +402,12 @@ def main() -> None:
     ap.add_argument("--tags", help="media tags")
     ap.add_argument("--publish", action="store_true",
                     help="publish-now after drafting (verify caption first!)")
+    ap.add_argument("--spellcheck", choices=["off", "report", "strict"],
+                    default="report",
+                    help="pre-render LanguageTool gate on slide text + caption "
+                         "(default 'report' = print findings, never block; "
+                         "'strict' = exit non-zero on misspelling-class "
+                         "findings; 'off' = skip)")
     args = ap.parse_args()
 
     spec = json.loads(Path(args.spec).read_text())
@@ -294,6 +421,10 @@ def main() -> None:
             print(f"WARN slide {i}: motif {s['motif']!r} renders built-in "
                   f"metric cards — real numbers only, pass chart_data",
                   file=sys.stderr)
+
+    if args.spellcheck != "off":
+        spellcheck_gate(slides, args.caption_file,
+                        strict=(args.spellcheck == "strict"))
 
     out = Path(args.out).resolve()
     workdir = Path(args.workdir or f"{out}.work").resolve()

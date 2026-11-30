@@ -57,6 +57,25 @@ An example spec (the shipped offer video — DO NOT republish verbatim,
 it is already live; use as a structural template):
 `scripts/example-slides.json`
 
+## Pre-render spellcheck gate (LanguageTool)
+
+`gen_branded_video.py` runs every rendered string (title/body/highlight/
+chart_data + `--caption-file`) through the same LanguageTool service the
+publish path uses (`stack-ops:8010`, en-US) BEFORE rendering — pixels can't
+be spell-fixed afterwards.
+
+- `--spellcheck report` (default): prints findings, never blocks — matches
+  the publish path's advisory posture.
+- `--spellcheck strict`: exits non-zero on misspelling-class findings
+  (TYPOS/GRAMMAR/PUNCTUATION/etc.) — use for unattended batch runs.
+- `--spellcheck off`: skip (LT down also degrades to warn+continue).
+- Style/voice categories (STYLE/TYPOGRAPHY/REDUNDANCY/CASING/…) are
+  filtered — lowercase slide chips are intentional. Tech vocabulary
+  (runbook, paygo, cta, saas, k8s…) is allowlisted in the script;
+  extend via `BV_SPELLCHECK_ALLOW="term1,term2"`.
+- Greek text: LT en-US ignores most of it — the gate targets the English
+  fragments; Greek correctness is on the spec author (DejaVu renders it).
+
 ## Slide spec
 
 ```json
