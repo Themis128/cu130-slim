@@ -5508,3 +5508,28 @@ wrong") — IG session mint still pending.
 thread "Login Approval And SMS Code Issues" under Today (notification
 delivery broken: IG approval to Linux unseen, SMS codes undelivered,
 number-match push missing).
+
+## 2026-11-30 — engagement quality pass (PR #2910)
+
+Shipped the 7-item engage-then-connect improvement set on
+`feat/engagement-quality-pass` (auto-merge armed; `test`+`validate` green,
+advisory codecov/frontend-build fails unrelated):
+
+- Repost gate unclog — gated reposts get a one-shot Slack/TG ping via
+  `meta_data.gate_notified` and expire after `ENGAGE_REPOST_GATE_TTL_H`
+  (default 48h; comments stay 7d). Was: 96 reposts invisible for days.
+- ICP comment floor — `ENGAGE_ICP_COMMENT_FLOOR` (default 4): icp>=4 +
+  >40-word posts earn a comment below the 8.0 bar. Warmup candidates
+  bypass the quality gate as forced like (kill-switch still honored).
+- Warmup scale — `ENGAGE_WARMUP_PROSPECTS`/`ENGAGE_WARMUP_POSTS_PER`
+  (8x3); activity JS now captures post text so warmup candidates are
+  commentable (was: empty post_text → like-only).
+- Reciprocity — `commenter_text` reply authors → `high` tier +
+  `signals.engaged_back` stamp on linkedin_prospects.
+- Warm notes personalized (`_warm_note`: first name + acted-post
+  snippet <=200 chars); acceptance loop stamps `accepted_at` + sends
+  thank-you DM; `funnel_stats()` logged in each invite run.
+
+`watch:` next live dispatch should mark ~9 gated reposts notified/pass
+(query limit=10, comments first). `watch:` funnel_stats output in the
+11:15 invite beat result.
