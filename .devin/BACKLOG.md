@@ -5551,3 +5551,24 @@ separate, smaller quota than plain invites.
 
 Known limitation until note quota resets: warm invites go out without
 the personalized note (the prospect still sees prior like engagement).
+
+## 2026-11-30 — LinkedIn fully unattended session recovery (PR #2923)
+
+The last LinkedIn human gate is closed: the device-approval wall
+("check the LinkedIn app — tap Yes") that killed 3 login attempts and
+required a manual phone tap is now driven automatically.
+
+- Sidecar `loginPageDeviceApproval()` detects the wall and clicks
+  "verify another way" → falls into the existing method-select → PIN
+  flow inside `/login/start`.
+- Healer switched single-shot `/login` → `/login/start`
+  (method=email) + `/login/verify`; `_fetch_li_code_gmail` reads the
+  code from the Gmail login mailbox via OAuth (reuses notify_archive
+  creds). Push-approval poll kept as fallback.
+- **Battle-tested live**: killed the session with a dead cookie →
+  heal → challenge walked → code mailed 22:05:43 UTC → fetched →
+  verified → `recovered` in ~45s, zero human input.
+
+Remaining LinkedIn human gates: none known for session recovery.
+`watch:` next organic session loss should recover the same way; if
+LinkedIn ever offers only SMS on method-select, add the ADB SMS lane.
