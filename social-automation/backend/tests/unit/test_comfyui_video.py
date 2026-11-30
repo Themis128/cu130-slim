@@ -298,6 +298,33 @@ class TestGenerateVideo:
             await generate_video(prompt="x", poll_s=0.01, timeout_s=10)
 
     @pytest.mark.asyncio
+    async def test_prompt_http_error_json_detail(self, monkeypatch):
+        c = _FakeClient()
+        c.post_responses["/prompt"] = _Resp(
+            {"error": {"message": "bad node"}, "node_errors": {"15": "missing"}},
+            status=400,
+        )
+        _wire(monkeypatch, c)
+        with pytest.raises(ComfyUIVideoError, match="/prompt -> 400.*bad node"):
+            await generate_video(prompt="x", poll_s=0.01, timeout_s=10)
+
+    @pytest.mark.asyncio
+    async def test_prompt_http_error_non_json_detail(self, monkeypatch):
+        class _BadJson(_Resp):
+            def __init__(self):
+                super().__init__(status=502)
+                self.text = "gateway down"
+
+            def json(self):
+                raise ValueError("no json")
+
+        c = _FakeClient()
+        c.post_responses["/prompt"] = _BadJson()
+        _wire(monkeypatch, c)
+        with pytest.raises(ComfyUIVideoError, match="gateway down"):
+            await generate_video(prompt="x", poll_s=0.01, timeout_s=10)
+
+    @pytest.mark.asyncio
     async def test_execution_error(self, monkeypatch):
         c = _FakeClient()
         c.post_responses["/prompt"] = _Resp({"prompt_id": "p1"})
