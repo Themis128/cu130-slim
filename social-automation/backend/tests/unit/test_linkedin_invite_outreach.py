@@ -541,3 +541,48 @@ async def test_funnel_stats_db_error_returns_error(monkeypatch):
     monkeypatch.setattr(SESSION, "async_session_maker", lambda: _Boom())
     stats = await SIO.funnel_stats()
     assert "error" in stats
+
+
+# ── _send_invite custom-note quota fallback ─────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_send_invite_plain_fallback_on_custom_limit(monkeypatch):
+    calls = []
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        calls.append(payload)
+        if payload.get("note"):
+            return {"error": 'LinkedIn invite API 429: {"data":{"code":"CUSTOM_INVITE_LIMIT_REACHED"}}', "code": "RATE_LIMITED"}
+        return {"status": "ok", "invited": True}
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    res = await SIO._send_invite("some-slug", "hi there")
+    assert res["invited"] is True
+    assert res["note_dropped"] is True
+    assert len(calls) == 2 and "note" not in calls[1]
+
+
+@pytest.mark.asyncio
+async def test_send_invite_no_fallback_on_other_429(monkeypatch):
+    calls = []
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        calls.append(payload)
+        return {"error": "LinkedIn invite API 429: rate limited", "code": "RATE_LIMITED"}
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    res = await SIO._send_invite("some-slug", "hi")
+    assert res["code"] == "RATE_LIMITED"
+    assert len(calls) == 1  # no retry — real rate limit
+
+
+@pytest.mark.asyncio
+async def test_send_invite_success_first_try(monkeypatch):
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        return {"status": "ok", "invited": True}
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    res = await SIO._send_invite("some-slug", "hi")
+    assert res["invited"] is True
+    assert "note_dropped" not in res
