@@ -1,0 +1,90 @@
+# Threads engagement ops
+
+Feed likes/replies/reposts + niche follows on the Galaxy S22+ Threads
+app (com.instagram.barcelona) over ADB/uiautomator2 — the only
+permitted lane for Meta engagement (mobile apps ONLY, owner directive
+2026-11-29; never browsers/Graph/sidecars).
+
+Use when: growing @cloudless.gr Threads, replying inside niche
+conversations, or following Greek SMB / cloud / AI-for-business
+accounts. IG-side mechanics live in `instagram-engagement`; account
+switching in `ig-account-switch-ops` (Threads shares the IG account
+switcher — long-press Profile tab).
+
+## Why Threads (strategy, researched 2026-11-30)
+
+- **Replies are the #1 ranking signal** — reply-first beats
+  post-first; ~10 thoughtful replies/day inside active conversations.
+- **For You feed pushes newcomers** — follower count barely matters;
+  fresh accounts get real non-follower reach (unlike IG cold start).
+- **One topic tag per post** — multi-word OK (`cloud computing`,
+  `AI automation`, `small business`); tagged posts get more views.
+  Never hashtag-stack.
+- **Cadence 3–5 posts/day** — text-first, 3–10 min/post.
+- **Voice split** — practitioner voice (founder/engineer) drives
+  reach; brand account replies, reposts, converts.
+- Measure replies/post + profile visits + DMs, not followers.
+
+## Verified UI facts (live 2026-11-30, One UI / Threads current build)
+
+- Post action rail descs: `Like`, `Reply`, `Repost`, `Share`,
+  counts suffix them (`Like 18`, `Reply 13`, `Repost 1`). Liked
+  state shows `Unlike N`.
+- Reply → composer titled `Reply to <user>` (EditText
+  `permalink_inline_composer`) → `Post` button → success shows
+  `Posted`.
+- Repost → `Repost options` sheet → `Repost only` row (or `Quote`).
+- **Profile posts have NO action rail** — tapping a profile post or
+  its timestamp opens the reply composer directly. Reposts/likes on
+  others' posts only work from feed surfaces.
+- **Search returns ACCOUNTS ONLY** on mobile — no post results.
+  Niche targeting = search → open profile → Follow, then engage
+  inside that account's posts via feed/profile.
+- Follow button lives on the profile header; its bounds SHIFT after
+  scroll — re-dump before tapping (two missed taps observed).
+- Follow success shows `Following` + a `Dismiss action to hide
+  user.` snackbar — dismiss it before continuing.
+- Ads carry the same action rail — skip rows containing `Ad`.
+- Feed markers: `For you`, `Following`, `Feed`, `Search`, `Profile`.
+
+## Script
+
+`scripts/threads_phone_engage.py` — mirror of `ig_phone_engage.py`:
+`--likes N --replies N --reposts N --follows N [--dry]
+[--max-seconds 600] [--reply-text "..."]`. Same u2-agent self-heal
+preflight. Run with `~/.venv-igreset/bin/python`.
+
+First live-verify descs on a new build (same caveat as IG script).
+
+## Niche seed accounts (verified live 2026-11-30)
+
+Greek AI-for-business cluster (thin but real niche density):
+
+- `myaisolutions.gr` — "AI για Επιχειρήσεις", B2B AI ecosystem posts
+- `iwant2help_training` — "Zoho & AI για επιχειρήσεις"
+- `vagelisbeskos` — "Video Marketing για Επιχειρήσεις"
+- `epixirisis_com`, `oik_epixeiriseis.vasilis.nasto`,
+  `kolonakiakinhta_ae` — Greek business accounts (search `επιχειρήσεις`)
+
+Cloud/devops search (`cloud computing`, `devops cloud`) returns mostly
+INACTIVE accounts ("No threads yet", <5 followers) — deprioritize
+that lane; the active conversations are big-tech threads (claudeai,
+github, forbes) + the Greek AI-for-business cluster above.
+
+## Ops gotchas
+
+- **ADB serial churns**: wireless debugging rebinds a random port.
+  Rediscover via Windows `adb.exe mdns services` →
+  `_adb-tls-connect._tcp` entry, then `adb connect <ip:port>`.
+  Pass `--serial` or `PHONE_SERIAL` env. The `phone-adb-watch`
+  cron mirrors Windows-visible endpoints into Linux adb.
+- Phone contention: `tt_profile_link.py` cron (*/20) and other
+  phone lanes hijack focus mid-run. Pause the offender in crontab
+  for the session, restore after (`# PAUSED-ENGAGE` prefix pattern).
+- u2 agent collisions: never run two u2 connects in parallel;
+  force-stop `com.github.uiautomator` between batches.
+- The phone may be IN USE (calls, banking) — check
+  `dumpsys window | grep mCurrentFocus` before driving; back out
+  immediately if a call/launcher is foreground.
+- Reply text must be genuine and per-post — generic praise is
+  spam-flag bait. Pace ≥30s between replies, 15–35s between follows.
