@@ -68,9 +68,7 @@ def _mock_fetch(monkeypatch, payload):
         assert request.headers["Authorization"] == "Bearer tok-1"
         return httpx.Response(200, json=payload)
 
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda *a, **kw: _RealClient(transport=httpx.MockTransport(handler))
-    )
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **kw: _RealClient(transport=httpx.MockTransport(handler)))
 
 
 # _token ------------------------------------------------------------
@@ -127,9 +125,7 @@ async def test_fetch_http_error_raises(monkeypatch):
     def handler(request):
         return httpx.Response(429, json={})
 
-    monkeypatch.setattr(
-        httpx, "AsyncClient", lambda *a, **kw: _RealClient(transport=httpx.MockTransport(handler))
-    )
+    monkeypatch.setattr(httpx, "AsyncClient", lambda *a, **kw: _RealClient(transport=httpx.MockTransport(handler)))
     with pytest.raises(httpx.HTTPStatusError):
         await CS._fetch("tok-1", 3)
 

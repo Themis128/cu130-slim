@@ -46,8 +46,7 @@ _INVITE_NOTE = "Hi — I help Greek SMBs run their whole digital presence withou
 # Warm invites land on people whose posts we already engaged — the ask is
 # recognition, not cold outreach (engage-then-connect rule).
 _WARM_INVITE_NOTE = (
-    "Hi — I've been enjoying your posts. I help Greek SMBs run their whole "
-    "digital presence without hiring an IT department — would love to connect."
+    "Hi — I've been enjoying your posts. I help Greek SMBs run their whole digital presence without hiring an IT department — would love to connect."
 )
 # Member acts required before a non-connection prospect earns an invite.
 _WARM_ENGAGE_THRESHOLD = 2
@@ -139,14 +138,18 @@ async def _warm_targets(sent_set: set, limit: int) -> list:
     try:
         async with async_session_maker() as db:
             rows = (
-                await db.execute(
-                    select(LinkedinProspect).where(
-                        LinkedinProspect.degree.in_(["2nd", "3rd", "out"]),
-                        LinkedinProspect.profile_slug != "",
-                        LinkedinProspect.icp_score >= 3.0,
+                (
+                    await db.execute(
+                        select(LinkedinProspect).where(
+                            LinkedinProspect.degree.in_(["2nd", "3rd", "out"]),
+                            LinkedinProspect.profile_slug != "",
+                            LinkedinProspect.icp_score >= 3.0,
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             out = []
             for p in rows:
                 sig = p.signals or {}
@@ -168,9 +171,7 @@ async def _mark_invited(handle: str) -> None:
 
     try:
         async with async_session_maker() as db:
-            row = (
-                await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
-            ).scalars().first()
+            row = (await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))).scalars().first()
             if row:
                 from datetime import UTC, datetime
 

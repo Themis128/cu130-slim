@@ -207,7 +207,7 @@ def score_candidate(c: EngagementCandidate, ryr_tier: str = "medium") -> Engagem
 
     # ICP weight — a person who can actually buy (owner/GM-tier title, GR
     # signals) matters as much as a CRM lead; stamped by the ingest lane.
-    icp = ((getattr(c, "meta_data", None) or {}).get("icp_score") or 0.0)
+    icp = (getattr(c, "meta_data", None) or {}).get("icp_score") or 0.0
     if icp > 0:
         s += min(icp, 4.0)
 
@@ -230,11 +230,29 @@ TECH_KEYWORDS = {"serverless", "cloudflare", "workers", "edge", "d1", "r2", "ver
 # Greek-SMB buyer titles, EN + EL. Word-boundary ROLE terms only — an
 # industry word ("retail", "ecommerce") in a topic phrase is not a title.
 ICP_BUYER_TITLES = {
-    "owner", "business owner", "shop owner", "founder", "co-founder", "ceo",
-    "managing director", "general manager", "gm", "managing partner",
-    "proprietor", "director", "hotelier", "restaurateur", "franchisee",
-    "ιδιοκτήτης", "ιδιοκτήτρια", "γενικός διευθυντής", "γενική διευθύντρια",
-    "διευθύνων σύμβουλος", "επιχειρηματίας", "ξενοδόχος", "εμπορικός διευθυντής",
+    "owner",
+    "business owner",
+    "shop owner",
+    "founder",
+    "co-founder",
+    "ceo",
+    "managing director",
+    "general manager",
+    "gm",
+    "managing partner",
+    "proprietor",
+    "director",
+    "hotelier",
+    "restaurateur",
+    "franchisee",
+    "ιδιοκτήτης",
+    "ιδιοκτήτρια",
+    "γενικός διευθυντής",
+    "γενική διευθύντρια",
+    "διευθύνων σύμβουλος",
+    "επιχειρηματίας",
+    "ξενοδόχος",
+    "εμπορικός διευθυντής",
 }
 _ICP_BUYER_RE = re.compile(
     r"\b(" + "|".join(re.escape(t) for t in sorted(ICP_BUYER_TITLES, key=len, reverse=True)) + r")\b",
@@ -244,8 +262,18 @@ _ICP_BUYER_RE = re.compile(
 ICP_GEO = {"greece", "greek", "hellas", "ελλάδα", "ελληνικ", "athens", "αθήνα", "thessaloniki", "θεσσαλονίκη"}
 # Titles that produce reach but never buy services — influencer economy.
 ICP_NEGATIVE = {
-    "keynote", "speaker", "author", "coach", "mentor", "trainer", "influencer",
-    "podcast", "bestselling", "consultant", "freelance writer", "growth hacker",
+    "keynote",
+    "speaker",
+    "author",
+    "coach",
+    "mentor",
+    "trainer",
+    "influencer",
+    "podcast",
+    "bestselling",
+    "consultant",
+    "freelance writer",
+    "growth hacker",
 }
 _ICP_NEGATIVE_RE = re.compile(
     r"\b(" + "|".join(re.escape(t) for t in sorted(ICP_NEGATIVE, key=len, reverse=True)) + r")\b",
@@ -306,9 +334,7 @@ async def upsert_linkedin_prospect(
     # Geo rides as scoring context — the search API carries location in a
     # separate field, not in the headline the classifier reads.
     score = icp_score(f"{headline} {geo}".strip(), name)
-    row = (
-        await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
-    ).scalars().first()
+    row = (await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))).scalars().first()
     from datetime import UTC, datetime
 
     now = datetime.now(UTC)
@@ -362,9 +388,7 @@ async def bump_prospect_engaged(author_name: str, db) -> None:
     handle = prospect_handle(author_name)
     if not handle:
         return
-    row = (
-        await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))
-    ).scalars().first()
+    row = (await db.execute(select(LinkedinProspect).where(LinkedinProspect.handle == handle))).scalars().first()
     if not row:
         return
     from datetime import UTC, datetime

@@ -135,9 +135,7 @@ def test_prospect_handle_normalizes():
 @pytest.mark.asyncio
 async def test_upsert_new_prospect_inserts_row():
     db = _DB([[]])
-    out = await SE.upsert_linkedin_prospect(
-        "Jane Doe", "Coffee shop owner", "2nd", db, profile_slug="jane-1"
-    )
+    out = await SE.upsert_linkedin_prospect("Jane Doe", "Coffee shop owner", "2nd", db, profile_slug="jane-1")
     assert out == {
         "handle": "jane doe",
         "icp_score": 3.0,
@@ -154,9 +152,7 @@ async def test_upsert_new_prospect_inserts_row():
 async def test_upsert_existing_refreshes_and_counts():
     row = _prospect(signals={"seen_posts": 4})
     db = _DB([[row]])
-    out = await SE.upsert_linkedin_prospect(
-        "Jane Doe", "New headline", "3rd", db, profile_slug="other-slug"
-    )
+    out = await SE.upsert_linkedin_prospect("Jane Doe", "New headline", "3rd", db, profile_slug="other-slug")
     assert out["is_new"] is False
     assert row.signals["seen_posts"] == 5
     assert row.headline == "New headline"
@@ -193,9 +189,7 @@ async def test_upsert_empty_name_returns_none():
 @pytest.mark.asyncio
 async def test_upsert_geo_feeds_score():
     db = _DB([[]])
-    out = await SE.upsert_linkedin_prospect(
-        "Maria P", "Boutique hotelier", "2nd", db, geo="Santorini, Greece"
-    )
+    out = await SE.upsert_linkedin_prospect("Maria P", "Boutique hotelier", "2nd", db, geo="Santorini, Greece")
     assert out["icp_score"] == 4.0
 
 
@@ -234,9 +228,7 @@ def _session_ctx(db):
 async def test_warm_targets_filters_and_sorts(monkeypatch):
     ready = _prospect(icp_score=4.5, profile_slug="ready")
     low_engage = _prospect(signals={"engaged": 1}, profile_slug="low")
-    already = _prospect(
-        signals={"engaged": 5, "invited_at": "2026-01-01"}, profile_slug="inv"
-    )
+    already = _prospect(signals={"engaged": 5, "invited_at": "2026-01-01"}, profile_slug="inv")
     in_sent = _prospect(signals={"engaged": 3}, profile_slug="seen")
     db = _DB([[ready, low_engage, already, in_sent]])
     monkeypatch.setattr(SESSION, "async_session_maker", _session_ctx(db))
@@ -353,9 +345,7 @@ def _patch_invites(monkeypatch, *, warm=None, scrape=None, connect=None, redis=N
 @pytest.mark.asyncio
 async def test_warm_invite_sends_warm_note_and_marks(monkeypatch):
     p = _prospect(profile_slug="warm-1")
-    calls, redis = _patch_invites(
-        monkeypatch, warm=[p], connect={"invited": True}
-    )
+    calls, redis = _patch_invites(monkeypatch, warm=[p], connect={"invited": True})
     res = await SIO.send_profile_invites(5)
     assert res["sent"] == ["warm-1"]
     assert calls["connect"][0]["vanity"] == "warm-1"
@@ -416,9 +406,7 @@ async def test_warm_unexpected_response_logs_and_continues(monkeypatch):
     def _connect(payload):
         return {"weird": True} if payload["vanity"] == "warm-1" else {"invited": True}
 
-    _patch_invites(
-        monkeypatch, warm=[p], connect=_connect, scrape=["cold-1"]
-    )
+    _patch_invites(monkeypatch, warm=[p], connect=_connect, scrape=["cold-1"])
     res = await SIO.send_profile_invites(1)
     assert res["sent"] == ["cold-1"]
 
@@ -445,14 +433,8 @@ def test_author_org_or_sponsored_returns_none():
 
 
 def test_post_id_share_and_activity():
-    assert (
-        LI._post_id({"share": "urn:li:share:123"})
-        == "urn:li:share:123"
-    )
-    assert (
-        LI._post_id({"share": "urn:li:ugcPost:9"})
-        == "urn:li:ugcPost:9"
-    )
+    assert LI._post_id({"share": "urn:li:share:123"}) == "urn:li:share:123"
+    assert LI._post_id({"share": "urn:li:ugcPost:9"}) == "urn:li:ugcPost:9"
     assert LI._post_id({"urn": "x urn:li:activity:77 y"}) == "urn:li:activity:77"
     assert LI._post_id({"urn": "none"}) is None
 
@@ -511,9 +493,7 @@ async def test_ingest_skips_without_session(monkeypatch):
 async def test_ingest_skips_when_rate_limited(monkeypatch):
     _li_http(
         monkeypatch,
-        _feed_handler(
-            [], health={"has_session": True, "rate_limited": True, "rate_limit_until": "x"}
-        ),
+        _feed_handler([], health={"has_session": True, "rate_limited": True, "rate_limit_until": "x"}),
     )
     out = await LI._run()
     assert out["skipped"] == "rate_limited"
@@ -782,16 +762,10 @@ async def test_scout_skips_on_dead_sidecar(monkeypatch):
 @pytest.mark.asyncio
 async def test_scout_seeds_prospects(monkeypatch):
     rows = [
-        {"slug": "m-a", "name": "Michael A", "headline": "Shop owner",
-         "location": "Greece", "badge": "• 2nd"},
-        {"slug": "%CE%B1", "name": "Alex", "headline": "GM",
-         "location": "Athens", "badge": "3rd"},
+        {"slug": "m-a", "name": "Michael A", "headline": "Shop owner", "location": "Greece", "badge": "• 2nd"},
+        {"slug": "%CE%B1", "name": "Alex", "headline": "GM", "location": "Athens", "badge": "3rd"},
     ]
-    client = _FakeClient(
-        post_result=SimpleNamespace(
-            json=lambda: {"value": json.dumps(rows)}
-        )
-    )
+    client = _FakeClient(post_result=SimpleNamespace(json=lambda: {"value": json.dumps(rows)}))
 
     async def _ok():
         return client, ""
@@ -923,9 +897,7 @@ async def test_warmup_skips_on_dead_sidecar(monkeypatch):
 @pytest.mark.asyncio
 async def test_warmup_seeds_like_candidates(monkeypatch):
     urns = ["urn:li:activity:111", "urn:li:activity:222"]
-    client = _FakeClient(
-        post_result=SimpleNamespace(json=lambda: {"value": json.dumps(urns)})
-    )
+    client = _FakeClient(post_result=SimpleNamespace(json=lambda: {"value": json.dumps(urns)}))
 
     async def _ok():
         return client, ""
@@ -936,9 +908,7 @@ async def test_warmup_seeds_like_candidates(monkeypatch):
 
     ready = _prospect(signals={"engaged": 0}, profile_slug="warm-1")
     skip_engaged = _prospect(signals={"engaged": 5}, profile_slug="done")
-    skip_invited = _prospect(
-        signals={"engaged": 0, "invited_at": "x"}, profile_slug="inv"
-    )
+    skip_invited = _prospect(signals={"engaged": 0, "invited_at": "x"}, profile_slug="inv")
     # query → prospects; then per-urn dedupe check → none exist
     db = _DB([[ready, skip_engaged, skip_invited], [], []])
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
