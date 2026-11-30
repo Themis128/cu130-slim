@@ -6,6 +6,6 @@ FROM subzeroid/aiograpi-rest:latest
 # password login with int(None) (ig-set-password-encryption-key-id
 # header missing); 2.1.19 uses the signed launcher/sync/ flow.
 RUN pip install --no-cache-dir --upgrade \
-    "aiograpi>=2.1.19" \
+    "aiograpi>=2.1.23" \
     socksio \
     "httpx[socks]"
