@@ -111,11 +111,22 @@ def offered_numbers(xml):
 def open_approval(serial, app=KATANA):
     """Bring up the newest 'trying to log in' approval screen.
 
-    Order: FB app in-app notification record (most reliable — the shade
-    notification for the newest attempt may not have posted yet), then
-    the shade itself, then the app's notifications tab."""
-    # In-app notifications tab — the approval rows live there even when
-    # the shade record is missing (verified 2026-12-01).
+    Order: the fb://approve_from_another_device deep-link (approval_id
+    from dumpsys notification — opens the exact attempt, no roulette),
+    then the FB-app notifications tab, then the shade."""
+    aids = ph.find_approvals()
+    if aids:
+        aid = aids[0][0]
+        print(f"approval_id={aid}")
+        sh(serial, "shell", "am", "start",
+           f"fb://approve_from_another_device/open?"
+           f"approval_id={aid}&use_case=two_factor", timeout=20)
+        time.sleep(5)
+        xml = dump_ui(serial)
+        cls = classify(xml)
+        if cls != "other":
+            return xml, cls
+    # Fallback: FB app -> notifications tab -> newest "trying to log in".
     sh(serial, "shell", "monkey", "-p", app,
        "-c", "android.intent.category.LAUNCHER", "1", timeout=20)
     time.sleep(5)
@@ -204,10 +215,24 @@ def cmd_match(args):
 
 
 def _cdp_eval(base_url, expr):
-    """One-shot CDP eval against the first facebook-ish page target."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]
-                         / "fb-reauth-ops" / "scripts"))
+    """Eval JS against a login surface. Two transports:
+
+    - bridge (browser-novnc / engagement-browser): POST {base}/session/evaluate
+    - raw CDP (:9229, phone Chrome fwd): {base}/json -> websocket Runtime.eval
+    Bridge is tried first when {base}/json does not answer."""
     import urllib.request
+    try:
+        r = urllib.request.Request(
+            base_url + "/session/evaluate",
+            data=json.dumps({"expression": expr}).encode(),
+            headers={"Content-Type": "application/json"})
+        res = json.load(urllib.request.urlopen(r, timeout=20))
+        if "result" in res:
+            return res["result"]
+    except Exception:
+        pass
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]
+                         / "linkedin-portal-gates-ops" / "scripts"))
     from li_session_heal import CDP
     tabs = json.load(urllib.request.urlopen(base_url + "/json",
                                             timeout=10))
@@ -234,8 +259,13 @@ def _cdp_eval(base_url, expr):
 
 def cmd_read_number(args):
     base = args.cdp or _default_cdp()
-    body = _cdp_eval(
-        base, "document.body ? document.body.innerText.slice(0,2000) : ''")
+    try:
+        body = _cdp_eval(
+            base,
+            "document.body ? document.body.innerText.slice(0,2000) : ''")
+    except Exception as e:
+        print(f"surface unreachable: {e}")
+        return 1
     if not body:
         print("no body (cdp unreachable or empty page)")
         return 1
@@ -271,16 +301,22 @@ def cmd_watch(args):
     serial = ph._pick_serial("")
     print(f"watching {base} + serial {serial}")
     for _ in range(args.rounds):
-        body = _cdp_eval(
-            base, "document.body ? "
-                  "document.body.innerText.slice(0,2000) : ''")
+        try:
+            body = _cdp_eval(
+                base, "document.body ? "
+                      "document.body.innerText.slice(0,2000) : ''")
+        except Exception:
+            body = None
         if body:
             m = PAGE_NUM_RE.search(str(body))
             if m:
                 print(f"page shows number {m.group(1)} — approving")
                 args.number = m.group(1)
                 return cmd_match(args)
-            ck = str(_cdp_eval(base, "document.cookie") or "")
+            try:
+                ck = str(_cdp_eval(base, "document.cookie") or "")
+            except Exception:
+                ck = ""
             if "c_user=" in ck and "xs=" in ck:
                 print("session live (c_user+xs) — no approval needed")
                 return 0
