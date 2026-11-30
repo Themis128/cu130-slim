@@ -35,6 +35,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import get_settings
 from app.models.analytics import FollowerSnapshot
 from app.models.content import Post, PostStatus, PostTarget
+from app.models.social_account import SocialAccount
 from app.services.chroma_client import (
     _CHROMA_TIMEOUT,
     _collection_base_url,
@@ -206,17 +207,25 @@ async def _day_signals(db: AsyncSession, team_id, day: date) -> dict:
     # minus latest on/before `start`, per platform.
     followers: dict[str, tuple[int | None, int | None]] = {}
     for boundary, which in ((end, "now"), (start, "then")):
+        # Business accounts are canonical per platform — when both a personal
+        # and a business account write snapshots (e.g. FB profile + Page), the
+        # business row's latest count wins the platform line.
         sq = (
             select(
                 FollowerSnapshot.platform,
                 FollowerSnapshot.followers,
             )
+            .join(SocialAccount, SocialAccount.id == FollowerSnapshot.social_account_id)
             .where(
                 FollowerSnapshot.team_id == team_id,
                 FollowerSnapshot.captured_at < boundary,
             )
             .distinct(FollowerSnapshot.platform)
-            .order_by(FollowerSnapshot.platform, FollowerSnapshot.captured_at.desc())
+            .order_by(
+                FollowerSnapshot.platform,
+                SocialAccount.is_business.desc(),
+                FollowerSnapshot.captured_at.desc(),
+            )
         )
         for platform, count in (await db.execute(sq)).all():
             cur = followers.setdefault(platform, (None, None))
