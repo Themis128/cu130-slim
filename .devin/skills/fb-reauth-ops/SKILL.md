@@ -132,16 +132,10 @@ browser-side inside Docker and rendered the full flow cleanly.
 
 ## Pickup checklist — after the user does the Meta password step (2026-11-30)
 
-**STATUS 2026-11-30: password input RESOLVED** — owner rotated the Meta
-Account password; the live value is in `social_secrets`
-(`FB_PASSWORD`/`FACEBOOK_PASSWORD`, `enc:v1:`) and both `.env` files.
-Never write it into the repo. The remaining gate is device-trust
-(`auth_platform/lrr_limbo`) — trusted devices = the phone's live FB app
-+ IG app sessions and the fresh phone-Chrome instagram.com session.
-
 The :9229 Chrome tab sits at `facebook.com/recover/initiate` picker → "Continue
 with password" for the CORRECT Meta Account (Themistoklis Baltzakis FB profile).
-With the password now in the store, run in this order:
+Once the user types the Nov-29 password (or a fresh one they reset in the FB
+app — then hand it to us), run in this order:
 
 1. Complete the login on :9229 (TOTP secret already available via secret store
    `FACEBOOK_TOTP_SECRET` — approve `two_step_verification` with
@@ -160,5 +154,4 @@ With the password now in the store, run in this order:
 8. Verify all 7 `social_accounts` rows flip to `active`.
 
 Everything else (API mints, CDP drive, TOTP, phone approver) is already
-automated and proven — the password is now in the store; device-trust
-(`lrr_limbo`) is the only remaining gate on non-phone browsers.
+automated and proven — the password is the ONLY missing input.
