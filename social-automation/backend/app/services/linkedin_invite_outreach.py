@@ -309,14 +309,12 @@ async def funnel_stats() -> dict:
                 )
             ).scalar() or 0
             # top failure reasons — the funnel's leaks, named
+            err_col = func.coalesce(EngagementAction.meta_data["last_error"].astext, "?")
             fails = (
                 await db.execute(
-                    select(
-                        func.coalesce(EngagementAction.meta_data["last_error"].astext, "?"),
-                        func.count(),
-                    )
+                    select(err_col, func.count())
                     .where(EngagementAction.status == "failed", EngagementAction.created_at > day_ago)
-                    .group_by(EngagementAction.meta_data["last_error"].astext)
+                    .group_by(err_col)
                     .order_by(func.count().desc())
                     .limit(5)
                 )
