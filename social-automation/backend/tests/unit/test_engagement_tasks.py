@@ -309,6 +309,24 @@ async def test_dispatch_viral_tiktok_becomes_gated_duet_flag(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_cap_skipped_candidate_stays_unscored(monkeypatch):
+    """Daily-cap skip is retryable — queued_for_tomorrow must NOT mark the
+    candidate scored, or it is consumed permanently without ever acting."""
+    import app.services.engagement as SVC
+
+    fresh = _row_cand(platform="linkedin", post_id="li-capped-1")
+    _use_db(monkeypatch, _DB([[fresh], [], [], [], []]))
+    monkeypatch.setattr(
+        SVC, "queue_engagement",
+        AsyncMock(return_value={"skipped": "daily cap 30 reached", "queued_for_tomorrow": True}),
+    )
+    _patch_actors(monkeypatch, {})
+    out = await ENG._run(2)
+    assert fresh.scored is False
+    assert out["scored"] == 1  # processed, but left unscored for retry
+
+
+@pytest.mark.asyncio
 async def test_dispatch_alert_failure_is_swallowed(monkeypatch):
     import app.services.dmr as DMR
     import app.services.slack_notifications as SN
