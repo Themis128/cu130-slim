@@ -70,6 +70,8 @@ async def test_build_daily_digest_happy(monkeypatch):
     db2 = _DB(
         [
             _Res(all_=[("published", 3), ("failed", 1), ("draft", 2)]),
+            # pub_rows: targets actually published in window (platform, n)
+            _Res(all_=[("linkedin", 2), ("twitter", 1)]),
             _Res(scalar=2),
             _Res(one=(1200, 45)),
             _Res(all_=[(uuid4(), "pp-1", "linkedin", 900, 40, "great post"), (None, "pp-2", "twitter", 300, 10, None)]),
@@ -85,6 +87,10 @@ async def test_build_daily_digest_happy(monkeypatch):
 
     o = report.overview
     assert o["total_posts"] == 6 and o["published_posts"] == 3
+    # published_posts = real targets (2+1), created_published keeps the
+    # created-in-window status count
+    assert o["published_by_platform"] == {"linkedin": 2, "twitter": 1}
+    assert o["created_published"] == 3
     assert o["connected_accounts"] == 2
     assert report.impressions_24h == 1200 and report.engagement_24h == 45
     assert len(report.top_posts) == 2
@@ -99,12 +105,44 @@ async def test_build_daily_digest_happy(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_build_daily_digest_published_means_targets(monkeypatch):
+    """Regression for the '26 published' mislabel: posts *created* in the
+    window with status=published inflated the count. The metric must come
+    from post_targets.published_at + platform_post_id instead."""
+    team = _team()
+    monkeypatch.setattr(D, "_growth_stats", AsyncMock(return_value={}))
+    db = _DB(
+        [
+            # 26 posts created in window ended status=published (batch + smoke)
+            _Res(all_=[("published", 26), ("suppressed", 70)]),
+            # …but only 5 targets actually published in the window
+            _Res(all_=[("twitter", 1),("threads", 1), ("instagram", 1), ("facebook", 1), ("linkedin", 1)]),
+            _Res(scalar=5),
+            _Res(one=(0, 0)),
+            _Res(all_=[]),
+            _Res(scalars=[]),
+            _Res(scalars=[]),
+            _Res(scalars=[]),
+            _Res(scalars=[]),
+            _Res(all_=[]),
+            _Res(all_=[]),
+        ]
+    )
+    report = await D.build_daily_digest(db, team=team, days=1)
+    o = report.overview
+    assert o["published_posts"] == 5
+    assert o["created_published"] == 26
+    assert o["published_by_platform"]["linkedin"] == 1
+
+
+@pytest.mark.asyncio
 async def test_build_daily_digest_policy_skip_and_no_accounts(monkeypatch):
     post = _post()
     target = SimpleNamespace(post_id=post.id, status="skipped", error_message="duplicate content window")
     db = _DB(
         [
             _Res(all_=[("failed", 5)]),  # all failed → high fail rate
+            _Res(all_=[]),
             _Res(scalar=0),  # no accounts
             _Res(one=(0, 0)),
             _Res(all_=[]),
@@ -139,6 +177,7 @@ async def test_build_daily_digest_snapshot_notes_classification(monkeypatch):
     db = _DB(
         [
             _Res(all_=[]),
+            _Res(all_=[]),
             _Res(scalar=1),
             _Res(one=(0, 0)),
             _Res(all_=[]),
@@ -165,6 +204,7 @@ async def test_build_daily_digest_recovered_note_skipped(monkeypatch):
     db = _DB(
         [
             _Res(all_=[]),
+            _Res(all_=[]),
             _Res(scalar=1),
             _Res(one=(0, 0)),
             _Res(all_=[]),
@@ -184,6 +224,7 @@ async def test_build_daily_digest_growth_and_dedup(monkeypatch):
     db = _DB(
         [
             _Res(all_=[("published", 2)]),
+            _Res(all_=[]),
             _Res(scalar=1),
             _Res(one=(0, 0)),
             _Res(all_=[]),
@@ -409,6 +450,7 @@ async def test_snapshot_note_error_and_dedup(monkeypatch):
     db = _DB(
         [
             _Res(all_=[]),
+            _Res(all_=[]),
             _Res(scalar=1),
             _Res(one=(0, 0)),
             _Res(all_=[]),
@@ -432,6 +474,7 @@ async def test_snapshot_note_paid_tier_soft_miss(monkeypatch):
     snap = SimpleNamespace(social_account_id=acct, notes="needs paid tier for insights")
     db = _DB(
         [
+            _Res(all_=[]),
             _Res(all_=[]),
             _Res(scalar=1),
             _Res(one=(0, 0)),

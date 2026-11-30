@@ -659,3 +659,19 @@ BUILDERS = {
     "content_weekly": build_content_weekly,
     "funnel_monthly": build_funnel_monthly,
 }
+
+
+def _register(key: str):
+    """Late-binding registry for report modules that import helpers from
+    this file (avoids circular imports at module load)."""
+    import importlib
+
+    mod = importlib.import_module(f"app.services.{key}")
+    BUILDERS[key] = getattr(mod, f"build_{key}")
+    return BUILDERS[key]
+
+
+try:
+    _register("exec_digest")
+except Exception:  # noqa: BLE001 — a broken module must not kill the file
+    pass

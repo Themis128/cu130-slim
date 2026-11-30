@@ -592,8 +592,11 @@ class Settings(BaseSettings):
     # calendar when the briefs generate.
     CENTRAL_BRAIN_HOUR: int = 6  # Europe/Athens via Celery timezone
     CENTRAL_BRAIN_MINUTE: int = 30  # Europe/Athens via Celery timezone
-    # Funnel reports — lead pulse + attribution daily, content weekly,
-    # funnel economics monthly. Europe/Athens via Celery timezone.
+    # Funnel reports — exec digest daily (publishing truth + funnel + money),
+    # lead pulse + attribution folded into it (builders stay for on-demand),
+    # content weekly, funnel economics monthly. Europe/Athens via Celery.
+    EXEC_DIGEST_HOUR: int = 7
+    EXEC_DIGEST_MINUTE: int = 45
     LEAD_PULSE_HOUR: int = 10
     LEAD_PULSE_MINUTE: int = 30
     ATTRIBUTION_DIGEST_HOUR: int = 11
