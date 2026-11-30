@@ -656,8 +656,8 @@ async def test_mark_invited_slug_upserts_and_stamps(monkeypatch):
     async def _mark(handle, plain=False):
         marked.append((handle, plain))
 
-    import app.services.engagement as ENG
     import app.db.session as DBS
+    import app.services.engagement as ENG
 
     SIO._SLUG_META.clear()
     SIO._SLUG_META["stamatis-yperifanos-797bb939"] = {"name": "Stamatis Yperifanos", "degree": "2nd"}
