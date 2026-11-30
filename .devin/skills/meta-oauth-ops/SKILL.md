@@ -90,6 +90,41 @@ device / WhatsApp +**38 / Backup code.
   and **tick "Trust this device" first** (label containing that text) or the
   device re-challenges every login.
 
+
+## 3b. afad number-match gate —  (2026-12-01)
+
+After password submit, Meta may land on
+ — "Open the notification on your
+other device, then tap NN". The **expected number lives only on the
+waiting browser page**; the phone card shows 3 candidates. This is NOT
+the "Yes, it's me" approve card —  must tap the
+matching digit, not a Yes button (it now does; 2026-12-01 patch).
+
+- Read the expected number from the sidecar page:
+   → regex .
+- Phone pushes come as  with
+   (number-match) OR 
+  (classic yes/no) — handle both; the deep link
+  
+  opens the card (flaky — shade-tap fallback: expand-notifications →
+  tap the katana "Someone's trying to log in" body).
+- Card variant detection: .
+  Tap the node whose . If the expected number isn't
+  among the offered digits → the card belongs to an older attempt —
+  transient, retry next cycle.
+-  runs the whole circuit unattended (sidecar read
+  → push discovery → card open → tap → validate poll). 
+  waits for the gate to appear.
+- The  page itself has NO "Try another way" controls — it's a
+  pure wait screen; the number-match or a fresh  restart are
+  the only lanes.
+- Cookie-consent dialog regenerates on EVERY navigation until
+  declined once; it overlays the Meta-account password dialog and
+  swallows typed input — decline BEFORE typing.
+-  = trusted mouse;  clicks stall on
+  overlay interception ("subtree intercepts pointer events") — get
+  rect via  + , click by coords.
+
 ## 4. The headless-CDP lane (:9330) — `scripts/meta_oauth_drive.py`
 
 `C:\Users\tbaltzakis\chrome-debug-profile` headless chrome, CDP :9330.
