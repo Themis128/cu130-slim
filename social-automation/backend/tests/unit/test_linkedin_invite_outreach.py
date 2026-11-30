@@ -68,12 +68,20 @@ def _patch_common(monkeypatch, *, session=True, scrape=None, connect=None, redis
     async def _funnel():
         return {"ok": True}
 
+    async def _mark_slug(slug, plain=False, degree=""):
+        calls.setdefault("mark_slug", []).append({"slug": slug, "plain": plain, "degree": degree})
+
+    async def _kw_order():
+        return list(SIO.SEARCH_KEYWORDS)
+
     monkeypatch.setattr(SIO, "_session_ok", _session_ok)
     monkeypatch.setattr(SIO, "_check_accepted", _accepted)
     monkeypatch.setattr(SIO, "funnel_stats", _funnel)
     monkeypatch.setattr(SIO, "_scrape_slugs", _scrape)
     monkeypatch.setattr(SIO, "_post", _post)
     monkeypatch.setattr(SIO, "_redis", _redis_factory)
+    monkeypatch.setattr(SIO, "_mark_invited_slug", _mark_slug)
+    monkeypatch.setattr(SIO, "_keyword_order", _kw_order)
     # keep pacing deterministic
     monkeypatch.setattr(SIO.asyncio, "sleep", _noop_sleep)
     monkeypatch.setattr(SIO.random, "uniform", lambda a, b: 0.0)
@@ -119,7 +127,7 @@ async def test_sends_invites_and_records_sent(monkeypatch):
     assert res["sent"] == ["slug-a", "slug-c"]
     assert len(calls["connect"]) == 2
     assert set(redis.sadded) == {"slug-a", "slug-c"}
-    assert redis.set_values[SIO._CURSOR_KEY] == 2 % len(SIO.SEARCH_KEYWORDS)
+    assert len(calls["scrape"]) >= 2  # consumed multiple keywords until count filled
 
 
 @pytest.mark.asyncio
@@ -586,3 +594,391 @@ async def test_send_invite_success_first_try(monkeypatch):
     res = await SIO._send_invite("some-slug", "hi")
     assert res["invited"] is True
     assert "note_dropped" not in res
+
+
+@pytest.mark.asyncio
+async def test_scrape_slugs_populates_slug_meta(monkeypatch):
+    """Dict items from the eval populate _SLUG_META; plain strings still work."""
+    posts = []
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        posts.append(path)
+        if path == "/debug/eval":
+            return {"value": [{"s": "jane-doe-1", "n": "Jane Doe", "d": "2nd", "h": "Owner at Cafe X"}, "plain-slug"]}
+        return {}
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    monkeypatch.setattr(SIO.asyncio, "sleep", _noop_sleep)
+    SIO._SLUG_META.clear()
+    slugs = await SIO._scrape_slugs("my keyword")
+    assert slugs == ["jane-doe-1", "plain-slug"]
+    assert SIO._SLUG_META["jane-doe-1"] == {
+        "name": "Jane Doe",
+        "degree": "2nd",
+        "headline": "Owner at Cafe X",
+        "kw": "my keyword",
+    }
+
+
+@pytest.mark.asyncio
+async def test_cold_invite_registers_prospect(monkeypatch):
+    calls, _ = _patch_common(monkeypatch, scrape=["cold-slug"], connect={"invited": True})
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == ["cold-slug"]
+    assert calls["mark_slug"] == [{"slug": "cold-slug", "plain": False, "degree": ""}]
+
+
+@pytest.mark.asyncio
+async def test_cold_pending_and_connected_registered(monkeypatch):
+    results = iter([{"code": "PENDING"}, {"already_connected": True}])
+
+    def _connect(payload):
+        return next(results)
+
+    calls, _ = _patch_common(monkeypatch, scrape=["s1", "s2"], connect=_connect)
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == []
+    assert calls["mark_slug"] == [
+        {"slug": "s1", "plain": False, "degree": ""},
+        {"slug": "s2", "plain": False, "degree": "1st"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_mark_invited_slug_upserts_and_stamps(monkeypatch):
+    """The cold invitee becomes a real-name prospect row + invited_at,
+    carrying the captured headline and source keyword for attribution."""
+    marked = []
+    upserted = {}
+
+    async def _upsert(name, headline, degree, db, profile_slug="", geo="", extra_signals=None):
+        upserted.update(
+            {"name": name, "headline": headline, "degree": degree, "extra_signals": extra_signals}
+        )
+        return {"handle": "stamatis yperifanos", "icp_score": 3.0, "degree": degree, "is_new": True}
+
+    class _Sess:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def commit(self):
+            return None
+
+    async def _mark(handle, plain=False):
+        marked.append((handle, plain))
+
+    import app.db.session as DBS
+    import app.services.engagement as ENG
+
+    SIO._SLUG_META.clear()
+    SIO._SLUG_META["stamatis-yperifanos-797bb939"] = {
+        "name": "Stamatis Yperifanos",
+        "degree": "2nd",
+        "headline": "Owner at Stamatis Hotels",
+        "kw": "hotelier owner Greece",
+    }
+    monkeypatch.setattr(ENG, "upsert_linkedin_prospect", _upsert)
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _Sess())
+    monkeypatch.setattr(SIO, "_mark_invited", _mark)
+    await SIO._mark_invited_slug("stamatis-yperifanos-797bb939", plain=True)
+    assert marked == [("stamatis yperifanos", True)]
+    assert upserted["headline"] == "Owner at Stamatis Hotels"
+    assert upserted["extra_signals"] == {
+        "source": "search",
+        "invite_keyword": "hotelier owner Greece",
+    }
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_probes_cold_invitees(monkeypatch):
+    """Invited rows that aren't degree-1st get a dry_run degree probe;
+    already_connected stamps accepted_at and queues the thank-you DM."""
+    import app.db.session as DBS
+
+    row = SimpleNamespace(
+        id=7,
+        degree="2nd",
+        profile_slug="cold-slug",
+        signals={"invited_at": "2026-01-01T00:00:00+00:00"},
+    )
+    state = {"committed": [], "row": row}
+
+    class _Scalars:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return _Scalars(self._rows)
+
+    class _Sess:
+        def __init__(self, rows):
+            self._rows = rows
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def execute(self, q):
+            # first execute → degree==1st sweep (empty); second → pending
+            if not getattr(self, "_n", 0):
+                self._n = 1
+                return _Result([])
+            return _Result(self._rows)
+
+        async def get(self, model, pid):
+            return row if pid == 7 else None
+
+        async def commit(self):
+            state["committed"].append(dict(row.signals))
+
+    posts = []
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        posts.append(payload)
+        if path == "/connect":
+            return {"already_connected": True}
+        return {}
+
+    sessions = iter([_Sess([row]), _Sess([row]), _Sess([row])])
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: next(sessions, _Sess([row])))
+    monkeypatch.setattr(SIO, "_post", _post)
+    accepted = await SIO._check_accepted()
+    assert len(accepted) == 1
+    assert accepted[0].profile_slug == "cold-slug"
+    assert row.signals.get("accepted_at")
+    assert row.degree == "1st"
+    dm = [p for p in posts if p.get("vanity") == "cold-slug" and p.get("text")]
+    assert dm and "Thanks for connecting" in dm[0]["text"]
+
+
+class _ProbeSess:
+    """Session double for _check_accepted probe tests — first execute
+    returns the degree-1st sweep, second returns the pending rows."""
+
+    def __init__(self, rows, row=None):
+        self._rows = rows
+        self._row = row
+        self._n = 0
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def execute(self, q):
+        self._n += 1
+        return _R(self._rows if self._n > 1 else [])
+
+    async def get(self, model, pid):
+        return self._row
+
+    async def commit(self):
+        return None
+
+
+def _probe_row(**kw):
+    base = dict(
+        id=7,
+        degree="2nd",
+        profile_slug="cold-slug",
+        signals={"invited_at": "2026-01-01T00:00:00+00:00"},
+    )
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_probe_non_1st_skips(monkeypatch):
+    """A probe that still reports 2nd-degree leaves the row untouched."""
+    import app.db.session as DBS
+
+    row = _probe_row()
+    sess = _ProbeSess([row], row)
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: sess)
+    monkeypatch.setattr(SIO, "_post", lambda *a, **k: _coro({"distance": "DISTANCE_2"}))
+    accepted = await SIO._check_accepted()
+    assert accepted == []
+    assert "accepted_at" not in row.signals
+    assert row.degree == "2nd"
+
+
+async def _coro(v):
+    return v
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_probe_error_swallowed(monkeypatch):
+    """A probe transport error is logged and skipped, not raised."""
+    import app.db.session as DBS
+
+    row = _probe_row()
+    sess = _ProbeSess([row], row)
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: sess)
+
+    async def _post(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    assert await SIO._check_accepted() == []
+    assert "accepted_at" not in row.signals
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_dm_error_still_returns_accepted(monkeypatch):
+    """A failed thank-you DM doesn't swallow the acceptance itself."""
+    import app.db.session as DBS
+
+    row = _probe_row()
+    sessions = iter([_ProbeSess([row], row), _ProbeSess([row], row)])
+    monkeypatch.setattr(
+        DBS, "async_session_maker", lambda: next(sessions, _ProbeSess([row], row))
+    )
+
+    async def _post(path, payload, **kw):
+        if path == "/connect":
+            return {"already_connected": True}
+        raise RuntimeError("dm boom")
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    accepted = await SIO._check_accepted()
+    assert len(accepted) == 1
+    assert row.signals.get("accepted_at")
+
+
+@pytest.mark.asyncio
+async def test_mark_invited_slug_upsert_failure_swallowed(monkeypatch):
+    """A DB failure registering the cold invitee never breaks the loop."""
+    import app.db.session as DBS
+    import app.services.engagement as ENG
+
+    async def _boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(ENG, "upsert_linkedin_prospect", _boom)
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _TACM(_TDB()))
+    SIO._SLUG_META.clear()
+    await SIO._mark_invited_slug("ghost-slug")  # must not raise
+
+
+@pytest.mark.asyncio
+async def test_cold_already_connected_marks_slug_degree_1st(monkeypatch):
+    """already_connected cold probes register the prospect as 1st-degree."""
+    calls, _ = _patch_common(
+        monkeypatch,
+        scrape=["cold-x"],
+        connect=lambda p: {"already_connected": True},
+    )
+    await SIO.send_profile_invites(1)
+    assert calls["mark_slug"] == [{"slug": "cold-x", "plain": False, "degree": "1st"}]
+
+
+@pytest.mark.asyncio
+async def test_cold_unhandled_response_logs_not_sent(monkeypatch):
+    """An unrecognised /connect response is logged, not raised."""
+    calls, _ = _patch_common(
+        monkeypatch, scrape=["cold-y"], connect=lambda p: {"code": "WEIRD"}
+    )
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == []
+    assert "mark_slug" not in calls
+
+
+@pytest.mark.asyncio
+async def test_cold_fit_skips_low_icp_candidate(monkeypatch):
+    """A captured non-buyer headline gates the cold invite — the next
+    candidate on the card gets it instead."""
+    calls, _ = _patch_common(
+        monkeypatch, scrape=["low-icp", "high-icp"], connect={"invited": True}
+    )
+    SIO._SLUG_META.clear()
+    SIO._SLUG_META["low-icp"] = {
+        "name": "Low Icp",
+        "headline": "Keynote speaker | bestselling author",
+        "kw": "kw",
+    }
+    SIO._SLUG_META["high-icp"] = {
+        "name": "High Icp",
+        "headline": "Owner at Athens Hotel Group",
+        "kw": "kw",
+    }
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == ["high-icp"]
+    assert [c["vanity"] for c in calls["connect"]] == ["high-icp"]
+
+
+@pytest.mark.asyncio
+async def test_cold_fit_passes_metaless_candidate(monkeypatch):
+    """No captured headline → the keyword pre-filter already scoped the
+    result; the gate abstains rather than reject blindly."""
+    calls, _ = _patch_common(
+        monkeypatch, scrape=["meta-less"], connect={"invited": True}
+    )
+    SIO._SLUG_META.clear()
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == ["meta-less"]
+
+
+@pytest.mark.asyncio
+async def test_keyword_order_ranks_by_conversion(monkeypatch):
+    """Proven-converting keywords lead; untested beat proven-zero; the
+    least-invited among ties goes first (exploration bonus)."""
+    kws = list(SIO.SEARCH_KEYWORDS)
+    winner, loser = kws[1], kws[0]
+    rows = [
+        {"invite_keyword": winner, "invited_at": "x", "accepted_at": "y"},
+        {"invite_keyword": loser, "invited_at": "x"},
+        {"invite_keyword": loser, "invited_at": "x"},
+        {"invite_keyword": loser, "invited_at": "x"},
+        {"no_kw": True, "invited_at": "x"},
+    ]
+    _session(monkeypatch, _TDB([rows]))
+    order = await SIO._keyword_order()
+    assert order[0] == winner
+    assert order[-1] == loser
+    assert len(order) == len(kws)
+
+
+@pytest.mark.asyncio
+async def test_keyword_order_db_error_static(monkeypatch):
+    """Unreadable registry → static keyword order, no raise."""
+    import app.db.session as DBS
+
+    class _Boom:
+        async def __aenter__(self):
+            raise RuntimeError("db down")
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _Boom())
+    assert await SIO._keyword_order() == list(SIO.SEARCH_KEYWORDS)
+
+
+@pytest.mark.asyncio
+async def test_funnel_by_keyword_breakdown(monkeypatch):
+    """funnel_stats attributes invites/acceptances to the source keyword."""
+    prospects = [
+        _p(signals={"invite_keyword": "kw-a", "invited_at": "x", "accepted_at": "y"}),
+        _p(signals={"invite_keyword": "kw-a", "invited_at": "x"}),
+        _p(signals={"invited_at": "x"}),
+        _p(signals={}),
+    ]
+    db = _TDB([prospects, [0], [], [0], []])
+    _session(monkeypatch, db)
+    stats = await SIO.funnel_stats()
+    assert stats["by_keyword"] == {"kw-a": {"invited": 2, "accepted": 1}}
+    assert stats["invited"] == 3
+    assert stats["accepted"] == 1
