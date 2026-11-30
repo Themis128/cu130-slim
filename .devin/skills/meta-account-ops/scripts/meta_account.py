@@ -86,19 +86,21 @@ def _env(key: str) -> str:
 
 
 def _rect_of(text: str) -> dict | None:
-    """Center coords of the element whose innerText equals `text`."""
+    """Center coords of any (leaf) element whose visible text equals `text`."""
     r = _post(
         BRIDGE,
         "/session/evaluate",
         {
-            "expression": "(()=>{const e=[...document.querySelectorAll("
-            "'div[role=button],button,a')].find(e=>e.innerText&&"
+            "expression": "(()=>{const e=[...document.querySelectorAll('*')].find("
+            "e=>e.children.length===0&&e.innerText&&"
             f"e.innerText.trim()==={json.dumps(text)});"
             "if(!e)return null;const r=e.getBoundingClientRect();"
             "return {x:r.left+r.width/2,y:r.top+r.height/2}})()"
         },
     )
     res = r.get("result")
+    if isinstance(res, dict):
+        return res
     if isinstance(res, str) and res != "null":
         return json.loads(res)
     return None
