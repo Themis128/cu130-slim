@@ -53,17 +53,20 @@ asyncio.run(post_alert_to_slack('$msg'))" >/dev/null 2>&1 && touch "$f" || {
 }
 
 CORE_RESTART="social-api social-worker-publishing social-worker-media social-worker-default social-worker-messenger social-worker-meta celery-beat"
-# Split by live-container ownership: api/beat/messenger run as
-# cu130-slim-project containers (the root compose also declares them),
-# so the standalone file can never create/recreate those names — a plain
-# `up -d` or --force-recreate over the full list dies on "name already in
-# use" mid-run, leaving <hash>_ replace= stubs and half-swapped workers.
-# Pull covers every tag (project-agnostic); recreates run per-owner.
-CORE_STANDALONE="social-worker-publishing social-worker-media social-worker-default social-worker-meta"
-CORE_ROOT="social-api celery-beat social-worker-messenger"
-# Services whose live containers the root cu130-slim project owns — excluded
-# from standalone `up -d` so compose/env changes cannot abort mid-deploy.
-ROOT_OWNED="social-api celery-beat social-worker-messenger messenger-sidecar facebook-browser-sidecar"
+# Canonical ownership (decision 2026-11-28, compose-owner-watch EXPECT map):
+# EVERYTHING the standalone file defines — api, beat, all workers, sidecars —
+# belongs to socialauto-standalone. Earlier this list kept api/beat/messenger
+# root-owned as a "name already in use" workaround; that made every deploy
+# re-steal them from the canonical project (compose-owner-watch alerts on
+# each theft). The stop+rm-by-name guards below clear any foreign holder
+# before create, so a single per-owner split is no longer needed.
+CORE_STANDALONE="$CORE_RESTART"
+CORE_ROOT=""
+# Services whose live containers a foreign project owns — excluded from
+# standalone `up -d` so compose/env changes cannot abort mid-deploy.
+# Empty under the canonical-ownership decision; compose-owner-watch alerts
+# if anything drifts back.
+ROOT_OWNED=""
 ROOT_COMPOSE() { docker compose -f "$REPO_DIR/docker-compose.yml" --project-directory "$REPO_DIR" "$@"; }
 HEALTH_URL="${HEALTH_URL:-http://localhost:8083/health}"
 
@@ -235,8 +238,13 @@ if { [ "$compose_change" = 1 ] || [ "$app_code" = 1 ]; } && publish_busy; then
 fi
 
 if [ "$compose_change" = 1 ]; then
-  log "compose/env files changed — compose up -d (root-owned services excluded)"
-  UP_SERVICES=$(COMPOSE config --services | grep -vxFf <(printf '%s\n' $ROOT_OWNED) | tr '\n' ' ')
+  if [ -n "$ROOT_OWNED" ]; then
+    log "compose/env files changed — compose up -d (root-owned services excluded)"
+    UP_SERVICES=$(COMPOSE config --services | grep -vxFf <(printf '%s\n' $ROOT_OWNED) | tr '\n' ' ')
+  else
+    log "compose/env files changed — compose up -d"
+    UP_SERVICES=$(COMPOSE config --services | tr '\n' ' ')
+  fi
   COMPOSE up -d $UP_SERVICES >>"$DW_LOG" 2>&1 || ALERT "compose-up" ":rotating_light: master-deploy-watch: compose up -d failed after $new"
 fi
 if [ "$app_code" = 1 ]; then
@@ -254,13 +262,14 @@ if [ "$app_code" = 1 ]; then
   docker stop $CORE_STANDALONE >>"$DW_LOG" 2>&1 || true
   docker rm $CORE_STANDALONE >>"$DW_LOG" 2>&1 || true
   COMPOSE up -d $CORE_STANDALONE >>"$DW_LOG" 2>&1 || ALERT "recreate" ":rotating_light: master-deploy-watch: compose up --force-recreate failed after $new"
-  # Same foreign-holder guard as CORE_STANDALONE: the standalone project can
-  # claim the pinned names (celery-beat etc.) between deploys, and
-  # --force-recreate fresh-creates before removing → "name already in use"
-  # (recurred 4x on 2026-11-29, leaving social-api/workers in Created state).
-  docker stop $CORE_ROOT >>"$DW_LOG" 2>&1 || true
-  docker rm $CORE_ROOT >>"$DW_LOG" 2>&1 || true
-  ROOT_COMPOSE up -d --no-deps --pull never --force-recreate $CORE_ROOT >>"$DW_LOG" 2>&1 || ALERT "recreate-root" ":rotating_light: master-deploy-watch: root compose force-recreate failed after $new"
+  # Same foreign-holder guard as CORE_STANDALONE. Guarded on non-empty:
+  # `compose up -d` with no service args converges the WHOLE root file —
+  # ~30 services under the wrong project, the collision this fixes.
+  if [ -n "$CORE_ROOT" ]; then
+    docker stop $CORE_ROOT >>"$DW_LOG" 2>&1 || true
+    docker rm $CORE_ROOT >>"$DW_LOG" 2>&1 || true
+    ROOT_COMPOSE up -d --no-deps --pull never --force-recreate $CORE_ROOT >>"$DW_LOG" 2>&1 || ALERT "recreate-root" ":rotating_light: master-deploy-watch: root compose force-recreate failed after $new"
+  fi
 fi
 
 # ── local-image services: rebuild when files under their build context
