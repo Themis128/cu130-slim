@@ -5461,3 +5461,37 @@ Follow-ups:
   (`u0_a357@100.84.31.85`) still works as fallback. Blocks: LinkedIn
   device-prompt taps (sidecar re-login), Viber token capture, TikTok
   challenge (#789), Meta billing card (#785).
+
+## 2026-11-30 — Meta Account recovery state + support-case lane (agent memory)
+
+**Password**: owner-rotated, VERIFIED working (FB sidecar gate accepted →
+2FA). Store = `social_secrets` only (`FACEBOOK_PASSWORD`/`FB_PASSWORD`/
+`INSTAGRAM_PASSWORD`/`INSTAGRAM_PASSWORD_T_BALTZAKIS`, `enc:v1:`); mirrors
+`.env` + `deploy/socialauto-standalone/.env`. NEVER ROTATE (owner rule) —
+agents store/mirror only, `meta-rotation-ops` propagates.
+
+**Meta Account inventory** (verified FB app → Manage account): gmail
+Meta Account = FB Themistoklis + IG t_baltzakis + IG cloudless.gr +
+Threads cloudless.gr + Threads t_baltzakis + Model API. **`baltzakis_t`
+IG lives in a SEPARATE Meta Account** (likely +30 697 777 7838) — not
+reachable from these sessions; deletion blocked until that account logs
+in somewhere.
+
+**Live sessions**: phone IG app = t_baltzakis (cloudless.gr in switcher,
+"4 notifications" but switch hangs on Loading — dead session lane);
+phone FB app = logged in; bridge :9223 picker = t_baltzakis; FB sidecar
+:9226 = Meta Account gate (password accepted).
+
+**Pending gates seen 11-30**: IG native login "credentials incorrect" =
+expected (IG-native ≠ Meta Account password). bridge-login reached
+"notification to your Linux" approval; FB sidecar reached number-match
+"tap 54" — pushes not arriving on phone (Meta push lane appears dead
+for this account — SMS codes also never arrived 11-29).
+
+**meta-support-ops**: `fb_escalate.py <key>` (Windows host, Playwright
+CDP :9330, cookies from :9226 `/debug/all-cookies`); `meta_case_chat.py`
+from WSL — `login`/`login2fa`/`cases`/`threads`/`read`/`send`/`watch`.
+Standing issues: personal restriction 1134463867, portfolio
+1558125105019725 mutation-block, dead ad accounts (create new), WABA
+system-user. Case IDs surface in Business Support Home → Your support
+cases. Owner requested: file a Meta case for the dead notification lane.
