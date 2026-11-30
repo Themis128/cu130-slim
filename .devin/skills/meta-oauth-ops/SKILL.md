@@ -90,40 +90,38 @@ device / WhatsApp +**38 / Backup code.
   and **tick "Trust this device" first** (label containing that text) or the
   device re-challenges every login.
 
-
-## 3b. afad number-match gate —  (2026-12-01)
+## 3b. afad number-match gate — `scripts/fb_afad_approve.py` (2026-12-01)
 
 After password submit, Meta may land on
- — "Open the notification on your
+`facebook.com/auth_platform/afad/` — "Open the notification on your
 other device, then tap NN". The **expected number lives only on the
-waiting browser page**; the phone card shows 3 candidates. This is NOT
-the "Yes, it's me" approve card —  must tap the
-matching digit, not a Yes button (it now does; 2026-12-01 patch).
+waiting browser page**; the phone card shows 3 candidate digits. This
+is NOT the "Yes, it's me" card — `phone_fb_approve.py` must tap the
+matching digit, not a Yes button (patched 2026-12-01 to do so, and to
+match `use_case=login_challenges` pushes, not only `two_factor`).
 
-- Read the expected number from the sidecar page:
-   → regex .
-- Phone pushes come as  with
-   (number-match) OR 
-  (classic yes/no) — handle both; the deep link
-  
-  opens the card (flaky — shade-tap fallback: expand-notifications →
-  tap the katana "Someone's trying to log in" body).
-- Card variant detection: .
-  Tap the node whose . If the expected number isn't
-  among the offered digits → the card belongs to an older attempt —
-  transient, retry next cycle.
--  runs the whole circuit unattended (sidecar read
-  → push discovery → card open → tap → validate poll). 
-  waits for the gate to appear.
-- The  page itself has NO "Try another way" controls — it's a
-  pure wait screen; the number-match or a fresh  restart are
-  the only lanes.
-- Cookie-consent dialog regenerates on EVERY navigation until
-  declined once; it overlays the Meta-account password dialog and
-  swallows typed input — decline BEFORE typing.
--  = trusted mouse;  clicks stall on
-  overlay interception ("subtree intercepts pointer events") — get
-  rect via  + , click by coords.
+- Read the expected number off the sidecar page: `/debug/page-text`
+  → regex `then tap (\d+) to verify`.
+- Phone pushes are `approve_from_another_device` notifications with
+  `use_case=login_challenges` (number-match) or `two_factor` (yes/no).
+  Deep link `fb://approve_from_another_device/open?approval_id=<aid>
+  &use_case=<uc>` opens the card — flaky; fallback = expand the shade
+  and tap the katana "trying to log in" notification body.
+- Card variant detection: `"tap the number" in ui_dump.lower()` →
+  tap the node whose `text == expected`. If the expected digit is not
+  among the offered nodes, the card belongs to an older attempt —
+  transient, retry next cycle (cards go stale in ~15 min).
+- `fb_afad_approve.py` runs the whole circuit (sidecar read → push
+  discovery → card open → tap → `/session/validate` poll).
+  `--wait N` waits for the gate to appear.
+- The afad page is a pure wait screen — NO "Try another way"
+  controls; number-match or a fresh `/login` restart are the only lanes.
+- Cookie-consent regenerates on EVERY navigation until declined once
+  and overlays the Meta-account password dialog, clearing typed input —
+  decline BEFORE typing.
+- `/debug/click {x,y}` = trusted mouse; `{selector}` clicks stall on
+  overlay interception — get rect via `/debug/eval` +
+  `getBoundingClientRect`, then click by coords.
 
 ## 4. The headless-CDP lane (:9330) — `scripts/meta_oauth_drive.py`
 
