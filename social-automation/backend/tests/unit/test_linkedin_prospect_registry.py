@@ -333,6 +333,9 @@ def _patch_invites(monkeypatch, *, warm=None, scrape=None, connect=None, redis=N
     async def _mark_slug(slug, plain="", degree=""):
         calls.setdefault("marked_slug", []).append(slug)
 
+    async def _kw_order():
+        return list(SIO.SEARCH_KEYWORDS)
+
     async def _note(p):
         calls.setdefault("notes", []).append(p.handle)
         return SIO._WARM_INVITE_NOTE
@@ -350,6 +353,7 @@ def _patch_invites(monkeypatch, *, warm=None, scrape=None, connect=None, redis=N
     monkeypatch.setattr(SIO, "_warm_targets", _warm)
     monkeypatch.setattr(SIO, "_mark_invited", _mark)
     monkeypatch.setattr(SIO, "_mark_invited_slug", _mark_slug)
+    monkeypatch.setattr(SIO, "_keyword_order", _kw_order)
     monkeypatch.setattr(SIO, "_warm_note", _note)
     monkeypatch.setattr(SIO, "_check_accepted", _accepted)
     monkeypatch.setattr(SIO, "funnel_stats", _funnel)
