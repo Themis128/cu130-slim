@@ -11,7 +11,7 @@ S22+, or the GitHub pipeline. Never prints secrets.
 | X re-auth approve | `cdp_click.py <oauth-url> "Authorize|Approve"` | same |
 | #789 TikTok profile link | `tiktok_profile_edit.py probe` → manual row tap | S22+ ADB + one real-finger tap |
 | #793/#794/#795 approvals | `gate_check.py` + reply `approve`/`done` on the issue | one word |
-| #788 IG password rotation | `social-profile-update`'s session_bootstrap + new `INSTAGRAM_PASSWORD` in .env | edit one secret |
+| ~~#788 IG password~~ | **DONE 2026-11-30** | owner rotated Meta Account password → all stores updated | n/a — heal lanes unblocked |
 
 ## gate_check.py
 
@@ -57,7 +57,7 @@ UI builds and otherwise prints the manual path.
 |---|---|---|---|
 | X OAuth/2FA | armed | Google sign-in in debug window | `gate_runner2.py` x-watch + `totp-ops` |
 | #786/#785 Meta | **blocked** | co-admin or new portfolio — Meta's own answer | none — account-level restriction |
-| #788 Instagram | needs secret | `INSTAGRAM_PASSWORD` in `.env` | `session_bootstrap.py` |
+| ~~#788 Instagram~~ | **resolved** | Meta Account password rotated + stored 2026-11-30 | `session_bootstrap.py` can run |
 | #793–795 | needs word | `approve`/`done` replies | owner-gate 6h pipeline |
 | TikTok #789 | rejected ×2 | doc-type fix — see `tiktok-verification` | rerun flow after type fix |
 

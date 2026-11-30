@@ -5,6 +5,14 @@ kills every Meta-family credential at once (facebook, instagram, threads,
 whatsapp tokens + all browser sessions). Verified live 2026-11-22: full
 recovery with zero human steps.
 
+> **AGENT RULE — NEVER ROTATE (owner directive, permanent)**: no agent may
+> change, reset, regenerate, or "fix" the Meta Account password through any
+> lane (store writes of a NEW value, `*_pw_reset.py` bare runs, Accounts
+> Center drives, credential-reset-ops). This runbook exists ONLY for the
+> aftermath of an OWNER-initiated rotation — propagating a password the
+> owner already set. If a lane demands a new password, STOP and hand to
+> the owner. Last owner rotation: 2026-11-30.
+
 ## When to use
 
 - `refresh_expiring_tokens` / `facebook_token_check` report

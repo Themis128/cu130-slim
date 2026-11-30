@@ -1005,22 +1005,28 @@ The stack runs on an **8 GB VRAM** GPU (RTX 3070 Laptop). System RAM: Windows ho
     scoring — all 68 FB candidates (group posts) gate out legitimately;
     LI/X actions flow because their posts are SEO-shaped. Not a bug —
     FB engagement needs the session-dependent comment-loop lane instead.
-- **2026-11-29 — Meta Account password is PINNED to `qw12as34`** (user
-  directive, permanent): it is the canonical Meta Account password across
-  FB/IG/Threads. Verified accepted on www.facebook.com login today
-  (reached 2FA gate). Two traps documented: (a) the IG-NATIVE login for
-  cloudless.gr is a DIFFERENT credential — it rejects the Meta Account
-  password with "login information is incorrect"; that rejection does
-  NOT mean the Meta password changed; (b) `credential-reset-ops`
-  fb_reset2.py / ig_pw_reset.py generate a RANDOM `Cl@...!` password if
-  invoked bare — always pass `qw12as34` explicitly, or better: never run
-  a password reset at all (Meta-account recovery goes through emailed
+- **2026-11-30 — Meta Account password ROTATED by owner** (supersedes the
+  2026-11-29 PINNED note): the new value lives ONLY in `social_secrets`
+  (`FACEBOOK_PASSWORD`/`FB_PASSWORD`/`INSTAGRAM_PASSWORD`/
+  `INSTAGRAM_PASSWORD_T_BALTZAKIS`/`THREADS_PASSWORD` — all five carry it,
+  Fernet `enc:v1:`) mirrored to root `.env` + `deploy/socialauto-standalone/.env`.
+  NEVER write it into repo files, skills, or chat logs. Verified live
+  2026-11-30: instagram.com web login as `t_baltzakis` accepted it via
+  phone Chrome CDP (Enter submits the Bloks form; JS .click() does not).
+  All prior passwords were purged from `.env.bak-*` files and docs.
+  Traps that still stand: (a) the IG-NATIVE login is a DIFFERENT
+  credential — it rejects the Meta Account password with "login
+  information is incorrect"; that rejection does NOT mean the Meta
+  password is wrong; (b) `credential-reset-ops` fb_reset2.py /
+  ig_pw_reset.py generate a RANDOM `Cl@...!` password if invoked bare —
+  never run a password reset at all (recovery goes through emailed
   codes/backup lanes that leave the password untouched).
 - **2026-11-29 — Meta recovery + passkey + token-death findings**:
-  - **Password-rotation mystery**: Meta Account "Current password" shows
-    "Updated Nov 29, 2026" — rotated AFTER this morning's facebook.com
-    login accepted `qw12as34`. No lane rotated it; suspect Meta
-    forced-reset. Restore path = the passkey below.
+  - **Password-rotation mystery — RESOLVED 2026-11-30**: Meta Account
+    "Current password" showed "Updated Nov 29, 2026"; owner rotated it
+    again on 2026-11-30 and the new value is live in all stores (see the
+    ROTATED note above). Every pre-rotation credential is dead — purge
+    before reuse.
   - **Meta recovery walls**: `/login/identify` by phone only works from a
     *previously-used device* — fresh headless profile → "No longer have
     access" → `/auth_platform/lrr_limbo/` "Try another device" dead-end.

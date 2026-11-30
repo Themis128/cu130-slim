@@ -66,14 +66,23 @@ the IG APP on the phone:
 ## Lane 2 — Meta Account password gate
 
 Instagram flows that hit "Log into your Meta Account — <profile> and N
-more" take the **Meta Account password** — canonical since 2026-11-24,
-user directive: never change it. The value lives in Devin memory
-(`MEMORY.md`) and the host secret store — NEVER in this repo. It covers
-all linked profiles (FB, both IGs, Threads, Meta AI) and is a DIFFERENT
-credential than the IG-native password — an IG-native form
-(`username+password`, no Meta Account card) will reject it with
-"login information is incorrect". Legacy passwords are dead — never
-try them.
+more" take the **Meta Account password** — owner-rotated 2026-11-30.
+The value lives in `social_secrets` (`FACEBOOK_PASSWORD`/`FB_PASSWORD`/
+`INSTAGRAM_PASSWORD`/`INSTAGRAM_PASSWORD_T_BALTZAKIS`/`THREADS_PASSWORD`)
+mirrored to both `.env` files — NEVER write it into this repo. It covers
+all linked profiles in the gmail Meta Account (IG `t_baltzakis`, IG
+`cloudless.gr`, Threads `cloudless.gr`, Threads `t_baltzakis`, FB
+`Themistoklis Baltzakis`) and is a DIFFERENT credential than the
+IG-native password — an IG-native form (`username+password`, no Meta
+Account card) will reject it with "login information is incorrect".
+Legacy passwords are dead — never try them.
+
+**Verified live 2026-11-30**: `instagram.com/accounts/login/` on phone
+Chrome accepts `t_baltzakis` + the Meta Account password → lands on the
+feed (`?deoia=1`). Two drive notes: JS `.click()` on "Log in" does NOT
+submit the Bloks form — focus the password field and send
+`keyevent 66` (Enter) via adb instead; and `phone_cdp.py new <url>`
+creates a foreground tab that always answers CDP evals.
 
 ## Lane 3 — instagram.com → threads.com SSO bridge (2026-11-24 evening revision)
 
