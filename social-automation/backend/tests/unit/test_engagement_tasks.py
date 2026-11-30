@@ -440,6 +440,44 @@ async def test_stale_human_gate_items_expire(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_stale_gated_repost_expires_faster(monkeypatch):
+    """Gated reposts carry no draft, so nobody is ever pinged and they
+    silently clog the queue for a week. They expire after
+    ENGAGE_REPOST_GATE_TTL_H (default 48h) — the paired like already
+    delivered the engagement signal at queue time."""
+    _patch_actors(monkeypatch, {})
+    repost = _row_action(
+        platform="linkedin",
+        action="repost",
+        status="pending_human_gate",
+        created_at=dt.datetime.now(dt.UTC) - dt.timedelta(hours=72),
+    )
+    # same stale query, wider predicate — the fixture just returns the row
+    db = _use_db(monkeypatch, _DB([[], [repost], [], [], [], [], []]))
+    out = await ENG._run(5)
+    assert repost.status == "expired"
+    assert out["scored"] == 0
+    assert db.commits >= 1
+
+
+@pytest.mark.asyncio
+async def test_gated_repost_pinged_once(monkeypatch):
+    """A gated repost is announced once (Slack + Telegram) via the
+    gate_notified marker — it can then be approved while still fresh."""
+    slack = _patch_alerts(monkeypatch)
+    _patch_actors(monkeypatch, {})
+    repost = _row_action(platform="linkedin", action="repost", status="pending_human_gate")
+    notified = _row_action(
+        platform="linkedin", action="repost", status="pending_human_gate", target_author="n", meta_data={"gate_notified": "1"}
+    )
+    _use_db(monkeypatch, _DB([[], [], [], [repost, notified], [], [], []]))
+    await ENG._run(5)
+    assert slack.await_count == 1  # only the un-notified repost pings
+    assert repost.meta_data["gate_notified"] == "1"
+    assert "repost" in slack.await_args.kwargs["text"]
+
+
+@pytest.mark.asyncio
 async def test_dispatch_nothing_to_do(monkeypatch):
     _use_db(monkeypatch, _DB([[], [], [], []]))
     _patch_actors(monkeypatch, {})
@@ -1354,9 +1392,30 @@ async def test_update_connection_tiers(monkeypatch):
     conn = c("conn", "low", is_connection=True)
     cold = c("cold", "medium")
     same = c("same", "low")
-    _use_db(monkeypatch, _DB([[("rec", 2), ("conn", 1)], [crm, reciprocal, conn, cold, same]]))
+    _use_db(monkeypatch, _DB([[("rec", 2), ("conn", 1)], [], [crm, reciprocal, conn, cold, same]]))
     assert await TIERS._run() == {"high": 2, "medium": 1, "low": 1}
     assert [x.connection_tier for x in (crm, reciprocal, conn, cold, same)] == ["high", "high", "medium", "low", "low"]
+
+
+@pytest.mark.asyncio
+async def test_tiers_replied_author_becomes_high_and_marks_prospect(monkeypatch):
+    """Inbound reciprocity: an author who commented on OUR posts
+    (commenter_text reply rows) earns the 'high' tier even without our
+    outbound volume, and their registry row records engaged_back."""
+    def c(handle, tier, **kw):
+        base = dict(author_handle=handle, connection_tier=tier, in_crm=False, is_connection=False, is_followed=False)
+        base.update(kw)
+        return SimpleNamespace(**base)
+
+    fan = c("Fan Person", "low")
+    cold = c("cold", "low")
+    prospect = SimpleNamespace(handle="fan person", signals={"seen_posts": 3})
+    # queries: outbound volume → replied-authors → candidates → prospect lookup
+    _use_db(monkeypatch, _DB([[("rec", 2)], [("Fan Person",), ("   ",)], [fan, cold], [prospect]]))
+    assert await TIERS._run() == {"high": 1, "medium": 0, "low": 0}
+    assert fan.connection_tier == "high"
+    assert cold.connection_tier == "low"
+    assert prospect.signals["engaged_back"] is True
 
 
 @pytest.mark.asyncio

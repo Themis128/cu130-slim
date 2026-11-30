@@ -56,6 +56,13 @@ def min_draft_score() -> int:
     return _env_int("DRAFT_MIN_SCORE", 65)
 
 
+def icp_comment_floor() -> float:
+    """ENGAGE_ICP_COMMENT_FLOOR (default 4.0): prospects at/above this ICP
+    score earn a comment plan on substantive posts even below the normal
+    8.0 comment tier — a comment on a real buyer's post outperforms a like."""
+    return _env_int("ENGAGE_ICP_COMMENT_FLOOR", 4) * 1.0
+
+
 # Platforms whose actor can actually perform a 'like'. Threads has no
 # like/repost API endpoint and skool is post-only, so extra likes are
 # never queued for them.
@@ -218,6 +225,11 @@ def score_candidate(c: EngagementCandidate, ryr_tier: str = "medium") -> Engagem
     # pick action by score tier
     if s >= 8.0 and words > 40:
         return EngagementPlan("comment", s, jitter, None, False, "5x action: comment")
+    # ICP priority: a buyer-tier prospect with substantive text earns a
+    # comment below the normal 8.0 bar — a noticed comment on someone who
+    # can buy outweighs a silent like. Still gated by the human gate.
+    if icp >= icp_comment_floor() and words > 40:
+        return EngagementPlan("comment", s, jitter, None, False, "ICP prospect: comment")
     if s >= 7.0:
         return EngagementPlan("repost", s, jitter, None, False, "3x action: repost")
     return EngagementPlan("like", s, jitter, None, False, "1x action: like")
@@ -467,19 +479,29 @@ async def queue_engagement(candidate: EngagementCandidate, db) -> dict:
     from sqlalchemy import select
 
     has_text = bool((candidate.post_text or "").strip())
+    # Warmup candidates exist to be seen by a named prospect, not to
+    # endorse content — a weak or thin post still earns a like, never a
+    # comment (nothing good to ground a draft on).
+    is_warmup = (candidate.meta_data or {}).get("source") == "prospect-warmup"
+    force_like_reason = ""
     if has_text:
         q_ok, q_seo = post_quality_gate(candidate.post_text, candidate.platform)
-        if not q_ok:
+        if not q_ok and not is_warmup:
             return {"skipped": f"quality gate seo={q_seo} (min {min_engage_score()})"}
+        if not q_ok:
+            force_like_reason = f"warmup like (post below quality gate seo={q_seo})"
 
     plan = score_candidate(candidate)
     if plan.action is None:
-        return {"skipped": plan.reason, "kill_switched": plan.kill_switched}
+        if is_warmup and not plan.kill_switched:
+            plan = EngagementPlan("like", 0.0, random.randint(*JITTER_RANGE), None, False, "warmup like (below threshold)")
+        else:
+            return {"skipped": plan.reason, "kill_switched": plan.kill_switched}
     # Textless posts (video/image-only) can't ground a genuine 3C comment —
     # cap them at like/repost so a generic draft never ships.
-    if not has_text and plan.action == "comment":
+    if (not has_text and plan.action == "comment") or force_like_reason:
         plan.action = "like"
-        plan.reason += " (textless → like)"
+        plan.reason += f" ({force_like_reason or 'textless → like'})"
 
     # per-platform daily cap check — count today's actions
     from datetime import UTC, datetime, timedelta

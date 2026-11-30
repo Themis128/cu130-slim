@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 import app.services.linkedin_invite_outreach as SIO
@@ -60,7 +62,15 @@ def _patch_common(monkeypatch, *, session=True, scrape=None, connect=None, redis
     async def _redis_factory():
         return redis
 
+    async def _accepted():
+        return []
+
+    async def _funnel():
+        return {"ok": True}
+
     monkeypatch.setattr(SIO, "_session_ok", _session_ok)
+    monkeypatch.setattr(SIO, "_check_accepted", _accepted)
+    monkeypatch.setattr(SIO, "funnel_stats", _funnel)
     monkeypatch.setattr(SIO, "_scrape_slugs", _scrape)
     monkeypatch.setattr(SIO, "_post", _post)
     monkeypatch.setattr(SIO, "_redis", _redis_factory)
@@ -309,3 +319,225 @@ def test_worker_task_delegates(monkeypatch):
     res = W.send_profile_invites(count=3)
     assert res == {"status": "sent", "sent": ["x"]}
     assert captured["count"] == 3
+
+
+# ── warm note / acceptance loop / funnel stats ─────────────────────────
+
+
+class _R:
+    def __init__(self, rows=None):
+        self._rows = list(rows or [])
+
+    def scalars(self):
+        return SimpleNamespace(
+            all=lambda: list(self._rows),
+            first=lambda: self._rows[0] if self._rows else None,
+        )
+
+    def scalar(self):
+        return self._rows[0] if self._rows else None
+
+    def all(self):
+        return list(self._rows)
+
+
+class _TDB:
+    def __init__(self, results=()):
+        self.results = list(results)
+        self.added = []
+        self.commits = 0
+
+    async def execute(self, stmt):
+        r = self.results.pop(0) if self.results else []
+        return r if isinstance(r, _R) else _R(r)
+
+    def add(self, row):
+        self.added.append(row)
+
+    async def commit(self):
+        self.commits += 1
+
+    async def rollback(self):
+        pass
+
+
+class _TACM:
+    def __init__(self, db):
+        self.db = db
+
+    async def __aenter__(self):
+        return self.db
+
+    async def __aexit__(self, *a):
+        return False
+
+
+def _session(monkeypatch, db):
+    import app.db.session as SESSION
+
+    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _TACM(db))
+
+
+def _p(**kw):
+    base = dict(handle="jane doe", name="Jane Doe", profile_slug="jane-doe-1", icp_score=4.0, degree="2nd", signals={"engaged": 3})
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+@pytest.mark.asyncio
+async def test_warm_note_personalised_with_post_snippet(monkeypatch):
+    """The note quotes the real post we acted on — recognition grounded in
+    the engagement ledger, and stays under LinkedIn's note cap."""
+    db = _TDB([["We just opened a second bakery in Thessaloniki and hired two people"]])
+    _session(monkeypatch, db)
+    note = await SIO._warm_note(_p())
+    assert note.startswith("Hi Jane")
+    assert "second bakery" in note
+    assert len(note) <= SIO._NOTE_MAX
+
+
+@pytest.mark.asyncio
+async def test_warm_note_named_fallback_and_anonymous(monkeypatch):
+    db = _TDB([[None]])  # no acted post with text
+    _session(monkeypatch, db)
+    note = await SIO._warm_note(_p())
+    assert note.startswith("Hi Jane —")
+    assert "enjoying your posts" in note
+    db2 = _TDB([[None]])
+    _session(monkeypatch, db2)
+    anon = await SIO._warm_note(_p(name=""))
+    assert anon == SIO._WARM_INVITE_NOTE
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_stamps_and_dms(monkeypatch):
+    """invited_at + degree flipped to 1st → accepted_at stamped + thank-you
+    DM via the sidecar profile-message endpoint."""
+    p = _p(degree="1st", signals={"invited_at": "2026-11-30"})
+    db = _TDB([[p]])
+    _session(monkeypatch, db)
+    dms = []
+
+    async def _post(path, payload, **kw):
+        if path == "/messages/profile/send":
+            dms.append(payload)
+        return {"ok": True}
+
+    monkeypatch.setattr(SIO, "_post", _post)
+    out = await SIO._check_accepted()
+    assert out == [p]
+    assert p.signals["accepted_at"]
+    assert dms == [{"vanity": "jane-doe-1", "text": SIO._THANK_YOU_DM}]
+    assert db.commits == 1
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_ignores_uninvited_and_still_2nd(monkeypatch):
+    """Only invited+flipped prospects count: no invite → no stamp, no DM."""
+    not_invited = _p(degree="1st", signals={})
+    invited = _p(degree="1st", signals={"invited_at": "x", "accepted_at": "y"})
+    db = _TDB([[not_invited, invited]])
+    _session(monkeypatch, db)
+    monkeypatch.setattr(SIO, "_post", lambda *a, **k: pytest.fail("no DM expected"))
+    assert await SIO._check_accepted() == []
+    assert db.commits == 0
+
+
+@pytest.mark.asyncio
+async def test_funnel_stats_rollup(monkeypatch):
+    prospects = [
+        _p(signals={"engaged": 3, "source": "search", "invited_at": "x", "accepted_at": "y"}),
+        _p(signals={"engaged": 1}),
+    ]
+    actions = [
+        ("like", "acted", 90),
+        ("repost", "pending_human_gate", 96),
+    ]
+    # queries: prospects, warmup count, action rollup, acted_24h, fails
+    db = _TDB([prospects, _R([2]), _R(actions), _R([5]), _R([])])
+    _session(monkeypatch, db)
+    stats = await SIO.funnel_stats()
+    assert stats["prospects_total"] == 2
+    assert stats["prospects_icp3plus"] == 2
+    assert stats["prospects_from_search"] == 1
+    assert stats["engaged_ready"] == 1
+    assert stats["invited"] == 1
+    assert stats["accepted"] == 1
+    assert stats["warmup_candidates"] == 2
+    assert stats["actions.like.acted"] == 90
+    assert stats["acted_24h"] == 5
+
+
+@pytest.mark.asyncio
+async def test_warm_note_db_error_falls_back(monkeypatch):
+    """A dead DB never breaks invite sends — the static note is used."""
+
+    class _Boom:
+        async def execute(self, s):
+            raise RuntimeError("db gone")
+
+        async def commit(self):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    import app.db.session as SESSION
+
+    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _Boom())
+    note = await SIO._warm_note(_p())
+    assert note.startswith("Hi Jane —")
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_no_slug_skips_dm(monkeypatch):
+    """Accepted prospect without a slug still stamps accepted_at — no DM."""
+    p = _p(degree="1st", profile_slug="", signals={"invited_at": "x"})
+    db = _TDB([[p]])
+    _session(monkeypatch, db)
+    sent = []
+    monkeypatch.setattr(SIO, "_post", lambda *a, **k: sent.append(1) or {})
+    out = await SIO._check_accepted()
+    assert out == [p]
+    assert p.signals["accepted_at"]
+    assert sent == []
+
+
+@pytest.mark.asyncio
+async def test_check_accepted_db_error_returns_empty(monkeypatch):
+    class _Boom:
+        async def execute(self, s):
+            raise RuntimeError("db gone")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    import app.db.session as SESSION
+
+    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _Boom())
+    assert await SIO._check_accepted() == []
+
+
+@pytest.mark.asyncio
+async def test_funnel_stats_db_error_returns_error(monkeypatch):
+    class _Boom:
+        async def execute(self, s):
+            raise RuntimeError("db gone")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    import app.db.session as SESSION
+
+    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _Boom())
+    stats = await SIO.funnel_stats()
+    assert "error" in stats

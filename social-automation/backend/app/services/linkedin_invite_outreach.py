@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import random
+import re
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -48,6 +49,16 @@ _INVITE_NOTE = "Hi — I help Greek SMBs run their whole digital presence withou
 _WARM_INVITE_NOTE = (
     "Hi — I've been enjoying your posts. I help Greek SMBs run their whole digital presence without hiring an IT department — would love to connect."
 )
+# One-line thank-you sent when a warm invite is accepted (degree flips to
+# 1st at the next ingest/scout refresh). /messages/profile/send only
+# reaches 1st-degree contacts — the degree check above guarantees that.
+_THANK_YOU_DM = (
+    "Thanks for connecting! If keeping your digital presence running ever "
+    "feels heavier than it should — that's exactly what I help Greek SMBs "
+    "with at cloudless.gr. Always happy to swap notes."
+)
+# LinkedIn invite notes cap at 200 chars on free accounts.
+_NOTE_MAX = 200
 # Member acts required before a non-connection prospect earns an invite.
 _WARM_ENGAGE_THRESHOLD = 2
 
@@ -163,6 +174,161 @@ async def _warm_targets(sent_set: set, limit: int) -> list:
         return []
 
 
+async def _warm_note(p) -> str:
+    """Personalised warm-invite note (<=_NOTE_MAX chars) grounded in the
+    most recent prospect post we actually acted on — recognition of real
+    engagement, not a generic pitch. Falls back to _WARM_INVITE_NOTE."""
+    from sqlalchemy import select
+
+    from app.db.session import async_session_maker
+    from app.models.engagement import EngagementAction, EngagementCandidate
+
+    post_text = ""
+    try:
+        async with async_session_maker() as db:
+            post_text = (
+                await db.execute(
+                    select(EngagementCandidate.post_text)
+                    .join(EngagementAction, EngagementAction.target_post_id == EngagementCandidate.post_id)
+                    .where(
+                        EngagementAction.status == "acted",
+                        EngagementCandidate.meta_data["prospect_handle"].astext == p.handle,
+                        EngagementCandidate.post_text != "",
+                    )
+                    .order_by(EngagementAction.acted_at.desc())
+                    .limit(1)
+                )
+            ).scalar() or ""
+    except Exception as exc:
+        logger.info("warm note lookup failed for %s: %s", p.handle, exc)
+
+    first = (p.name or "").split()[0].strip(",") if p.name else ""
+    greet = f"Hi {first}" if first else "Hi"
+    if post_text:
+        snip = re.sub(r"(#\S+|https?://\S+)", "", post_text)
+        snip = re.sub(r"\s+", " ", snip).strip()[:48].rsplit(" ", 1)[0].strip(' .,!?"“”')
+        if len(snip.split()) >= 3:
+            note = (
+                f'{greet} — enjoyed your post about "{snip}…". '
+                "I help Greek SMBs run their whole digital presence — happy to connect."
+            )
+            if len(note) <= _NOTE_MAX:
+                return note
+    # Personalised greeting alone beats the anonymous default.
+    if first:
+        named = _WARM_INVITE_NOTE.replace("Hi —", f"{greet} —", 1)
+        return named[:_NOTE_MAX]
+    return _WARM_INVITE_NOTE
+
+
+async def _check_accepted() -> list:
+    """Stamp accepted_at on invited prospects whose degree flipped to 1st
+    (seen via feed ingest or scout refresh) and send the thank-you DM —
+    /messages/profile/send only works for 1st-degree, so the flip is both
+    the signal and the permission.
+    """
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from app.db.session import async_session_maker
+    from app.models.engagement import LinkedinProspect
+
+    accepted = []
+    try:
+        async with async_session_maker() as db:
+            rows = (await db.execute(select(LinkedinProspect).where(LinkedinProspect.degree == "1st"))).scalars().all()
+            for p in rows:
+                sig = dict(p.signals or {})
+                if sig.get("invited_at") and not sig.get("accepted_at"):
+                    sig["accepted_at"] = datetime.now(UTC).isoformat()
+                    p.signals = sig
+                    accepted.append(p)
+            if accepted:
+                await db.commit()
+    except Exception as exc:
+        logger.warning("acceptance check failed: %s", exc)
+        return []
+
+    for p in accepted:
+        if not p.profile_slug:
+            continue
+        try:
+            res = await _post(
+                "/messages/profile/send",
+                {"vanity": p.profile_slug, "text": _THANK_YOU_DM},
+                timeout=120.0,
+                allow_error=True,
+            )
+            logger.info("[li-invite] thank-you DM to %s: %s", p.profile_slug, str(res)[:120])
+        except Exception as exc:
+            logger.info("[li-invite] thank-you DM failed for %s: %s", p.profile_slug, str(exc)[:120])
+    return accepted
+
+
+async def funnel_stats() -> dict:
+    """Snapshot of the engage-then-connect funnel — seeded prospects, acts,
+    invite-readiness, invites, acceptances, and the failure reasons that
+    leak at each stage. Logged and returned by send_profile_invites."""
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import func, select
+
+    from app.db.session import async_session_maker
+    from app.models.engagement import EngagementAction, EngagementCandidate, LinkedinProspect
+
+    stats: dict = {}
+    try:
+        async with async_session_maker() as db:
+            prospects = (await db.execute(select(LinkedinProspect))).scalars().all()
+            stats["prospects_total"] = len(prospects)
+            stats["prospects_icp3plus"] = sum(1 for p in prospects if (p.icp_score or 0) >= 3.0)
+            stats["prospects_from_search"] = sum(1 for p in prospects if (p.signals or {}).get("source") == "search")
+            stats["engaged_ready"] = sum(1 for p in prospects if int((p.signals or {}).get("engaged", 0)) >= _WARM_ENGAGE_THRESHOLD)
+            stats["invited"] = sum(1 for p in prospects if (p.signals or {}).get("invited_at"))
+            stats["accepted"] = sum(1 for p in prospects if (p.signals or {}).get("accepted_at"))
+            stats["warmup_candidates"] = (
+                await db.execute(
+                    select(func.count()).select_from(EngagementCandidate).where(EngagementCandidate.meta_data["source"].astext == "prospect-warmup")
+                )
+            ).scalar() or 0
+            day_ago = datetime.now(UTC) - timedelta(hours=24)
+            for row in (
+                await db.execute(
+                    select(EngagementAction.action, EngagementAction.status, func.count()).group_by(
+                        EngagementAction.action, EngagementAction.status
+                    )
+                )
+            ).all():
+                stats[f"actions.{row[0]}.{row[1]}"] = row[2]
+            stats["acted_24h"] = (
+                await db.execute(
+                    select(func.count()).select_from(EngagementAction).where(
+                        EngagementAction.status == "acted", EngagementAction.acted_at > day_ago
+                    )
+                )
+            ).scalar() or 0
+            # top failure reasons — the funnel's leaks, named
+            fails = (
+                await db.execute(
+                    select(
+                        func.coalesce(EngagementAction.meta_data["last_error"].astext, "?"),
+                        func.count(),
+                    )
+                    .where(EngagementAction.status == "failed", EngagementAction.created_at > day_ago)
+                    .group_by(EngagementAction.meta_data["last_error"].astext)
+                    .order_by(func.count().desc())
+                    .limit(5)
+                )
+            ).all()
+            stats["top_failures_24h"] = {r[0][:80]: r[1] for r in fails}
+    except Exception as exc:
+        logger.warning("funnel stats failed: %s", exc)
+        return {"error": str(exc)[:120]}
+    logger.info("[li-funnel] %s", stats)
+    return stats
+
+
 async def _mark_invited(handle: str) -> None:
     from sqlalchemy import select
 
@@ -195,6 +361,12 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
     finally:
         await r.aclose()
 
+    # Acceptance loop — prospects whose earlier invite flipped to 1st-degree
+    # get accepted_at + a thank-you DM before we spend today's invites.
+    accepted = await _check_accepted()
+
+    funnel = await funnel_stats()
+
     sent: list[str] = []
     attempted = 0
 
@@ -205,10 +377,11 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         if len(sent) >= count:
             break
         attempted += 1
+        note = await _warm_note(p)
         try:
             res = await _post(
                 "/connect",
-                {"vanity": p.profile_slug, "note": _WARM_INVITE_NOTE, "visit": False},
+                {"vanity": p.profile_slug, "note": note, "visit": False},
                 timeout=120.0,
                 allow_error=True,
             )
@@ -292,4 +465,6 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         "sent": sent,
         "attempted": attempted,
         "keywords_used": kw_i - cursor,
+        "accepted": len(accepted),
+        "funnel": funnel,
     }
