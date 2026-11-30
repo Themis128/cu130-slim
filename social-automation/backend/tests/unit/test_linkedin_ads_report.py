@@ -688,3 +688,103 @@ def test_daily_metric_rows_skips_malformed_and_empty():
         "c1": [{"dateRange": {}}, {"no_date": True}],
     }
     assert R._daily_metric_rows(m) == []
+
+
+# ── matched-audience probe + report lines ─────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_matched_audience_no_urn_returns_none(monkeypatch):
+    class _R:
+        def get(self, k):
+            return None
+
+    import redis as _redis
+
+    monkeypatch.setattr(_redis.Redis, "from_url", lambda *a, **k: _R())
+    assert await R._matched_audience() is None
+
+
+@pytest.mark.asyncio
+async def test_matched_audience_exception_returns_none(monkeypatch):
+    import redis as _redis
+
+    def _boom(*a, **k):
+        raise ConnectionError("redis gone")
+
+    monkeypatch.setattr(_redis.Redis, "from_url", _boom)
+    assert await R._matched_audience() is None
+
+
+@pytest.mark.asyncio
+async def test_matched_audience_success_path(monkeypatch):
+    import redis as _redis
+
+    import app.services.linkedin_advanced as LA
+
+    class _R:
+        def get(self, k):
+            return "urn:li:dmpSegment:12345"
+
+    class _Resp:
+        status_code = 200
+
+        def json(self):
+            return {"name": "espo-crm-leads", "destinations": [{"status": "READY", "audienceSize": 42}]}
+
+    class _C:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, *a, **k):
+            return _Resp()
+
+    monkeypatch.setattr(_redis.Redis, "from_url", lambda *a, **k: _R())
+    monkeypatch.setattr(LA, "_ctx", AsyncMock(return_value=("tok", "org")))
+    monkeypatch.setattr(R.httpx, "AsyncClient", lambda **k: _C())
+    out = await R._matched_audience()
+    assert out == {"name": "espo-crm-leads", "status": "ready", "size": 42}
+
+
+@pytest.mark.asyncio
+async def test_matched_audience_http_error(monkeypatch):
+    import redis as _redis
+
+    import app.services.linkedin_advanced as LA
+
+    class _R:
+        def get(self, k):
+            return "urn:li:dmpSegment:12345"
+
+    class _C:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, *a, **k):
+            return SimpleNamespace(status_code=403)
+
+    monkeypatch.setattr(_redis.Redis, "from_url", lambda *a, **k: _R())
+    monkeypatch.setattr(LA, "_ctx", AsyncMock(return_value=("tok", "org")))
+    monkeypatch.setattr(R.httpx, "AsyncClient", lambda **k: _C())
+    out = await R._matched_audience()
+    assert out == {"error": 403}
+
+
+def test_report_audience_error_line():
+    m = _metrics()
+    m.raw["matched_audience"] = {"name": "espo-crm-leads", "error": 503}
+    out = R.build_report_text(m, None, None)
+    assert "Matched audience (espo-crm-leads):* status probe failed (HTTP 503)" in out
+
+
+def test_report_audience_size_line():
+    m = _metrics()
+    m.raw["matched_audience"] = {"name": "espo-crm-leads", "size": 1234, "status": "ready"}
+    out = R.build_report_text(m, None, None)
+    assert "Matched audience (espo-crm-leads):* 1,234 members — READY" in out

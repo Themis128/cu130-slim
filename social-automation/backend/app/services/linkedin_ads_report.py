@@ -340,12 +340,53 @@ async def _collect_api_metrics(db: AsyncSession, m: CampaignMetrics) -> bool:
     return True
 
 
+async def _matched_audience() -> dict[str, Any] | None:
+    """Live status of the ``espo-crm-leads`` DMP matched audience.
+
+    Reads the segment URN cached by ``linkedin_dmp_sync`` and queries
+    ``rest/dmpSegments/{id}`` for destination status + audienceSize.
+    Best-effort: any failure returns None and the report omits the line.
+    """
+    try:
+        import redis
+
+        from app.services import linkedin_advanced
+
+        r = redis.Redis.from_url(get_settings().REDIS_URL, decode_responses=True)
+        urn = r.get("linkedin:dmp:espo-crm-leads-urn")
+        if not urn:
+            return None
+        ctx = await linkedin_advanced._ctx()
+        if not ctx:
+            return None
+        token, _ = ctx
+        sid = str(urn).split(":")[-1]
+        async with httpx.AsyncClient(
+            timeout=30,
+            headers={"Authorization": f"Bearer {token}", **linkedin_advanced.HDRS},
+        ) as c:
+            resp = await c.get(f"{linkedin_advanced.REST}/dmpSegments/{sid}")
+        if resp.status_code != 200:
+            return {"error": resp.status_code}
+        seg = resp.json()
+        dest = (seg.get("destinations") or [{}])[0]
+        return {
+            "name": seg.get("name") or "espo-crm-leads",
+            "status": str(dest.get("status") or "").lower(),
+            "size": int(dest.get("audienceSize") or 0),
+        }
+    except Exception as exc:  # noqa: BLE001 — audience line is best-effort
+        logger.debug("matched audience probe failed: %s", exc)
+        return None
+
+
 async def collect_metrics(db: AsyncSession) -> CampaignMetrics:
     """Collect metrics — Marketing API first, sidecar scrape as fallback."""
     settings = get_settings()
     account_id = settings.LINKEDIN_AD_ACCOUNT_ID or "512642510"
     campaign_id = settings.LINKEDIN_ADS_CAMPAIGN_ID
     m = CampaignMetrics(account_id=account_id, campaign_id=campaign_id)
+    m.raw["matched_audience"] = await _matched_audience()
 
     try:
         if await _collect_api_metrics(db, m):
@@ -464,6 +505,18 @@ def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_d
     if m.ctr:
         verdict = "above" if m.ctr >= 0.44 else "below"
         lines.append(f"*Benchmark:* CTR {m.ctr:.2f}% is {verdict} the LinkedIn sponsored median (~0.44%)")
+
+    aud = m.raw.get("matched_audience")
+    if isinstance(aud, dict) and aud.get("name"):
+        if aud.get("error"):
+            lines.append(f"*Matched audience ({aud['name']}):* status probe failed (HTTP {aud['error']})")
+        else:
+            size = aud.get("size") or 0
+            status = (aud.get("status") or "unknown").upper()
+            lines.append(
+                f"*Matched audience ({aud['name']}):* {size:,} members — {status}"
+                + (" (matching may still be processing)" if size == 0 else "")
+            )
 
     lines.append("")
     # Pace + card safety insight
