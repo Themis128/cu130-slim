@@ -325,8 +325,10 @@ def _patch_invites(monkeypatch, *, warm=None, scrape=None, connect=None, redis=N
             return connect(payload) if callable(connect) else (connect or {})
         return {}
 
-    async def _mark(handle):
+    async def _mark(handle, plain=False):
         calls["marked"].append(handle)
+        if plain:
+            calls.setdefault("plain", []).append(handle)
 
     async def _note(p):
         calls.setdefault("notes", []).append(p.handle)
