@@ -57,3 +57,10 @@ Platform API ops skills — `meta-graph-ops`, `linkedin-graph-ops`,
   strategy brief, `company_brain.recall()` journals, Nextcloud Tables/Deck,
   Metabase MCP, or `scripts/*_tool.py` CLIs. Static heuristics are hints, not
   decisions. Canonical decision→surface map: `social-content-core` SKILL.md.
+
+## Posting rule — every post goes through SocialAuto pipelines
+
+- **Every post must pass through the SocialAuto pipelines** — never publish directly to a platform API, browser, or phone app outside the stack. This applies to all channels (LinkedIn, Instagram, Threads, Facebook, X, TikTok, Bluesky, Telegram, WhatsApp, email) and to both generated and hand-written copy.
+- Going through the platform means: `posts`/`publish_queue` rows created via `/api/v1/content/*` (or a skill's documented pipeline), media via the media library (`media_assets`), captions through the publish-path quality gate (spellcheck + gibberish + publish gate). Direct platform calls bypass dedup, quality gates, audit trail, and metrics — they are not allowed.
+- Exception: phone-ADB engagement *acts* (likes/comments/follows — actions the APIs can't perform) are governed by the `*-engagement` skills and are not posts. Posting content itself is never an exception.
+- If a post genuinely can't go through the pipeline (platform has no API path and no sidecar), stop and flag it to the user instead of improvising a direct publish.
