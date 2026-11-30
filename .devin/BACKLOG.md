@@ -5533,3 +5533,21 @@ advisory codecov/frontend-build fails unrelated):
 `watch:` next live dispatch should mark ~9 gated reposts notified/pass
 (query limit=10, comments first). `watch:` funnel_stats output in the
 11:15 invite beat result.
+
+## 2026-11-30 — first warm invites delivered + invite-quota fix (PRs #2913, #2915)
+
+Milestone reached: the engage-then-connect loop sent its first real
+invites — Alex Kottakis (engaged=3) and Michael Arvanitis (engaged=4),
+both stamped `signals.invited_at`. LinkedIn session recovery required a
+device-verification push; after it resolved, `/connect` hit
+`CUSTOM_INVITE_LIMIT_REACHED` — LinkedIn caps note-bearing invites on a
+separate, smaller quota than plain invites.
+
+- PR #2913: `funnel_stats.top_failures` GroupingError — select the
+  coalesce expr, group by the alias.
+- PR #2915: `_send_invite` retries once plain when the custom-note
+  quota is exhausted (connection outranks the note); `_mark_invited`
+  stamps `invite_note='dropped_quota'`.
+
+Known limitation until note quota resets: warm invites go out without
+the personalized note (the prospect still sees prior like engagement).
