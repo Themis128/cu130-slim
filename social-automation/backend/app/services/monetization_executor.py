@@ -64,11 +64,8 @@ def _platform_focus() -> set[str]:
     raw = (settings.POSTING_PLATFORM_FOCUS or "").strip()
     if not raw:
         return set()
-    return {
-        _PLATFORM_ALIASES.get(p.strip().lower(), p.strip().lower())
-        for p in raw.split(",")
-        if p.strip()
-    }
+    return {_PLATFORM_ALIASES.get(p.strip().lower(), p.strip().lower()) for p in raw.split(",") if p.strip()}
+
 
 # Baseline posting windows (Athens) when an action lacks a sane time, and the
 # dead-night remap target. Conservative B2B defaults.

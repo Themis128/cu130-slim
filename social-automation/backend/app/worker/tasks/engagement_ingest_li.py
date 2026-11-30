@@ -404,14 +404,18 @@ async def _warmup(count: int = 3, posts_per: int = 3) -> dict:
         targets = []
         async with task_session() as db:
             rows = (
-                await db.execute(
-                    select(LinkedinProspect).where(
-                        LinkedinProspect.degree.in_(["2nd", "3rd"]),
-                        LinkedinProspect.profile_slug != "",
-                        LinkedinProspect.icp_score >= 3.0,
+                (
+                    await db.execute(
+                        select(LinkedinProspect).where(
+                            LinkedinProspect.degree.in_(["2nd", "3rd"]),
+                            LinkedinProspect.profile_slug != "",
+                            LinkedinProspect.icp_score >= 3.0,
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for p in sorted(rows, key=lambda x: x.icp_score, reverse=True):
                 sig = p.signals or {}
                 if int(sig.get("engaged", 0)) < _WARM_ENGAGE_THRESHOLD and not sig.get("invited_at"):
@@ -433,11 +437,7 @@ async def _warmup(count: int = 3, posts_per: int = 3) -> dict:
                 raw = res.json().get("value") or res.json().get("result") or "[]"
                 urns = js.loads(raw) if isinstance(raw, str) else raw
                 for urn in (urns or [])[:posts_per]:
-                    exists = (
-                        await db.execute(
-                            select(EngagementCandidate).where(EngagementCandidate.post_id == urn)
-                        )
-                    ).scalars().first()
+                    exists = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == urn))).scalars().first()
                     if exists:
                         continue
                     db.add(

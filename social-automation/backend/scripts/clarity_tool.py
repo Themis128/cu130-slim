@@ -146,20 +146,14 @@ async def cmd_events(args) -> int:
 
     async with async_session_maker() as db:
         rows = (
-            await db.execute(
-                select(AnalyticsEvent)
-                .where(AnalyticsEvent.platform == "clarity")
-                .order_by(desc(AnalyticsEvent.occurred_at))
-                .limit(args.limit)
-            )
-        ).scalars().all()
+            (await db.execute(select(AnalyticsEvent).where(AnalyticsEvent.platform == "clarity").order_by(desc(AnalyticsEvent.occurred_at)).limit(args.limit)))
+            .scalars()
+            .all()
+        )
     print(f"{len(rows)} clarity events (latest first)")
     for ev in rows:
         meta = ev.meta_data or {}
-        print(
-            f"  {ev.occurred_at:%Y-%m-%d}  {ev.platform_event_id:<40} "
-            f"dims={'x'.join(meta.get('dimensions') or [])} rows={len(meta.get('rows') or [])}"
-        )
+        print(f"  {ev.occurred_at:%Y-%m-%d}  {ev.platform_event_id:<40} dims={'x'.join(meta.get('dimensions') or [])} rows={len(meta.get('rows') or [])}")
     return 0
 
 
