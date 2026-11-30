@@ -111,3 +111,15 @@ via "Use another profile". Submit needs `form.requestSubmit()` —
 - `instagram-lane-ops` — business_login vs fb_onboarding lane diagnostics
 - `instagram-ops` — session/login/sessionid recovery
 - `meta-account-lock-ops` — Meta checkpoint/lock escalation
+
+## Bridge variant — ig_web_switch_bridge.py (verified 2026-12-01)
+
+`scripts/ig_web_switch_bridge.py` is the :9223 port of `ig_web_switch.py`
+(same fiber-climb onClick invoke, driven through `/session/evaluate`).
+
+Verified quirks:
+- The `Switch accounts` leaf can return `nofiber` yet the Settings dialog
+  still opens — always re-check for `[role=dialog]` after the invoke, and
+  click rows INSIDE the dialog (`[role=dialog] span` scope).
+- If the row's onClick isn't reachable (`closed`/`nofiber`), fall back to a
+  real `/session/mouse-click` on the row center.

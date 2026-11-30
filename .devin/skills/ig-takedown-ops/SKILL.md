@@ -65,3 +65,12 @@ profile loses the remembered `cloudless.gr` login AND the login form may
 not render inputs — verify `[name=email]`/`[name=pass]` exist before
 driving, and expect the stored `INSTAGRAM_PASSWORD` to be stale; the
 forgot-password + user-supplied code lane is the fallback.
+
+## Bridge web delete — ig_web_delete.py (2026-12-01)
+
+`scripts/ig_web_delete.py <shortcode>` deletes through the IG web UI on the
+shared bridge: post → header '...' → Delete → confirm. Fiber-invoke first,
+real mouse-click fallback. Requires an active session AS THE POST OWNER —
+non-owner sessions only see Report/Unfollow. Switch owner first with
+`ig-account-switch-ops/scripts/ig_web_switch_bridge.py --to cloudless.gr`.
+`--probe` dumps the menu without deleting.
