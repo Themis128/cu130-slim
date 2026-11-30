@@ -639,9 +639,12 @@ def attempt_login(env: dict[str, str], state: dict) -> str:
         return "ok"
     log(f"mobile lane -> {mres}")
     if mres and "credentials-or-throttle" in mres:
-        # Meta is pushing back on credential logins — don't burn a
-        # second attempt on the more-detected desktop surface.
-        return "login-failed"
+        # Mobile-lane rejection does NOT prove the desktop lane is
+        # throttled too — 2026-12-01 incident: mobile kept returning
+        # credentials-or-throttle for hours while the desktop /login
+        # form still reached the afad number-match gate. Fall through
+        # and let the desktop lane make its own determination.
+        log("mobile lane throttled — still trying desktop /login")
 
     r = sidecar("/login", {"username": username, "password": password}, timeout=180)
     log(f"login attempt -> {json.dumps(r)[:300]}")
