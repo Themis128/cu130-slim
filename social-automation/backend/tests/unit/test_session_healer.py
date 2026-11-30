@@ -334,6 +334,8 @@ async def test_li_login_and_2fa_flows(monkeypatch):
     monkeypatch.setattr(H, "_secret", AsyncMock(return_value="pw"))
     monkeypatch.setattr(H, "_alert", AsyncMock())
     monkeypatch.setattr(H, "_alert_recovered", AsyncMock())
+    monkeypatch.setattr(H, "_fetch_li_code_gmail", AsyncMock(return_value=None))
+    monkeypatch.setattr(H.asyncio, "sleep", AsyncMock())
     sync = AsyncMock()
     monkeypatch.setattr(H, "_li_sync_cookies", sync)
 
@@ -341,7 +343,7 @@ async def test_li_login_and_2fa_flows(monkeypatch):
     _Http.routes = {
         ("GET", "/health"): (200, {"status": "ok"}),
         ("GET", "/session"): (200, {"logged_in": False}),
-        ("POST", "/login"): (200, {"logged_in": True}),
+        ("POST", "/login/start"): (200, {"logged_in": True}),
     }
     monkeypatch.setattr(H.httpx, "AsyncClient", _Http)
     stats = _stats()
@@ -360,7 +362,7 @@ async def test_li_login_and_2fa_flows(monkeypatch):
 
     _Http.routes = {
         ("GET", "/health"): (200, {"status": "ok"}),
-        ("POST", "/login"): (200, {"two_factor_required": True}),
+        ("POST", "/login/start"): (200, {"two_factor_required": True, "stage": "enter_code"}),
     }
     monkeypatch.setattr(H.httpx, "AsyncClient", _Http2)
     stats = _stats()
@@ -384,6 +386,67 @@ async def test_li_login_and_2fa_flows(monkeypatch):
     stats = _stats()
     await H._heal_linkedin(stats)
     assert stats["linkedin"]["status"] == "needs_manual_login"
+
+
+@pytest.mark.asyncio
+async def test_li_email_code_verify_path(monkeypatch):
+    """enter_code stage → gmail fetch returns a code → /login/verify heals."""
+    monkeypatch.setattr(H, "_env", lambda n: "e@x" if n == "LINKEDIN_EMAIL" else "")
+    monkeypatch.setattr(H, "_secret", AsyncMock(return_value="pw"))
+    monkeypatch.setattr(H, "_alert", AsyncMock())
+    monkeypatch.setattr(H, "_alert_recovered", AsyncMock())
+    monkeypatch.setattr(H, "_li_sync_cookies", AsyncMock())
+    monkeypatch.setattr(H.asyncio, "sleep", AsyncMock())
+    monkeypatch.setattr(H, "_fetch_li_code_gmail", AsyncMock(return_value="424242"))
+
+    _Http.calls = []
+    _Http.routes = {
+        ("GET", "/health"): (200, {"status": "ok"}),
+        ("GET", "/session"): (200, {"logged_in": False}),
+        ("POST", "/login/start"): (200, {"stage": "enter_code", "two_factor_required": True}),
+        ("POST", "/login/verify"): (200, {"logged_in": True}),
+    }
+    monkeypatch.setattr(H.httpx, "AsyncClient", _Http)
+    stats = _stats()
+    await H._heal_linkedin(stats)
+    assert stats["linkedin"]["status"] == "recovered"
+    assert any(m == "POST" and "/login/verify" in u for m, u in _Http.calls)
+
+
+@pytest.mark.asyncio
+async def test_fetch_li_code_gmail(monkeypatch):
+    """Newest LinkedIn mail with a code-subject yields the digits."""
+    import base64 as b64
+
+    body = b64.urlsafe_b64encode(b"Your LinkedIn verification code is 847291 - do not share").rstrip(b"=").decode()
+    _Http.routes = {
+        ("POST", "oauth2.googleapis.com/token"): (200, {"access_token": "AT"}),
+        ("GET", "users/me/messages/m1"): (
+            200,
+            {
+                "payload": {
+                    "headers": [{"name": "Subject", "value": "Your LinkedIn verification code"}],
+                    "mimeType": "text/plain",
+                    "body": {"data": body},
+                }
+            },
+        ),
+        ("GET", "users/me/messages"): (200, {"messages": [{"id": "m1"}]}),
+    }
+    monkeypatch.setattr(H.httpx, "AsyncClient", _Http)
+    monkeypatch.setenv("GMAIL_OAUTH_CLIENT_ID", "c")
+    monkeypatch.setenv("GMAIL_OAUTH_CLIENT_SECRET", "s")
+    monkeypatch.setenv("GMAIL_REFRESH_TOKEN", "r")
+    code = await H._fetch_li_code_gmail()
+    assert code == "847291"
+
+
+@pytest.mark.asyncio
+async def test_fetch_li_code_gmail_no_creds(monkeypatch):
+    monkeypatch.delenv("GMAIL_OAUTH_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GMAIL_OAUTH_CLIENT_SECRET", raising=False)
+    monkeypatch.delenv("GMAIL_REFRESH_TOKEN", raising=False)
+    assert await H._fetch_li_code_gmail() is None
 
 
 @pytest.mark.asyncio

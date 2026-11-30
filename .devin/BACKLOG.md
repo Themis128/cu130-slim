@@ -5551,3 +5551,46 @@ separate, smaller quota than plain invites.
 
 Known limitation until note quota resets: warm invites go out without
 the personalized note (the prospect still sees prior like engagement).
+
+## 2026-11-30 — LinkedIn fully unattended session recovery (PR #2923)
+
+The last LinkedIn human gate is closed: the device-approval wall
+("check the LinkedIn app — tap Yes") that killed 3 login attempts and
+required a manual phone tap is now driven automatically.
+
+- Sidecar `loginPageDeviceApproval()` detects the wall and clicks
+  "verify another way" → falls into the existing method-select → PIN
+  flow inside `/login/start`.
+- Healer switched single-shot `/login` → `/login/start`
+  (method=email) + `/login/verify`; `_fetch_li_code_gmail` reads the
+  code from the Gmail login mailbox via OAuth (reuses notify_archive
+  creds). Push-approval poll kept as fallback.
+- **Battle-tested live**: killed the session with a dead cookie →
+  heal → challenge walked → code mailed 22:05:43 UTC → fetched →
+  verified → `recovered` in ~45s, zero human input.
+
+Remaining LinkedIn human gates: none known for session recovery.
+`watch:` next organic session loss should recover the same way; if
+LinkedIn ever offers only SMS on method-select, add the ADB SMS lane.
+
+## 2026-11-30 — invite pipeline fully automated + data-driven (PR #2928)
+
+The LinkedIn outreach loop now runs unattended AND learns:
+
+- Beats: scout :50/6h → warm :55/4h → Page invites 10:30 → personal
+  invites 11:15 ×5/day → hourly self-heal (email-code lane, PR #2923).
+- Cold lane ICP gate: scrape captures each card's headline; candidates
+  scoring < LINKEDIN_INVITE_COLD_MIN_ICP (default 1.0) on the buyer
+  classifier are skipped pre-/connect. Meta-less pass (keyword-scoped).
+- Attribution: cold rows carry real headline → true icp_score, plus
+  signals.invite_keyword; funnel_stats gains by_keyword breakdown.
+- _keyword_order replaces round-robin: acceptance-rate ranking, 0.5
+  explore-prior for untested, least-invited tiebreak.
+- 8 invites out (2 warm + 6 cold) — keyword attribution starts with the
+  next run (pre-existing invites have no invite_keyword stamp).
+
+`watch:` by_keyword acceptance rates in the 11:15 funnel read; the
+ordering should shift traffic toward converting keywords within ~2 weeks.
+Deliberately NOT automated: post-acceptance DM sequences beyond the
+one-shot thank-you (multi-DM cadence is LinkedIn's spam signature —
+human-follow-up stays a Backlog decision, not a gate).
