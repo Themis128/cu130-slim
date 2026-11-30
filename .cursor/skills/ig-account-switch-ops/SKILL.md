@@ -76,6 +76,34 @@ check for a login form manually before retrying.
    clear `(#10)`; reconcile legacy row `28747382798219804` via
    `account_truth.py`.
 
+## Web switcher (verified live 2026-11-30 — both profiles simultaneous)
+
+On instagram.com web the same Meta Account holds **both** IG profiles in
+one browser. IG keeps one ACTIVE profile, but **More → Switch accounts**
+(bottom-left "Settings / More" nav, `href="#"`) opens a dialog listing
+every profile (`t_baltzakis`, `cloudless.gr`, …) plus "Log into an
+Existing Account" — switching is instant, no re-login.
+
+Bloks gotcha (same class as the consent page): menu items have NO
+`<a>`/`<button>` ancestor and synthetic `el.click()`/mouse events don't
+fire their React handlers. What works: climb the React **fiber** from the
+leaf text node and invoke the nearest `onClick` found in
+`memoizedProps`/`pendingProps` (~25 ancestors up).
+
+```bash
+python3 .devin/skills/ig-account-switch-ops/scripts/ig_web_switch.py \
+    --cdp http://192.168.96.1:9229 --to cloudless.gr   # or t_baltzakis
+python3 .../ig_web_switch.py --cdp http://192.168.96.1:9229 --list  # dump dialog
+```
+
+Identity check after switching: the left-nav "Profile" link href is
+`/<username>/`; `/accounts/edit/` shows the professional dashboard only
+for `cloudless.gr`. Credential lanes that still work on the login form:
+Meta Account email `baltzakis.themis@gmail.com` + shared password (lands
+on primary profile via `/accounts/onetap/`) or `<username>` + password
+via "Use another profile". Submit needs `form.requestSubmit()` —
+`el.click()` on the submit input no-ops.
+
 ## Related
 
 - `phone-adb-ops` — ADB lanes/devices (`phone_adb.py`)
