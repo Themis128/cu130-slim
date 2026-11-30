@@ -188,3 +188,32 @@ async def test_build_exec_digest_clean_window(monkeypatch):
     assert "none in window" in text
     assert "clean window" in text
     assert "0 published" in report.subject
+
+
+@pytest.mark.asyncio
+async def test_build_exec_digest_inbox_failures_nonfatal(monkeypatch):
+    """A dead inbox_snapshot/whatsapp_frt_stats must not kill the digest —
+    the except guards degrade to an empty inbox section."""
+    tid = uuid.uuid4()
+    _patch_db(
+        monkeypatch,
+        [
+            _Result(rows=[]),  # no publishes
+            _Result(rows=[]),  # no failed/skipped
+            _Result(rows=[]),  # no failed posts
+            _Result(scalar=0),  # no stale locks
+            _Result(rows=[]),  # empty queue
+            _Result(rows=[]),  # consult
+            _Result(rows=[]),  # bookings
+            _Result(rows=[tid]),  # team ids → inbox loop runs
+            _Result(rows=[]),  # dead accounts
+            _Result(one=(None, None, None)),  # ad spend
+        ],
+    )
+    monkeypatch.setattr(EX, "_social_leads_by_source", AsyncMock(return_value={}))
+    monkeypatch.setattr(EX, "_espo_count", AsyncMock(return_value={}))
+    monkeypatch.setattr(IBX, "latest_summary", AsyncMock(side_effect=RuntimeError("snapshot store down")))
+    monkeypatch.setattr(IBX, "whatsapp_frt_stats", AsyncMock(side_effect=RuntimeError("frt down")))
+
+    report = await EX.build_exec_digest()
+    assert "0 published" in report.subject
