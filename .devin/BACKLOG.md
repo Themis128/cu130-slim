@@ -5495,3 +5495,16 @@ Standing issues: personal restriction 1134463867, portfolio
 1558125105019725 mutation-block, dead ad accounts (create new), WABA
 system-user. Case IDs surface in Business Support Home → Your support
 cases. Owner requested: file a Meta case for the dead notification lane.
+
+**RESOLVED 11-30 ~12:00 UTC**: FB sidecar :9226 re-authenticated —
+Meta Account password accepted → number-match "tap 28" → approval push
+DID arrive (in the IG app's notification shade as
+ig_approve_from_another_device for account 259078030 — pushes land in
+the IG app inbox, not FB; check the shade/other-profile inbox when an
+approval "never arrives"). User tapped 28 → sidecar fully logged in.
+IG OIDC SSO picker still errors ("device-based/oidc something went
+wrong") — IG session mint still pending.
+**CASE FILED**: Business Support Home → contact-support wizard →
+thread "Login Approval And SMS Code Issues" under Today (notification
+delivery broken: IG approval to Linux unseen, SMS codes undelivered,
+number-match push missing).
