@@ -15,10 +15,15 @@ files.** `.env` files are read-only mirrors produced by the store.
 > 2026-11-24): the Meta Account password is owner-set — never rotate,
 > regenerate, reset, or "fix" it through the store or otherwise. It is
 > only ever *stored/mirrored*, never produced by us.
-> **Canonical value (owner-confirmed 2026-11-24): `qw12as34`** — this is
-> the password for `FACEBOOK_PASSWORD`, `INSTAGRAM_PASSWORD`, and
-> `INSTAGRAM_PASSWORD_T_BALTZAKIS`. If the store ever diverges from this
-> value, restore it; never "update" it to anything else.
+> **Canonical value: the owner-rotated 2026-11-30 password — read it from
+> `social_secrets` (`secret_store.get`), NEVER from this file or any repo
+> doc.** It is the shared Meta Account password carried by
+> `FACEBOOK_PASSWORD`, `FB_PASSWORD`, `INSTAGRAM_PASSWORD`,
+> `INSTAGRAM_PASSWORD_T_BALTZAKIS`, and `THREADS_PASSWORD` (all five must
+> hold the same value). If the store ever diverges, restore from the
+> owner's current value — never invent or "update" it. Prior values were
+> purged from `.env.bak-*` files and docs on 2026-11-30; do not
+> reintroduce literals anywhere.
 >
 > **HARD RULE — NEVER CHANGE THE META PASSKEY** (owner directive
 > 2026-11-29): the Meta Account passkey is a fingerprint passkey

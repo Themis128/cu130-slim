@@ -239,7 +239,7 @@ Recovery ladder that was exercised live:
    available" — Samsung Pass offered a passkey for the phone number,
    fingerprint fired, Meta rejected it.
 4. **Google Password Manager audit**: contained only the stale
-   `qw12as34` for facebook.com — the vault was NOT the source of truth.
+   `<old-meta-password>` for facebook.com — the vault was NOT the source of truth.
    The Meta Account password had been changed on 2026-11-29 (Accounts
    Center shows "Updated Nov 29, 2026") invalidating every stored copy.
 5. **Untested lanes still open**: "Log in with Facebook" inside the IG
@@ -272,3 +272,53 @@ Recovery ladder that was exercised live:
   (circular); the viable manual lane remains Accounts Center →
   Password and security → "Forgot your password?" watching for an
   EMAIL-code option (not SMS) — fetch the code via mail-code-fetch/Gmail.
+
+## RESOLVED — owner rotated the Meta Account password 2026-11-30
+
+The owner changed the Meta Account password manually; the new value is
+verified LIVE (instagram.com web login as `t_baltzakis` via phone Chrome
+CDP — Enter key submits the Bloks login form where JS .click() fails).
+Propagation completed same session:
+
+- `social_secrets`: `FACEBOOK_PASSWORD`, `FB_PASSWORD`,
+  `INSTAGRAM_PASSWORD`, `INSTAGRAM_PASSWORD_T_BALTZAKIS`,
+  `THREADS_PASSWORD` — all five carry the new value (`enc:v1:`).
+- `.env` + `deploy/socialauto-standalone/.env`: `FACEBOOK_PASSWORD`,
+  `FB_PASSWORD`, `INSTAGRAM_PASSWORD` updated.
+- Purged: every `.env.bak-*` (root + deploy) had `FACEBOOK_PASSWORD`/
+  `INSTAGRAM_PASSWORD`/`FB_PASSWORD` literals → replaced with
+  `REMOVED_META_PW_20261130`; the literal old password was also scrubbed
+  from `AGENTS.md` + `meta-account-lock-ops` + `platform-cred-store-ops`
+  (both mirrors). Google Password Manager on the phone still holds a
+  stale `facebook.com` entry — dead credential, owner can delete it in
+  passwords.google.com.
+
+### Meta Account inventory (verified via Manage account, 2026-11-30)
+
+The gmail Meta Account (`baltzakis.themis@gmail.com`) holds exactly 6
+profiles: Instagram `t_baltzakis`, Instagram `cloudless.gr`, Threads
+`cloudless.gr`, Threads `t_baltzakis`, Facebook `Themistoklis Baltzakis`,
+plus a "Model API" device entry. **There is NO `baltzakis_t` profile in
+this account** — the merge notification email referred to a DIFFERENT
+Meta Account (likely the +30 mobile-number one). A stray `baltzakis_t`
+IG account the owner wants deleted lives there; reaching it needs that
+account's session (same dead-credential wall until its password is
+known).
+
+### Live sessions on the phone right now
+
+- **IG app**: logged in as `t_baltzakis` — feed loads, profile page
+  reachable → Accounts Center → Meta Account hub works (used to
+  enumerate the profile list above).
+- **FB app**: logged in as Themistoklis Baltzakis → Meta Account hub
+  identical (same account).
+- **Phone Chrome**: fresh instagram.com session minted as `t_baltzakis`
+  with the new Meta password (tab left open; `sessionid` cookie set).
+
+### What this unblocks
+
+The password gate that froze every Meta credential lane is gone — the
+fb-reauth-ops pickup checklist can run (device-trust `lrr_limbo` may
+still gate fresh browsers; the phone sessions above are the trusted
+devices). `meta_lock_check`'s 4 revoked rows are healable again via the
+normal OAuth/sidecar lanes.

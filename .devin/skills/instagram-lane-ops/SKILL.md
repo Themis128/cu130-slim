@@ -110,7 +110,9 @@ connection":
 
 - **FB web**: facebook.com → switch to the Page → Settings → Linked
   accounts → Instagram row → Review → "Confirm connection". May ask for
-  the IG password (ours is **stale** — see credentials).
+  the IG password — the Meta Account password in `INSTAGRAM_PASSWORD`
+  (rotated 2026-11-30, see credentials note below) may satisfy it since
+  2026 Meta Accounts unify the credential).
 - **IG phone app**: profile → Edit profile → Page → "Review your Page and
   Instagram connection" → Confirm. Errored with "Something went wrong"
   during the 2026-11-21 lock window; retry is cheap via ADB.
@@ -146,10 +148,13 @@ Ranked by prerequisites (use lowest that works):
 4. **WhatsApp 2FA — DEAD LANE** — the phone's WhatsApp is stuck at
    "Verifying your number"; no WA codes ever arrive. Always switch to
    Text message in the method picker.
-5. **Stale `INSTAGRAM_PASSWORD`** — credential-form login rejected it
-   live 2026-11-22. Update `.env` when the real password is known (reset
-   link: `instagram.com/accounts/password/reset/confirm` in the same
-   Meta email thread). Needed by instagrapi private-API + PPA confirm.
+5. **`INSTAGRAM_PASSWORD`** — updated 2026-11-30 to the owner-rotated
+   Meta Account password (verified live on instagram.com web login as
+   `t_baltzakis` via phone Chrome CDP). Covers Meta-Account surfaces
+   (web login, Accounts Center, OAuth). The IG-NATIVE private-API
+   credential (instagrapi) may still differ — if `login.py` rejects it,
+   that is the native password, not the Meta Account one; never rotate
+   the Meta Account password to chase it (owner directive).
 
 ## Sidecar driving gotchas (learned live)
 
