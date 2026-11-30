@@ -506,16 +506,29 @@ def _credential_login(base):
         # it auto-clears in a real browser profile, usually <30s. Poll for
         # the username field instead of a fixed sleep.
         form_ready = False
+        probe = {}
         for _ in range(15):
             time.sleep(4)
-            r = c.eval("JSON.stringify({u:!!document.querySelector("
-                       "'#username, input[name=\"session_key\"]'),"
+            # 2026-11 forms: bare email+password, welcome-back
+            # password-only, or already redirected to /feed/. The old
+            # probe only matched legacy #username/session_key ids and
+            # misreported a rendered form as cloudflare-challenge.
+            r = c.eval("JSON.stringify({"
+                       "u:!!([...document.querySelectorAll("
+                       "'input[type=email],#username,"
+                       "input[name=\"session_key\"]')]"
+                       ".find(e=>e.offsetParent)),"
+                       "p:!!([...document.querySelectorAll("
+                       "'input[type=password],"
+                       "input[name=\"session_password\"]')]"
+                       ".find(e=>e.offsetParent)),"
+                       "feed:/\\/feed\\//.test(location.href),"
                        "t:document.title,url:location.href.slice(0,90)})")
             try:
                 probe = json.loads(r) if r else {}
             except Exception:
                 probe = {}
-            if probe.get("u"):
+            if probe.get("u") or probe.get("p") or probe.get("feed"):
                 form_ready = True
                 break
         if not form_ready:
