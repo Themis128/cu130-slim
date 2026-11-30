@@ -120,3 +120,38 @@ browser-side inside Docker and rendered the full flow cleanly.
   tbaltzakis@cloudless.gr get "isn't connected to an account".
 - **mbasic.facebook.com is retired** (redirects to www; requests lane
   needs FB's encrypted token flow — abandoned).
+
+## Gate findings (2026-11-30)
+
+- **auth_platform/lrr_limbo** — "Try another device to continue / must be a device you've used to log in before." Fires on BOTH :9229 and the facebook-browser-sidecar after the Nov-29 password rotation invalidated sessions everywhere — device trust does NOT survive a session wipe. Only a device with a live/recent FB session passes (the phone's FB app is the only one left).
+- **m.facebook.com identify resolves a DIFFERENT Meta Account than desktop** — same phone-number search: desktop shows the "Themistoklis Baltzakis and 5 more" Meta Account picker (the FB-profile account); mobile auto-resolves to the gmail Meta Account ("Your Meta Account doesn't have a Facebook profile — use Instagram to reset"). The m-site result is the WRONG account for FB recovery.
+- **Desktop-UA spoof on phone Chrome fails silently** — Emulation.setUserAgentOverride gets the desktop identify page to render, but submit returns "No account found" / no-ops (Meta consistency check on UA vs device fingerprint).
+- **katana won't open dev-console URLs** — `am start -d <developers.facebook.com url> com.facebook.katana` = "unable to resolve Intent"; facebook.com URLs get routed to the native feed, not the in-app browser.
+- **Accounts Center via IG session works** — `accountscenter.instagram.com/home/` on :9229 renders authenticated for the gmail Meta Account (2 IG profiles, no FB). Dev console still bounces to business loginpage (needs FB identity; "Log in with a managed Meta Account" → work.meta.com = Work Accounts only).
+- **Threads OAuth progressed furthest** — threads.com/login → extract `oidc_url` from HTML → instagram.com/threads/sso card click → onboarding → live session → authorize → consent → callback all driven on :9229. Exchange fails deterministically: `threads_basic` requires tester/app-review — `baltzakis_t` is NOT a Threads tester on app 1236823015256887 and no pending invite exists in Threads web Settings → Website permissions (Active|Expired|Removed only; /invites 404s).
+
+## Pickup checklist — after the user does the Meta password step (2026-11-30)
+
+The :9229 Chrome tab sits at `facebook.com/recover/initiate` picker → "Continue
+with password" for the CORRECT Meta Account (Themistoklis Baltzakis FB profile).
+Once the user types the Nov-29 password (or a fresh one they reset in the FB
+app — then hand it to us), run in this order:
+
+1. Complete the login on :9229 (TOTP secret already available via secret store
+   `FACEBOOK_TOTP_SECRET` — approve `two_step_verification` with
+   `fb_device_approver.py` if it pushes to the phone instead).
+2. Verify session: check `c_user` + `xs` cookies on :9229.
+3. Export the session → `FB_COOKIES_JSON` in all 4 secret stores (cloudless.gr
+   repo secret store has the canonical writes; see credential-reset-ops).
+4. Dev console: `developers.facebook.com/apps/1936126137016578/roles/roles/` →
+   Threads Testers → add `baltzakis_t` → user accepts in Threads →
+   Settings → Account → Website permissions → Invites.
+5. Re-drive Threads authorize (the full SSO bridge → consent → callback is
+   turnkey — worked twice; exchange then succeeds once tester is registered).
+   Heals rows `c0c6bf77` + `1071dcd5`.
+6. FB OAuth mint + drive on :9229 (now authed) → heals facebook rows.
+7. IG `business_login` authorize (facebook callback) → heals 3 instagram rows.
+8. Verify all 7 `social_accounts` rows flip to `active`.
+
+Everything else (API mints, CDP drive, TOTP, phone approver) is already
+automated and proven — the password is the ONLY missing input.
