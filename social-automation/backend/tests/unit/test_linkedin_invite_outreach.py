@@ -71,6 +71,9 @@ def _patch_common(monkeypatch, *, session=True, scrape=None, connect=None, redis
     async def _mark_slug(slug, plain=False, degree=""):
         calls.setdefault("mark_slug", []).append({"slug": slug, "plain": plain, "degree": degree})
 
+    async def _kw_order():
+        return list(SIO.SEARCH_KEYWORDS)
+
     monkeypatch.setattr(SIO, "_session_ok", _session_ok)
     monkeypatch.setattr(SIO, "_check_accepted", _accepted)
     monkeypatch.setattr(SIO, "funnel_stats", _funnel)
@@ -78,6 +81,7 @@ def _patch_common(monkeypatch, *, session=True, scrape=None, connect=None, redis
     monkeypatch.setattr(SIO, "_post", _post)
     monkeypatch.setattr(SIO, "_redis", _redis_factory)
     monkeypatch.setattr(SIO, "_mark_invited_slug", _mark_slug)
+    monkeypatch.setattr(SIO, "_keyword_order", _kw_order)
     # keep pacing deterministic
     monkeypatch.setattr(SIO.asyncio, "sleep", _noop_sleep)
     monkeypatch.setattr(SIO.random, "uniform", lambda a, b: 0.0)
@@ -123,7 +127,7 @@ async def test_sends_invites_and_records_sent(monkeypatch):
     assert res["sent"] == ["slug-a", "slug-c"]
     assert len(calls["connect"]) == 2
     assert set(redis.sadded) == {"slug-a", "slug-c"}
-    assert redis.set_values[SIO._CURSOR_KEY] == 2 % len(SIO.SEARCH_KEYWORDS)
+    assert len(calls["scrape"]) >= 2  # consumed multiple keywords until count filled
 
 
 @pytest.mark.asyncio
@@ -600,15 +604,20 @@ async def test_scrape_slugs_populates_slug_meta(monkeypatch):
     async def _post(path, payload, timeout=90.0, allow_error=False):
         posts.append(path)
         if path == "/debug/eval":
-            return {"value": [{"s": "jane-doe-1", "n": "Jane Doe", "d": "2nd"}, "plain-slug"]}
+            return {"value": [{"s": "jane-doe-1", "n": "Jane Doe", "d": "2nd", "h": "Owner at Cafe X"}, "plain-slug"]}
         return {}
 
     monkeypatch.setattr(SIO, "_post", _post)
     monkeypatch.setattr(SIO.asyncio, "sleep", _noop_sleep)
     SIO._SLUG_META.clear()
-    slugs = await SIO._scrape_slugs("kw")
+    slugs = await SIO._scrape_slugs("my keyword")
     assert slugs == ["jane-doe-1", "plain-slug"]
-    assert SIO._SLUG_META["jane-doe-1"] == {"name": "Jane Doe", "degree": "2nd"}
+    assert SIO._SLUG_META["jane-doe-1"] == {
+        "name": "Jane Doe",
+        "degree": "2nd",
+        "headline": "Owner at Cafe X",
+        "kw": "my keyword",
+    }
 
 
 @pytest.mark.asyncio
@@ -637,10 +646,15 @@ async def test_cold_pending_and_connected_registered(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_mark_invited_slug_upserts_and_stamps(monkeypatch):
-    """The cold invitee becomes a real-name prospect row + invited_at."""
+    """The cold invitee becomes a real-name prospect row + invited_at,
+    carrying the captured headline and source keyword for attribution."""
     marked = []
+    upserted = {}
 
     async def _upsert(name, headline, degree, db, profile_slug="", geo="", extra_signals=None):
+        upserted.update(
+            {"name": name, "headline": headline, "degree": degree, "extra_signals": extra_signals}
+        )
         return {"handle": "stamatis yperifanos", "icp_score": 3.0, "degree": degree, "is_new": True}
 
     class _Sess:
@@ -660,12 +674,22 @@ async def test_mark_invited_slug_upserts_and_stamps(monkeypatch):
     import app.services.engagement as ENG
 
     SIO._SLUG_META.clear()
-    SIO._SLUG_META["stamatis-yperifanos-797bb939"] = {"name": "Stamatis Yperifanos", "degree": "2nd"}
+    SIO._SLUG_META["stamatis-yperifanos-797bb939"] = {
+        "name": "Stamatis Yperifanos",
+        "degree": "2nd",
+        "headline": "Owner at Stamatis Hotels",
+        "kw": "hotelier owner Greece",
+    }
     monkeypatch.setattr(ENG, "upsert_linkedin_prospect", _upsert)
     monkeypatch.setattr(DBS, "async_session_maker", lambda: _Sess())
     monkeypatch.setattr(SIO, "_mark_invited", _mark)
     await SIO._mark_invited_slug("stamatis-yperifanos-797bb939", plain=True)
     assert marked == [("stamatis yperifanos", True)]
+    assert upserted["headline"] == "Owner at Stamatis Hotels"
+    assert upserted["extra_signals"] == {
+        "source": "search",
+        "invite_keyword": "hotelier owner Greece",
+    }
 
 
 @pytest.mark.asyncio
@@ -870,3 +894,91 @@ async def test_cold_unhandled_response_logs_not_sent(monkeypatch):
     res = await SIO.send_profile_invites(1)
     assert res["sent"] == []
     assert "mark_slug" not in calls
+
+
+@pytest.mark.asyncio
+async def test_cold_fit_skips_low_icp_candidate(monkeypatch):
+    """A captured non-buyer headline gates the cold invite — the next
+    candidate on the card gets it instead."""
+    calls, _ = _patch_common(
+        monkeypatch, scrape=["low-icp", "high-icp"], connect={"invited": True}
+    )
+    SIO._SLUG_META.clear()
+    SIO._SLUG_META["low-icp"] = {
+        "name": "Low Icp",
+        "headline": "Keynote speaker | bestselling author",
+        "kw": "kw",
+    }
+    SIO._SLUG_META["high-icp"] = {
+        "name": "High Icp",
+        "headline": "Owner at Athens Hotel Group",
+        "kw": "kw",
+    }
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == ["high-icp"]
+    assert [c["vanity"] for c in calls["connect"]] == ["high-icp"]
+
+
+@pytest.mark.asyncio
+async def test_cold_fit_passes_metaless_candidate(monkeypatch):
+    """No captured headline → the keyword pre-filter already scoped the
+    result; the gate abstains rather than reject blindly."""
+    calls, _ = _patch_common(
+        monkeypatch, scrape=["meta-less"], connect={"invited": True}
+    )
+    SIO._SLUG_META.clear()
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == ["meta-less"]
+
+
+@pytest.mark.asyncio
+async def test_keyword_order_ranks_by_conversion(monkeypatch):
+    """Proven-converting keywords lead; untested beat proven-zero; the
+    least-invited among ties goes first (exploration bonus)."""
+    kws = list(SIO.SEARCH_KEYWORDS)
+    winner, loser = kws[1], kws[0]
+    rows = [
+        {"invite_keyword": winner, "invited_at": "x", "accepted_at": "y"},
+        {"invite_keyword": loser, "invited_at": "x"},
+        {"invite_keyword": loser, "invited_at": "x"},
+        {"invite_keyword": loser, "invited_at": "x"},
+        {"no_kw": True, "invited_at": "x"},
+    ]
+    _session(monkeypatch, _TDB([rows]))
+    order = await SIO._keyword_order()
+    assert order[0] == winner
+    assert order[-1] == loser
+    assert len(order) == len(kws)
+
+
+@pytest.mark.asyncio
+async def test_keyword_order_db_error_static(monkeypatch):
+    """Unreadable registry → static keyword order, no raise."""
+    import app.db.session as DBS
+
+    class _Boom:
+        async def __aenter__(self):
+            raise RuntimeError("db down")
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _Boom())
+    assert await SIO._keyword_order() == list(SIO.SEARCH_KEYWORDS)
+
+
+@pytest.mark.asyncio
+async def test_funnel_by_keyword_breakdown(monkeypatch):
+    """funnel_stats attributes invites/acceptances to the source keyword."""
+    prospects = [
+        _p(signals={"invite_keyword": "kw-a", "invited_at": "x", "accepted_at": "y"}),
+        _p(signals={"invite_keyword": "kw-a", "invited_at": "x"}),
+        _p(signals={"invited_at": "x"}),
+        _p(signals={}),
+    ]
+    db = _TDB([prospects, [0], [], [0], []])
+    _session(monkeypatch, db)
+    stats = await SIO.funnel_stats()
+    assert stats["by_keyword"] == {"kw-a": {"invited": 2, "accepted": 1}}
+    assert stats["invited"] == 3
+    assert stats["accepted"] == 1

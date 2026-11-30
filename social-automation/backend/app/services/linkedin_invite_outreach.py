@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import random
 import re
 import types
@@ -64,7 +65,6 @@ _NOTE_MAX = 200
 _WARM_ENGAGE_THRESHOLD = 2
 
 _SENT_KEY = "li_outreach:sent"
-_CURSOR_KEY = "li_outreach:kw_cursor"
 _SENT_TTL = 60 * 60 * 24 * 180  # 180 days
 
 # slug -> {name, degree} captured by _scrape_slugs — lets cold invites
@@ -72,6 +72,60 @@ _SENT_TTL = 60 * 60 * 24 * 180  # 180 days
 _SLUG_META: dict[str, dict] = {}
 # Cap on per-run dry_run degree probes for invited-not-accepted rows.
 _ACCEPT_PROBE_MAX = 5
+
+# Cold-lane ICP gate: candidates whose captured headline scores below this
+# on the Greek-SMB buyer classifier are skipped before /connect. Meta-less
+# candidates pass — the search keyword already pre-filtered them; the gate
+# only rejects what it can actually measure.
+_COLD_MIN_ICP = float(os.environ.get("LINKEDIN_INVITE_COLD_MIN_ICP", "1.0"))
+
+
+def _cold_fit(slug: str) -> bool:
+    """ICP gate for cold invites — judge only on measured headline data."""
+    from app.services.engagement import icp_score
+
+    meta = _SLUG_META.get(slug) or {}
+    if not meta.get("headline"):
+        return True
+    return icp_score(meta["headline"], meta.get("name") or "") >= _COLD_MIN_ICP
+
+
+async def _keyword_order() -> list[str]:
+    """Rank SEARCH_KEYWORDS by live invite→acceptance conversion.
+
+    Exploit: keywords whose invitees accepted most rank first. Explore:
+    untested keywords get a neutral 0.5 prior so they outrank proven-zero
+    keywords; among ties the least-invited keyword leads. Falls back to the
+    static list when the registry can't be read.
+    """
+    try:
+        from sqlalchemy import select
+
+        from app.db.session import async_session_maker
+        from app.models.engagement import LinkedinProspect
+
+        async with async_session_maker() as db:
+            rows = (await db.execute(select(LinkedinProspect.signals))).scalars().all()
+        per_kw: dict[str, dict] = {}
+        for sig in rows:
+            sig = sig or {}
+            kw = sig.get("invite_keyword")
+            if not kw:
+                continue
+            s = per_kw.setdefault(kw, {"invited": 0, "accepted": 0})
+            s["invited"] += 1
+            if sig.get("accepted_at"):
+                s["accepted"] += 1
+    except Exception as exc:
+        logger.info("[li-invite] keyword stats unreadable, static order: %s", str(exc)[:120])
+        return list(SEARCH_KEYWORDS)
+
+    def rank(kw: str):
+        s = per_kw.get(kw) or {"invited": 0, "accepted": 0}
+        rate = s["accepted"] / s["invited"] if s["invited"] else 0.5
+        return (rate, -s["invited"])
+
+    return sorted(SEARCH_KEYWORDS, key=rank, reverse=True)
 
 
 def _base_url() -> str:
@@ -157,10 +211,18 @@ async def _scrape_slugs(keyword: str, limit: int = 25) -> list[str]:
       const card = a.closest('li, .entity-result, .reusable-search__result-container, div[data-chameleon-result-urn]') || a.parentElement;
       const cardText = card ? (card.innerText || '') : '';
       const dm = cardText.match(/\b(1st|2nd|3rd)\b/);
+      // Headline rides the card's primary-subtitle line ("Owner at X",
+      // "Managing Director | Y") — the input to the cold-lane ICP gate.
+      const subSel = '.entity-result__primary-subtitle, .reusable-search__subtitle, [class*="primary-subtitle"]';
+      const subEl = card && card.querySelector ? card.querySelector(subSel) : null;
+      const head = subEl ? (subEl.innerText || '').trim() : '';
       const prev = seen.get(m[1]);
       // Prefer the anchor carrying the person's name over the bare photo
       // link — first-seen wins unless it has no name and this one does.
-      if (!prev || (!prev.n && name)) seen.set(m[1], { s: m[1], n: name || (prev && prev.n) || '', d: dm ? dm[1] : (prev && prev.d) || '' });
+      if (!prev || (!prev.n && name)) {
+        const keep = prev || {};
+        seen.set(m[1], { s: m[1], n: name || keep.n || '', d: dm ? dm[1] : keep.d || '', h: head || keep.h || '' });
+      }
     });
     return [...seen.values()].slice(0, LIMIT_PLACEHOLDER);
     """.replace("LIMIT_PLACEHOLDER", str(limit))
@@ -178,7 +240,12 @@ async def _scrape_slugs(keyword: str, limit: int = 25) -> list[str]:
                 slugs.append(item)
         elif isinstance(item, dict) and item.get("s"):
             slugs.append(item["s"])
-            _SLUG_META[item["s"]] = {"name": item.get("n") or "", "degree": item.get("d") or ""}
+            _SLUG_META[item["s"]] = {
+                "name": item.get("n") or "",
+                "degree": item.get("d") or "",
+                "headline": item.get("h") or "",
+                "kw": keyword,
+            }
     return slugs[:limit]
 
 
@@ -379,6 +446,16 @@ async def funnel_stats() -> dict:
             stats["engaged_ready"] = sum(1 for p in prospects if int((p.signals or {}).get("engaged", 0)) >= _WARM_ENGAGE_THRESHOLD)
             stats["invited"] = sum(1 for p in prospects if (p.signals or {}).get("invited_at"))
             stats["accepted"] = sum(1 for p in prospects if (p.signals or {}).get("accepted_at"))
+            by_kw: dict[str, dict] = {}
+            for p in prospects:
+                sig = p.signals or {}
+                kw = sig.get("invite_keyword")
+                if not kw or not sig.get("invited_at"):
+                    continue
+                b = by_kw.setdefault(kw, {"invited": 0, "accepted": 0})
+                b["invited"] += 1
+                b["accepted"] += 1 if sig.get("accepted_at") else 0
+            stats["by_keyword"] = by_kw
             stats["warmup_candidates"] = (
                 await db.execute(
                     select(func.count()).select_from(EngagementCandidate).where(EngagementCandidate.meta_data["source"].astext == "prospect-warmup")
@@ -458,11 +535,14 @@ async def _mark_invited_slug(slug: str, plain: bool = False, degree: str = "") -
         async with async_session_maker() as db:
             res = await upsert_linkedin_prospect(
                 name,
-                "",
+                meta.get("headline") or "",
                 deg,
                 db,
                 profile_slug=slug,
-                extra_signals={"source": "search"},
+                extra_signals={
+                    "source": "search",
+                    "invite_keyword": meta.get("kw") or "",
+                },
             )
             await db.commit()
         if res and res.get("handle"):
@@ -479,7 +559,6 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
     r = await _redis()
     try:
         sent_set = await r.smembers(_SENT_KEY)
-        cursor = int(await r.get(_CURSOR_KEY) or 0)
     finally:
         await r.aclose()
 
@@ -520,20 +599,23 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
             logger.info("warm invite %s not sent: %s", p.profile_slug, str(res)[:160])
 
     tried: set[str] = set()
-    kw_i = cursor
+    kw_order = await _keyword_order()
     # Hard iteration cap — scrape failures don't increment `attempted`, so
     # without this a dead sidecar would loop forever.
-    for _ in range(count * 8):
+    for i in range(count * 8):
         if len(sent) >= count:
             break
-        keyword = SEARCH_KEYWORDS[kw_i % len(SEARCH_KEYWORDS)]
-        kw_i += 1
+        keyword = kw_order[i % len(kw_order)]
         try:
             slugs = await _scrape_slugs(keyword)
         except Exception as exc:
             logger.warning("invite scrape failed for %r: %s", keyword, exc)
             continue
-        candidates = [s for s in slugs if s not in sent_set and s not in sent and s not in tried]
+        candidates = [
+            s
+            for s in slugs
+            if s not in sent_set and s not in sent and s not in tried and _cold_fit(s)
+        ]
         if not candidates:
             continue
         slug = candidates[0]
@@ -571,7 +653,6 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         if sent:
             await r.sadd(_SENT_KEY, *sent)
             await r.expire(_SENT_KEY, _SENT_TTL)
-        await r.set(_CURSOR_KEY, kw_i % len(SEARCH_KEYWORDS))
     finally:
         await r.aclose()
 
@@ -579,7 +660,7 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         "status": "sent" if sent else "none",
         "sent": sent,
         "attempted": attempted,
-        "keywords_used": kw_i - cursor,
+        "keywords_used": len({(_SLUG_META.get(s) or {}).get("kw") for s in sent} - {None}),
         "accepted": len(accepted),
         "funnel": funnel,
     }
