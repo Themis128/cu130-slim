@@ -259,9 +259,12 @@ def main():
     has_pw = tab.ev(
         "!![...document.querySelectorAll('input')]"
         ".find(i=>i.type==='password'&&i.getClientRects().length)")
+    promo = tab.ev(
+        "!!(document.body&&/Log in or sign up|Open Instagram/i"
+        ".test(document.body.innerText))")
     u = tab.url()
-    on_login_wall = has_pw or any(s in u for s in
-                                  ("login", "signup", "challenge"))
+    on_login_wall = (has_pw or promo or any(s in u for s in
+                                           ("login", "signup", "challenge")))
     if not on_login_wall:
         print("[session] live IG session — skipping recovery")
     else:
