@@ -76,6 +76,15 @@ def render_slides(spec: dict, workdir: Path) -> list[Path]:
         "sys.path.insert(0, '/app')\n"
         "from app.services.carousel_pipeline import compose_branded_slide\n"
         f"slides = json.loads({json.dumps(json.dumps(slides))})\n"
+        # WorkSans lacks Greek/Cyrillic glyphs -> tofu boxes. When any slide
+        # text is non-ASCII, point every weight at DejaVu (installed in the
+        # image at /usr/share/fonts/truetype/dejavu/).
+        "import app.services.carousel_pipeline as _cp\n"
+        "if any(ord(c) > 127 for c in json.dumps(slides)):\n"
+        "    _dj = '/usr/share/fonts/truetype/dejavu/'\n"
+        "    _cp._FONT_FILES['bold'] = _dj + 'DejaVuSans-Bold.ttf'\n"
+        "    _cp._FONT_FILES['semibold'] = _dj + 'DejaVuSans.ttf'\n"
+        "    _cp._FONT_FILES['regular'] = _dj + 'DejaVuSans.ttf'\n"
         "for i, s in enumerate(slides):\n"
         "    img = compose_branded_slide(None, index=i, total=len(slides),\n"
         "        slide_type=s.get('slide_type','content'), title=s.get('title',''),\n"
@@ -106,7 +115,8 @@ def render_slides(spec: dict, workdir: Path) -> list[Path]:
 
 
 def assemble(pngs: list[Path], out: Path, workdir: Path,
-             slide_s: float, fade: float, fps: int, size: int) -> Path:
+             slide_s: float, fade: float, fps: int, size: int,
+             pad: str | None = None) -> Path:
     """ffmpeg slideshow inside social-worker-media: zoompan + xfade chain."""
     n = len(pngs)
     per = slide_s + fade  # each stream runs solo + fade tail
@@ -147,6 +157,23 @@ def assemble(pngs: list[Path], out: Path, workdir: Path,
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         die(f"ffmpeg failed:\n{r.stderr[-1500:]}")
+    if pad:
+        # second pass: pad onto a taller canvas (e.g. 9:16 TikTok).
+        # pad=W:H:x:y:color — output overwrites c_mp4 so qa() sees final dims.
+        c_pad = f"{c_in}/out_padded.mp4"
+        pcmd = ["docker", "exec", FFMPEG_CONTAINER, "ffmpeg", "-y",
+                "-i", c_mp4, "-vf", f"pad={pad}",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
+                "-c:a", "copy", "-movflags", "+faststart", c_pad]
+        pr = subprocess.run(pcmd, capture_output=True, text=True)
+        if pr.returncode != 0:
+            die(f"ffmpeg pad failed:\n{pr.stderr[-1500:]}")
+        # ffmpeg refuses in-place output — swap via container shell
+        mv = sh(["docker", "exec", FFMPEG_CONTAINER, "sh", "-c",
+                 f"mv {c_pad} {c_mp4}"])
+        if mv.returncode != 0:
+            die(f"pad swap failed: {mv.stderr[:300]}")
+        print(f"padded → {pad}")
     cp = sh(["docker", "cp", f"{FFMPEG_CONTAINER}:{c_mp4}", str(out)])
     if cp.returncode != 0 or not out.exists():
         die(f"docker cp mp4 failed: {cp.stderr[:300]}")
@@ -241,6 +268,8 @@ def main() -> None:
     ap.add_argument("--fade", type=float, default=0.8)
     ap.add_argument("--fps", type=int, default=25)
     ap.add_argument("--size", type=int, default=1080, help="square px (1:1)")
+    ap.add_argument("--pad", help="pad filter for output canvas, e.g. "
+                    "1080:1920:0:420:color=0x0f0f17 (9:16 TikTok)")
     ap.add_argument("--skip-render", action="store_true",
                     help="reuse PNGs already in <workdir>/slides")
     ap.add_argument("--upload", action="store_true", help="upload + create DRAFT post")
@@ -273,7 +302,8 @@ def main() -> None:
     pngs = sorted((workdir / "slides").glob("slide_*.png")) if args.skip_render else []
     if not pngs:
         pngs = render_slides(spec, workdir)
-    mp4 = assemble(pngs, out, workdir, args.slide_seconds, args.fade, args.fps, args.size)
+    mp4 = assemble(pngs, out, workdir, args.slide_seconds, args.fade,
+                   args.fps, args.size, pad=args.pad)
     qa(mp4, workdir, len(slides), args.slide_seconds, args.fade)
     if args.upload:
         if not args.account:
