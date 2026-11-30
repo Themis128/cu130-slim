@@ -717,7 +717,17 @@ async def generate_video(
                     await _resume_del(resume_key)
         if prompt_id is None:
             r = await client.post("/prompt", json=graph)
-            r.raise_for_status()
+            # Read the JSON body before raise_for_status: a 400 carries
+            # {"error": {...}, "node_errors": {...}} naming the rejected
+            # node — that detail is the difference between "400 Bad
+            # Request" and "Node 'UnetLoaderGGUF' not found" in
+            # failure_reason (empty-mount outage 2026-11-30).
+            if r.status_code >= 400:
+                try:
+                    detail = r.json()
+                except Exception:  # noqa: BLE001
+                    detail = r.text[:400]
+                raise ComfyUIVideoError(f"ComfyUI /prompt -> {r.status_code}: {detail}")
             resp = r.json()
             prompt_id = resp.get("prompt_id")
             node_errors = resp.get("node_errors") or {}
