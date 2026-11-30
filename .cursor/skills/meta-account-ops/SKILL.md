@@ -1,6 +1,6 @@
 ---
 name: meta-account-ops
-description: Meta Account management for SocialAuto — the unified Gmail Meta Account (baltzakis.themis@gmail.com) that owns IG t_baltzakis + cloudless.gr, Threads cloudless.gr + t_baltzakis, and FB personal. Covers profile inventory via ADB, bridge IG login drives (the mouse-click trick), "Was this you?" approval surfaces, the never-rotate password rule, and the separate phone-number Meta Account holding the stray baltzakis_t profile. Use for Meta Account inventory/logins/approvals, IG profile management, or credential questions about the shared Meta password.
+description: Meta Account management for SocialAuto — the unified Gmail Meta Account (baltzakis.themis@gmail.com) that owns IG t_baltzakis + cloudless.gr, Threads cloudless.gr + t_baltzakis, and FB personal. Covers profile inventory via ADB, bridge IG login drives (the mouse-click trick), "Was this you?" approval surfaces, the never-rotate password rule, and the now-deleted second phone-number Meta Account that held the stray baltzakis_t profile (deletion flow in meta-profile-deletion-ops). Use for Meta Account inventory/logins/approvals, IG profile management, or credential questions about the shared Meta password.
 ---
 
 # meta-account-ops — unified Meta Account management
@@ -19,11 +19,13 @@ profiles:
 | Facebook | `Themistoklis Baltzakis` |
 | AI/devices | `Model API` |
 
-**`baltzakis_t` is NOT in this account** — the stray IG profile lives in
-a second Meta Account (likely the +30 697 777 7838 one, where the
-Samsung Pass passkey is registered). Deleting `baltzakis_t` requires a
-session on THAT account — same dead-credential wall; not reachable via
-any current session.
+**`baltzakis_t` is NOT in this account** — the stray IG profile lived in
+a second Meta Account (the +30 697 777 7838 phone-number one, where the
+Samsung Pass passkey is registered). **DELETED 2026-11-30**: both the IG
+and Threads `baltzakis_t` profiles plus the entire second Meta Account
+are scheduled for permanent deletion (30-day window, cancels if logged
+into before Dec 30, 2026). Flow + the throwaway password now on that
+account: `meta-profile-deletion-ops` SKILL.md.
 
 ## The one password rule
 
