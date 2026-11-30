@@ -48,10 +48,10 @@ closed: check the result of what you shipped, not just that it shipped.
 | facebook | `9355ed63-7787-43e5-a22d-ae0a33d5176b` | Themistoklis Baltzakis | Personal profile, professional mode, Stars funnel |
 | facebook | `ad83c946-0f6b-4fbf-bc63-543d2c2237f5` | cloudless.gr (page ID 116436681562585) | **Canonical brand page** — Messenger bot lives here |
 | facebook | `e280d96f-2807-4150-babe-f388d02bcfba` | Cloudless.gr | **DELETED 2026-10-02 — never target** |
-| instagram | `38ddbd44-8811-4d0b-be62-a23fd2f50490` | cloudless.gr | Brand |
+| instagram | `d2215106-7e54-4c43-a5f4-383b1ae0c61e` | cloudless.gr | Brand — fb_onboarding Graph lane (active 2026-11-30; supersedes expired `38ddbd44` business_login + retired `9eded1e5`) |
 | linkedin | `18d5cd59-f0c2-4fc4-986e-03601734c7a5` | personal (baltzakis.themis) | Founder voice, finished stories + **The Cloudless Build Log** newsletter (LinkedIn binds newsletters to their author — documented exception to the business-accounts rule; see `linkedin-newsletter-ops`) |
 | linkedin | `9c4451bb-e820-489f-8676-76ddbc788ffe` | cloudless-gr | Company Page, corporate voice |
-| threads | `1071dcd5-1bc9-4770-923c-d897eb124485` | cloudless.gr | Brand |
+| threads | `c0c6bf77-fb6c-439e-809c-406274de243b` | t_baltzakis | Brand-linked Threads (the `cloudless.gr` Threads profile no longer exists — revoked row `1071dcd5` is dead, never target) |
 | tiktok | `dcda73fb-75b6-47af-b9d1-c1ba404d91a8` | cloudless.gr | Brand |
 | twitter | `a89d6852-eff8-479a-835f-50d806cf59dd` | @TBaltzakis | Personal/dev voice |
 | telegram | `f75d0132-0964-4236-9766-a6603c997dfd` | Cloudless_newbot | Bot channel |
