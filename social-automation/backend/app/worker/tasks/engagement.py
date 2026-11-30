@@ -102,15 +102,22 @@ async def _run(limit: int):
 
         # expire stale human-gate items — a draft older than 7d is dead
         # content; the post it commented on is no longer fresh anyway.
+        # Gated reposts expire faster (ENGAGE_REPOST_GATE_TTL_H, default
+        # 48h): they carry no draft to review and clog the queue, while the
+        # paired like queued alongside already delivered the signal.
         from datetime import timedelta
 
         stale_cutoff = datetime.now(UTC) - timedelta(days=7)
+        repost_cutoff = datetime.now(UTC) - timedelta(hours=int(os.environ.get("ENGAGE_REPOST_GATE_TTL_H", "48")))
         stale = (
             (
                 await db.execute(
                     select(EngagementAction).where(
                         EngagementAction.status == "pending_human_gate",
-                        EngagementAction.created_at < stale_cutoff,
+                        or_(
+                            EngagementAction.created_at < stale_cutoff,
+                            (EngagementAction.action == "repost") & (EngagementAction.created_at < repost_cutoff),
+                        ),
                     )
                 )
             )
@@ -148,22 +155,31 @@ async def _run(limit: int):
                 a.meta_data = md
             await db.commit()
 
-        # 2. draft 3C comments for gated comment actions
-        drafts_needed = (
+        # 2. draft 3C comments for gated comment actions. Gated reposts are
+        # pulled in the same query (comments sort first so they can't be
+        # crowded out): they carry no draft, so without this the ping loop
+        # never announces them and they sit invisibly until expiry.
+        gated_rows = (
             (
                 await db.execute(
                     select(EngagementAction)
                     .where(
-                        EngagementAction.action == "comment",
-                        or_(EngagementAction.comment_draft.is_(None), EngagementAction.comment_draft == ""),
+                        or_(
+                            (EngagementAction.action == "comment")
+                            & or_(EngagementAction.comment_draft.is_(None), EngagementAction.comment_draft == ""),
+                            EngagementAction.action == "repost",
+                        ),
                         EngagementAction.status == "pending_human_gate",
                     )
+                    .order_by(EngagementAction.action)
                     .limit(limit)
                 )
             )
             .scalars()
             .all()
         )
+        drafts_needed = [a for a in gated_rows if a.action == "comment"]
+        unnotified_reposts = [a for a in gated_rows if a.action == "repost" and (a.meta_data or {}).get("gate_notified") != "1"]
         # Prefetch every candidate up front — the DMR waits below idle the
         # DB connection long enough for asyncpg to reap it; a dead conn then
         # kills the whole pass (2026-12-01 InterfaceError incident).
@@ -283,10 +299,11 @@ async def _run(limit: int):
         # Ping only the rows drafted in this sweep, so each gated comment is
         # announced once. Re-querying every pending_human_gate row from the
         # last 2h re-sent <!channel> for the same items on every beat tick.
-        if drafts_needed:
+        # Reposts carry no draft — each is pinged once via gate_notified so
+        # it can be approved while the post is still fresh.
+        ping_rows = [a for a in drafts_needed if a.comment_draft] + unnotified_reposts
+        if ping_rows:
             try:
-                import os
-
                 from app.core.config import get_settings
                 from app.services.slack_notifications import _post_slack_text
 
@@ -301,11 +318,10 @@ async def _run(limit: int):
                     "twitter": "twitter://timeline",
                     "threads": "instagram://app",
                 }
-                for a in drafts_needed:
-                    if not a.comment_draft:
-                        continue  # nothing to review (no candidate / empty LLM reply)
+                for a in ping_rows:
                     dl = deeplink.get(a.platform, "")
-                    draft = a.comment_draft[:140] + "…" if len(a.comment_draft) > 140 else a.comment_draft
+                    draft = a.comment_draft[:140] + "…" if (a.comment_draft and len(a.comment_draft) > 140) else (a.comment_draft or "")
+                    quote_line = f"> _{draft}_\n" if draft else ""
                     await _post_slack_text(
                         webhook_url=hook,
                         token=os.environ.get("SLACK_BOT_TOKEN", ""),
@@ -315,7 +331,7 @@ async def _run(limit: int):
                             f"<!channel> :hourglass_flowing_sand: *{a.platform.title()} "
                             f"{a.action} draft → @{a.target_author}* "
                             f"(score {a.score:.1f})\n"
-                            f"> _{draft}_\n" + (f"<{dl}|📱 Open source post> · " if dl else "") + "<https://cloudless.gr/admin/socialauto|"
+                            f"{quote_line}" + (f"<{dl}|📱 Open source post> · " if dl else "") + "<https://cloudless.gr/admin/socialauto|"
                             "⚡ Open Control Gate>"
                         ),
                     )

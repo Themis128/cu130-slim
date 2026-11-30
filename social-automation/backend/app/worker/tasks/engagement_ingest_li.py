@@ -254,18 +254,23 @@ for (const el of (d.elements||[])) {
 return JSON.stringify(out.slice(0,25));
 """
 
-# Post URNs off a profile's /recent-activity/all/ page.
+# Post URNs + text off a profile's /recent-activity/all/ page. The page is
+# chronological, so returned order is freshest-first. Text lets warm-up
+# candidates ground real comment drafts (empty text caps the plan at like).
 _ACTIVITY_JS = """
-const urns = new Set();
+const seen = new Map();
 document.querySelectorAll("[data-urn]").forEach(el => {
   const u = el.getAttribute("data-urn");
-  if (u && u.match(/urn:li:(activity|share|ugcPost):\\d+/)) urns.add(u);
+  if (!u || !u.match(/^urn:li:(activity|share|ugcPost):\\d+$/)) return;
+  if (seen.has(u)) return;
+  const t = el.querySelector(".update-components-text, .feed-shared-update-v2__description, .break-words") || el;
+  seen.set(u, Array.from((t.innerText||"").trim()).slice(0,600).join(""));
 });
 document.querySelectorAll("a[href]").forEach(a => {
   const m = a.href.match(/urn:li:(activity|share|ugcPost):\\d+/);
-  if (m) urns.add(m[0]);
+  if (m && !seen.has(m[0])) seen.set(m[0], "");
 });
-return JSON.stringify([...urns].slice(0,5));
+return JSON.stringify([...seen.entries()].map(([urn,text]) => ({urn,text})).slice(0,6));
 """
 
 _BADGE_DEGREE_RE = re.compile(r"(1st|2nd|3rd)")
@@ -378,15 +383,20 @@ def warm_linkedin_prospects(self):
     return run_async(_warmup())
 
 
-async def _warmup(count: int = 3, posts_per: int = 3) -> dict:
-    """Seed like-candidates from top ICP prospects' recent posts.
+async def _warmup(count: int = 0, posts_per: int = 0) -> dict:
+    """Seed candidates from top ICP prospects' recent posts.
 
-    Each prospect's /recent-activity/all/ page yields real post URNs —
-    inserted as candidates, they flow through score→queue→dispatch as
-    likes (posted_at backdated past the freshness bonus so the plan never
-    lands comment/repost), and every act bumps signals.engaged toward the
-    warm-invite threshold.
+    Each prospect's /recent-activity/all/ page yields real post URNs plus
+    their text — inserted as candidates, they flow through score→queue→
+    dispatch. The freshest post keeps a mild freshness score (and icp>=4
+    prospects earn a comment via ENGAGE_ICP_COMMENT_FLOOR); older posts
+    stay in like range. Every act bumps signals.engaged toward the
+    warm-invite threshold. Sizing via ENGAGE_WARMUP_PROSPECTS /
+    ENGAGE_WARMUP_POSTS (defaults 8 / 3).
     """
+    import os
+    count = count or int(os.environ.get("ENGAGE_WARMUP_PROSPECTS", "8"))
+    posts_per = posts_per or int(os.environ.get("ENGAGE_WARMUP_POSTS", "3"))
     import json as js
     from datetime import UTC, datetime, timedelta
 
@@ -436,8 +446,14 @@ async def _warmup(count: int = 3, posts_per: int = 3) -> dict:
                     continue
                 raw = res.json().get("value") or res.json().get("result") or "[]"
                 urns = js.loads(raw) if isinstance(raw, str) else raw
-                for urn in (urns or [])[:posts_per]:
-                    exists = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == urn))).scalars().first()
+                for i, item in enumerate((urns or [])[:posts_per]):
+                    urn = (item.get("urn") or "") if isinstance(item, dict) else str(item or "")
+                    text = (item.get("text") or "") if isinstance(item, dict) else ""
+                    # Drop lone UTF-16 surrogates — asyncpg rejects them.
+                    text = text.strip().encode("utf-8", "ignore").decode("utf-8")[:1500]
+                    if not urn:
+                        continue
+                    exists = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == urn[:120]))).scalars().first()
                     if exists:
                         continue
                     db.add(
@@ -446,10 +462,10 @@ async def _warmup(count: int = 3, posts_per: int = 3) -> dict:
                             author_handle=(p.name or p.handle)[:120],
                             author_name=(p.name or p.handle)[:120],
                             post_id=urn[:120],
-                            post_text="",
-                            # Backdated past the freshness tiers — keeps the
-                            # score in like range (warm-up is paced, not hot).
-                            posted_at=datetime.now(UTC) - timedelta(hours=26),
+                            post_text=text,
+                            # First (freshest) post keeps a mild freshness
+                            # bonus; the rest are backdated into like range.
+                            posted_at=datetime.now(UTC) - timedelta(hours=5 if i == 0 else 26),
                             is_connection=False,
                             is_followed=False,
                             meta_data={

@@ -328,12 +328,25 @@ def _patch_invites(monkeypatch, *, warm=None, scrape=None, connect=None, redis=N
     async def _mark(handle):
         calls["marked"].append(handle)
 
+    async def _note(p):
+        calls.setdefault("notes", []).append(p.handle)
+        return SIO._WARM_INVITE_NOTE
+
+    async def _accepted():
+        return []
+
+    async def _funnel():
+        return {"ok": True}
+
     async def _redis_factory():
         return redis
 
     monkeypatch.setattr(SIO, "_session_ok", _session_ok)
     monkeypatch.setattr(SIO, "_warm_targets", _warm)
     monkeypatch.setattr(SIO, "_mark_invited", _mark)
+    monkeypatch.setattr(SIO, "_warm_note", _note)
+    monkeypatch.setattr(SIO, "_check_accepted", _accepted)
+    monkeypatch.setattr(SIO, "funnel_stats", _funnel)
     monkeypatch.setattr(SIO, "_scrape_slugs", _scrape)
     monkeypatch.setattr(SIO, "_post", _post)
     monkeypatch.setattr(SIO, "_redis", _redis_factory)
@@ -1101,3 +1114,60 @@ async def test_dispatch_linkedin_act_bump_exception_swallowed(monkeypatch):
     # registry bookkeeping is advisory — a failure never fails the act
     assert a.status == "acted"
     assert "linkedin:like@Jane Doe" in out["dispatched"]
+
+
+@pytest.mark.asyncio
+async def test_warmup_captures_post_text_and_freshness(monkeypatch):
+    """{urn,text} items from the activity page seed candidates WITH text
+    (comments need grounding material); the freshest post keeps a mild
+    freshness window, the rest are backdated into like range."""
+    import datetime as _dt
+
+    items = [
+        {"urn": "urn:li:activity:111", "text": "just opened a second shop in town"},
+        {"urn": "", "text": "no urn — skipped"},
+        {"urn": "urn:li:activity:222", "text": "older thoughts"},
+    ]
+    client = _FakeClient(post_result=SimpleNamespace(json=lambda: {"value": json.dumps(items)}))
+
+    async def _ok():
+        return client, ""
+
+    monkeypatch.setattr(LI, "_sidecar_client", _ok)
+    monkeypatch.setattr(LI.asyncio, "sleep", _nosleep)
+    monkeypatch.setattr(LI.random, "uniform", lambda a, b: 0.0)
+
+    ready = _prospect(signals={"engaged": 0}, profile_slug="warm-1")
+    db = _DB([[ready], [], []])
+    monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
+    out = await LI._warmup(count=1, posts_per=3)
+    assert out == {"seeded": 2, "prospects": 1}
+    first, second = db.added
+    assert first.post_text == "just opened a second shop in town"
+    now = _dt.datetime.now(_dt.UTC)
+    age_first = (now - first.posted_at).total_seconds()
+    age_second = (now - second.posted_at).total_seconds()
+    assert 4 * 3600 < age_first < 6 * 3600  # ~5h — inside the +2 freshness band
+    assert 25 * 3600 < age_second < 27 * 3600  # backdated → like range
+
+
+@pytest.mark.asyncio
+async def test_warmup_env_sizing(monkeypatch):
+    """ENGAGE_WARMUP_PROSPECTS caps how many top-ICP prospects are visited."""
+    monkeypatch.setenv("ENGAGE_WARMUP_PROSPECTS", "1")
+    client = _FakeClient(post_result=SimpleNamespace(json=lambda: {"value": json.dumps(["urn:li:activity:1"])}))
+
+    async def _ok():
+        return client, ""
+
+    monkeypatch.setattr(LI, "_sidecar_client", _ok)
+    monkeypatch.setattr(LI.asyncio, "sleep", _nosleep)
+    monkeypatch.setattr(LI.random, "uniform", lambda a, b: 0.0)
+
+    p1 = _prospect(signals={"engaged": 0}, profile_slug="top", icp_score=5.0)
+    p2 = _prospect(signals={"engaged": 0}, profile_slug="next", icp_score=3.5)
+    db = _DB([[p1, p2], []])
+    monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
+    out = await LI._warmup()
+    assert out == {"seeded": 1, "prospects": 1}
+    assert db.added[0].meta_data["profile_slug"] == "top"

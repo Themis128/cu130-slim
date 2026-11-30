@@ -366,3 +366,88 @@ async def test_queue_like_under_cap_still_queues():
     assert out["queued"] == "like"
     assert "like_queued" not in out  # the like IS the primary action
     assert [r.action for r in db.added] == ["like"]
+
+
+# ── ICP comment floor + warm-up lane ───────────────────────────────────
+
+
+def test_icp_floor_prefers_comment(monkeypatch):
+    """icp>=4 prospect with substantive text earns a comment below the
+    normal 8.0 score bar — noticed comments on buyers beat silent likes."""
+    c = _cand(
+        post_text=_words(70),
+        posted_seconds_ago=2 * 86400,
+        connection_tier="low",
+        meta_data={"icp_score": 4.0},
+    )
+    plan = E.score_candidate(c)
+    assert plan.action == "comment"
+    assert plan.score < 8.0
+    assert "ICP" in plan.reason
+
+
+def test_icp_floor_respects_word_count_and_score():
+    """Short posts stay likes even for buyers; icp<4 keeps the normal bar."""
+    c = _cand(post_text=_words(20), posted_seconds_ago=2 * 86400, connection_tier="low", meta_data={"icp_score": 4.0})
+    assert E.score_candidate(c).action == "like"
+    c2 = _cand(post_text=_words(70), posted_seconds_ago=2 * 86400, connection_tier="low", meta_data={"icp_score": 3.0})
+    assert E.score_candidate(c2).action == "like"
+
+
+@pytest.mark.asyncio
+async def test_queue_warmup_below_threshold_earns_like():
+    """A warm-up candidate that scores nothing still earns a like — the
+    touch on the named prospect is the point of the lane."""
+    db = _DB(counts=[0, 0])
+    c = _cand(
+        post_text="",
+        posted_seconds_ago=26 * 3600,
+        connection_tier="low",
+        meta_data={"source": "prospect-warmup", "icp_score": 2.0},
+    )
+    out = await E.queue_engagement(c, db)
+    assert out["queued"] == "like"
+    assert db.added[0].status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_queue_warmup_quality_fail_still_likes(monkeypatch):
+    """A weak prospect post fails the inbound quality gate but the warm-up
+    touch still lands as a like — never a comment (nothing to ground it)."""
+    monkeypatch.setenv("ENGAGE_MIN_SCORE", "101")
+    db = _DB(counts=[0, 0])
+    c = _cand(
+        post_text="weak thin content",
+        posted_seconds_ago=26 * 3600,
+        connection_tier="low",
+        meta_data={"source": "prospect-warmup", "icp_score": 4.0},
+    )
+    out = await E.queue_engagement(c, db)
+    assert out["queued"] == "like"
+    assert db.added[0].action == "like"
+
+
+@pytest.mark.asyncio
+async def test_queue_warmup_killswitch_still_skips():
+    """Sensitive content (grief/health) never earns a forced like."""
+    db = _DB()
+    c = _cand(post_text="my surgery went fine", meta_data={"source": "prospect-warmup", "icp_score": 4.0})
+    out = await E.queue_engagement(c, db)
+    assert out["kill_switched"] is True
+    assert db.added == []
+
+
+@pytest.mark.asyncio
+async def test_queue_icp_comment_is_human_gated():
+    """The ICP-promoted comment still passes through the human gate."""
+    db = _DB(counts=[0])
+    c = _cand(
+        post_text=_words(70),
+        posted_seconds_ago=2 * 86400,
+        connection_tier="low",
+        meta_data={"icp_score": 4.0},
+    )
+    out = await E.queue_engagement(c, db)
+    assert out["queued"] == "comment"
+    assert out["needs_approval"] is True
+    assert db.added[0].status == "pending_human_gate"
