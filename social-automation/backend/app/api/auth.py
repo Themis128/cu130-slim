@@ -2128,7 +2128,8 @@ async def instagram_onboarding_authorize(
     # Facebook Login for Business with IG API Onboarding
     # https://developers.facebook.com/docs/instagram-platform/instagram-api-with-facebook-login/business-login-for-instagram/
     extras = _json.dumps({"setup": {"channel": "IG_API_ONBOARDING"}})
-    scope = "instagram_basic,instagram_content_publish,instagram_manage_messages,pages_show_list,pages_read_engagement"
+    # instagram_manage_contents (Dec 2025) enables DELETE /{ig-media-id}
+    scope = "instagram_basic,instagram_content_publish,instagram_manage_contents,instagram_manage_messages,pages_show_list,pages_read_engagement"
     redirect_uri = settings.FACEBOOK_REDIRECT_URI
 
     auth_url = (
