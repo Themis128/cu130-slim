@@ -568,9 +568,9 @@ def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_d
             charged = 0.0
             for days in (m.raw.get("daily_by_campaign") or {}).values():
                 for d in days or []:
-                    start = ((d or {}).get("dateRange") or {}).get("start") or {}
+                    dr_start = ((d or {}).get("dateRange") or {}).get("start") or {}
                     try:
-                        day = date(int(start["year"]), int(start["month"]), int(start["day"]))
+                        day = date(int(dr_start["year"]), int(dr_start["month"]), int(dr_start["day"]))
                     except (KeyError, TypeError, ValueError):
                         continue
                     if day >= credit_as_of:
