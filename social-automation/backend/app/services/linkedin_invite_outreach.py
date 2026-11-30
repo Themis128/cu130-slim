@@ -103,7 +103,9 @@ async def _redis():
 
 async def _session_ok() -> bool:
     try:
-        s = await _get("/session")
+        # /session runs a live feed nav + DOM check — 40-60s on a warming
+        # browser; the 30s default silently skipped invite runs.
+        s = await _get("/session", timeout=90.0)
         return bool(s.get("has_session") or s.get("logged_in"))
     except Exception:
         return False
