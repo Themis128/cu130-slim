@@ -1303,6 +1303,33 @@ async function loginPagePinVisible() {
   }
 }
 
+// Device-approval challenge: "Check the LinkedIn app — we sent a
+// notification to your signed-in devices / tap Yes". No PIN input, no
+// radios — just a wait wall with a "verify another way" escape hatch.
+// Detect it and click through to the method-select page so the SMS/email
+// code lane can run instead of waiting for a manual phone tap.
+async function loginPageDeviceApproval() {
+  try {
+    const text = (await page.locator("body").innerText()).slice(0, 4000);
+    const isApproval =
+      /check (the |your )?linkedin app|sent a notification|tap yes|approve.{0,20}(sign.?in|login)|εφαρμογ.{0,15}linkedin|ειδοποίηση/i.test(
+        text,
+      );
+    if (!isApproval) return false;
+    const alt = page
+      .locator(
+        'a:has-text("verify another way"), a:has-text("Verify another way"), button:has-text("verify another way"), a:has-text("try another way"), a:has-text("another way"), a:has-text("Άλλος τρόπος"), button:has-text("Άλλο τρόπο")',
+      )
+      .first();
+    if ((await alt.count()) === 0) return true; // wall without escape — wait for manual tap
+    await alt.click({ timeout: 5000 }).catch(() => {});
+    await page.waitForTimeout(2500);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 // The security-check page renders a radio group (email vs SMS) plus a
 // send-code button, all under /login/ — URL checks alone can't see it.
 async function loginPageMethodSelect() {
@@ -1510,6 +1537,12 @@ async function handleLoginStart(req, res) {
           logged_in: false,
           message: "Verification code sent — POST /login/verify with the code.",
         });
+      }
+      // Device-approval wall: click "verify another way" → next iteration
+      // picks up the method-select or PIN page it morphs into.
+      if (await loginPageDeviceApproval()) {
+        agentLog("H-L", "loginStart", "device-approval wall — trying alt method");
+        continue;
       }
       if (await loginPageMethodSelect()) {
         const chosen = await chooseVerificationMethod(method || "sms");

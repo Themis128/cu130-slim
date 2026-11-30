@@ -318,6 +318,79 @@ async def _li_logged_in() -> bool:
         return bool(resp.json().get("logged_in"))
 
 
+async def _fetch_li_code_gmail(minutes: int = 15) -> str | None:
+    """Pull the newest LinkedIn verification code out of the login mailbox
+    (baltzakis.themis@gmail.com) via the Gmail API — same env creds as
+    notify_archive. Codes land within seconds of LinkedIn sending them.
+    """
+    import base64
+    import re
+
+    cid = os.environ.get("GMAIL_OAUTH_CLIENT_ID", "")
+    secret = os.environ.get("GMAIL_OAUTH_CLIENT_SECRET", "")
+    rtok = os.environ.get("GMAIL_REFRESH_TOKEN", "")
+    if not (cid and secret and rtok):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            tok = (
+                await client.post(
+                    "https://oauth2.googleapis.com/token",
+                    data={
+                        "client_id": cid,
+                        "client_secret": secret,
+                        "refresh_token": rtok,
+                        "grant_type": "refresh_token",
+                    },
+                )
+            ).json()["access_token"]
+            auth = {"Authorization": f"Bearer {tok}"}
+            lst = (
+                await client.get(
+                    "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+                    params={
+                        "q": f"from:linkedin newer_than:{minutes}m",
+                        "maxResults": 10,
+                    },
+                    headers=auth,
+                )
+            ).json()
+            for m in lst.get("messages", []):
+                full = (
+                    await client.get(
+                        f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{m['id']}",
+                        params={"format": "full"},
+                        headers=auth,
+                    )
+                ).json()
+                subj = " ".join(
+                    h.get("value", "")
+                    for h in (full.get("payload", {}).get("headers") or [])
+                    if h.get("name", "").lower() == "subject"
+                )
+                if not re.search(r"code|verif|sign.?in|security", subj, re.I):
+                    continue
+
+                def _bodies(p):
+                    if p.get("mimeType", "").startswith("text/") and p.get("body", {}).get("data"):
+                        yield p["body"]["data"]
+                    for part in p.get("parts") or []:
+                        yield from _bodies(part)
+
+                blob = ""
+                for b64 in _bodies(full.get("payload", {})):
+                    try:
+                        blob += base64.urlsafe_b64decode(b64 + "==").decode("utf-8", "replace")
+                    except Exception:
+                        pass
+                m2 = re.search(r"(?:code|is)[^0-9]{0,40}\b(\d{4,8})\b", blob, re.I) or re.search(r"\b(\d{6})\b", blob)
+                if m2:
+                    return m2.group(1)
+    except Exception as exc:  # noqa: BLE001
+        logger.info("linkedin code fetch failed: %s", exc)
+    return None
+
+
 async def _heal_linkedin(stats: dict) -> None:
     # While the scrape throttle is on, do not probe /session (navigates
     # /feed) or attempt credential logins — each hit deepens the flag.
@@ -390,21 +463,57 @@ async def _heal_linkedin(stats: dict) -> None:
             stats["linkedin"]["status"] = "pending_2fa"
             return
 
+        # Two-phase login: /login/start walks the post-submit challenge
+        # tree (device-approval wall → "verify another way" → method
+        # select → send code) and parks on the PIN page with the browser
+        # kept alive; /login/verify submits the code on that same page.
+        # "email" method routes the code to the login mailbox, which
+        # _fetch_li_code_gmail reads via the Gmail API — fully unattended.
         async with httpx.AsyncClient(timeout=150.0) as client:
             resp = await client.post(
-                f"{LINKEDIN_SIDECAR_URL}/login",
-                json={"username": email, "password": password},
+                f"{LINKEDIN_SIDECAR_URL}/login/start",
+                json={"username": email, "password": password, "method": "email"},
             )
             login = resp.json()
 
         if login.get("logged_in"):
             stats["linkedin"]["status"] = "recovered"
             await _li_sync_cookies()
+            await _alert_recovered(
+                "linkedin",
+                "*LinkedIn session recovered* — credential login succeeded.",
+            )
             return
 
-        if login.get("two_factor_required"):
-            # LinkedIn usually pushes to the LinkedIn mobile app — the
-            # checkpoint page auto-advances when the owner taps "Yes".
+        if login.get("two_factor_required") or login.get("stage") == "enter_code":
+            # A code was sent to the login mailbox — give Gmail a few
+            # seconds, fetch it, submit on the parked PIN page.
+            verified = False
+            for _ in range(4):
+                await asyncio.sleep(8)
+                code = await _fetch_li_code_gmail()
+                if not code:
+                    continue
+                async with httpx.AsyncClient(timeout=60.0) as client:
+                    v = (
+                        await client.post(
+                            f"{LINKEDIN_SIDECAR_URL}/login/verify",
+                            json={"code": code},
+                        )
+                    ).json()
+                if v.get("logged_in"):
+                    verified = True
+                    break
+            if verified:
+                stats["linkedin"]["status"] = "recovered"
+                await _li_sync_cookies()
+                await _alert_recovered(
+                    "linkedin",
+                    "*LinkedIn session recovered* — email code verified, logged in.",
+                )
+                return
+            # Fallback: LinkedIn may have pushed to a signed-in device —
+            # the checkpoint auto-advances if the owner taps "Yes".
             for _ in range(18):
                 await asyncio.sleep(5)
                 if await _li_logged_in():
@@ -421,7 +530,7 @@ async def _heal_linkedin(stats: dict) -> None:
                 "linkedin",
                 "*LinkedIn needs a verification step*\n"
                 "• A sign-in was attempted — approve it in the LinkedIn mobile app.\n"
-                "• If it asks for a code instead, share the SMS code and I'll submit it.",
+                "• The email-code lane tried the login mailbox and found no usable code — share the SMS/code if one arrived.",
             )
             return
 
