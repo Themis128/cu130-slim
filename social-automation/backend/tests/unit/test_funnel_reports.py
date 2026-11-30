@@ -604,16 +604,98 @@ def test_execute_send_false_never_locks(monkeypatch):
     assert out["emailed"] is False and out["sections"] == 1
 
 
+def test_execute_exec_digest_forwards_to_slack(monkeypatch):
+    import asyncio
+    import sys
+
+    import app.services.funnel_reports as FR
+    import app.worker.tasks.funnel_reports as T
+
+    r = SimpleNamespace(get=lambda k: None, set=lambda *a, **k: True, delete=lambda k: None)
+    monkeypatch.setattr(T, "_dedupe_lock", lambda k: (r, "lockkey"))
+    monkeypatch.setattr(T, "run_async", lambda coro: asyncio.run(coro))
+
+    async def fake_build():
+        return FR.FunnelReport(key="exec_digest", title="t", subject="s", preheader="p")
+
+    async def fake_send(report):
+        report.emailed = True
+        return report
+
+    posted = []
+
+    async def fake_slack(text):
+        posted.append(text)
+
+    monkeypatch.setitem(FR.BUILDERS, "exec_digest", fake_build)
+    monkeypatch.setattr(FR, "_send", fake_send)
+    monkeypatch.setitem(
+        sys.modules,
+        "app.services.slack_notifications",
+        SimpleNamespace(post_digest_text_to_slack=fake_slack),
+    )
+
+    out = T._execute("exec_digest", send=True)
+    assert out["emailed"] is True
+    assert posted and isinstance(posted[0], str) and len(posted[0]) <= 3900
+
+
+def test_execute_exec_digest_slack_failure_swallowed(monkeypatch):
+    import asyncio
+    import sys
+
+    import app.services.funnel_reports as FR
+    import app.worker.tasks.funnel_reports as T
+
+    r = SimpleNamespace(get=lambda k: None, set=lambda *a, **k: True, delete=lambda k: None)
+    monkeypatch.setattr(T, "_dedupe_lock", lambda k: (r, "lockkey"))
+    monkeypatch.setattr(T, "run_async", lambda coro: asyncio.run(coro))
+
+    async def fake_build():
+        return FR.FunnelReport(key="exec_digest", title="t", subject="s", preheader="p")
+
+    async def fake_send(report):
+        report.emailed = True
+        return report
+
+    async def boom_slack(text):
+        raise RuntimeError("slack down")
+
+    monkeypatch.setitem(FR.BUILDERS, "exec_digest", fake_build)
+    monkeypatch.setattr(FR, "_send", fake_send)
+    monkeypatch.setitem(
+        sys.modules,
+        "app.services.slack_notifications",
+        SimpleNamespace(post_digest_text_to_slack=boom_slack),
+    )
+
+    out = T._execute("exec_digest", send=True)
+    assert out["emailed"] is True  # slack is best-effort — email result stands
+
+
+def test_register_exec_digest_returns_builder():
+    import app.services.funnel_reports as FR
+
+    assert FR._register("exec_digest") is FR.BUILDERS["exec_digest"]
+
+
 def test_task_wrappers_map_keys(monkeypatch):
     import app.worker.tasks.funnel_reports as T
 
     seen = []
     monkeypatch.setattr(T, "_execute", lambda k, s, r=0: seen.append((k, s)) or {"k": k})
+    assert T.run_exec_digest.run(send=True)["k"] == "exec_digest"
     assert T.run_lead_pulse.run(send=False)["k"] == "lead_pulse"
     assert T.run_attribution_digest.run(send=True)["k"] == "attribution"
     assert T.run_content_weekly.run(send=False)["k"] == "content_weekly"
     assert T.run_funnel_monthly.run(send=True)["k"] == "funnel_monthly"
-    assert seen == [("lead_pulse", False), ("attribution", True), ("content_weekly", False), ("funnel_monthly", True)]
+    assert seen == [
+        ("exec_digest", True),
+        ("lead_pulse", False),
+        ("attribution", True),
+        ("content_weekly", False),
+        ("funnel_monthly", True),
+    ]
 
 
 @pytest.mark.asyncio
