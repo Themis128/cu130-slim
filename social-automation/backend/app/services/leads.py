@@ -53,6 +53,43 @@ def is_valid_email(email: str) -> bool:
     return True
 
 
+# RFC 2606/6761 reserved + common test domains — mail to these can never
+# reach a real person. Public lead endpoints silently accept-and-drop them
+# (honeypot shape) so E2E suites and typo-squat probes don't pollute the
+# funnel tables (2026-12: 183 e2e-*@example.com leads + 87 mailed recipients).
+_RESERVED_EMAIL_DOMAINS = {
+    "example.com",
+    "example.net",
+    "example.org",
+    "example.edu",
+    "example",
+    "test",
+    "invalid",
+    "localhost",
+    "local",
+    "example.test",
+    "example.invalid",
+    "example.localhost",
+}
+
+
+def is_reserved_email_domain(email: str) -> bool:
+    """True when the address's domain is reserved for documentation/testing
+    and can never receive mail (RFC 2606/6761) — including subdomains."""
+    e = _norm_email(email)
+    if "@" not in e:
+        return False
+    _local, _, domain = e.partition("@")
+    domain = domain.strip().rstrip(".")
+    if not domain:
+        return False
+    if domain in _RESERVED_EMAIL_DOMAINS:
+        return True
+    # *.example.com-style subdomains of reserved names, plus reserved TLDs.
+    tld = domain.rsplit(".", 1)[-1]
+    return tld in {"test", "invalid", "localhost", "example"} or domain.endswith((".example.com", ".example.net", ".example.org"))
+
+
 def coerce_company_size(value: str | None) -> LeadCompanySize | None:
     if not value:
         return None

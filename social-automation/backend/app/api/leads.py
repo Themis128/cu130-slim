@@ -16,7 +16,7 @@ from app.core.limiter import limiter
 from app.db.session import get_db
 from app.models.lead import Lead, LeadCompanySize, LeadInterest, LeadSource
 from app.models.user import User
-from app.services.leads import coerce_company_size, coerce_interest, create_lead
+from app.services.leads import coerce_company_size, coerce_interest, create_lead, is_reserved_email_domain
 from app.services.nurture_sequence import _cf_shadow_call
 from app.services.playbook_email import deliver_playbook, playbook_url
 
@@ -179,6 +179,9 @@ async def create_lead_public(
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="Invalid email address")
+    if is_reserved_email_domain(email):
+        # reserved/test domain (RFC 2606) — accept silently, persist nothing
+        return {"ok": True, "playbook_delivery": "email" if url else "none", "playbook_url": url or None}
     if body.consent is False:
         # A forwarder that explicitly reports "no consent" must not trigger mail.
         raise HTTPException(status_code=400, detail="Consent required")
@@ -264,6 +267,8 @@ async def create_audit_public(
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="Invalid email address")
+    if is_reserved_email_domain(email):
+        return {"ok": True, "score": None, "issues": None}
     if body.consent is False:
         raise HTTPException(status_code=400, detail="Consent required")
     team_id_raw = settings.CLOUDLESS_WEB_ANALYTICS_TEAM_ID
@@ -364,6 +369,8 @@ async def create_survey_public(
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=400, detail="Invalid email address")
+    if is_reserved_email_domain(email):
+        return {"ok": True, "survey_delivery": "email" if playbook_url(settings) else "none"}
     phone = (body.phone or "").strip() or None
     if phone and not _PHONE_RE.match(phone):
         raise HTTPException(status_code=400, detail="Invalid phone — use +<country><number>")
