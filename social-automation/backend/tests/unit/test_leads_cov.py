@@ -15,7 +15,7 @@ pytestmark = pytest.mark.asyncio
 def _unwrap_rate_limiter(monkeypatch):
     """Call the views directly — SlowAPI's limiter is an infra boundary and
     requires a real starlette Request these tests don't construct."""
-    for name in ("create_audit_public", "create_survey_public"):
+    for name in ("create_audit_public", "create_survey_public", "create_lead_public"):
         fn = getattr(L, name)
         while hasattr(fn, "__wrapped__"):
             fn = fn.__wrapped__
@@ -226,3 +226,32 @@ async def test_survey_minimal_body_and_no_team(monkeypatch):
     with pytest.raises(HTTPException) as e:
         await L.create_survey_public(_survey_body(), SimpleNamespace(), _DB())
     assert e.value.status_code == 503
+
+
+def _lead_body(**kw):
+    d = {"email": "a@b.com", "website": "", "name": None, "consent": True}
+    d.update(kw)
+    return SimpleNamespace(**d)
+
+
+async def test_public_reserved_domain_silent_accept(monkeypatch):
+    """RFC 2606/6761 reserved domains are accepted like the honeypot —
+    same response shape, nothing persisted, no playbook email."""
+    monkeypatch.setattr(L, "get_settings", lambda: _settings())
+    monkeypatch.setattr(L, "playbook_url", lambda s: "https://pb")
+    out = await L.create_lead_public(_lead_body(email="e2e-x@example.com"), SimpleNamespace())
+    assert out["ok"] is True and out["playbook_delivery"] == "email"
+    out = await L.create_survey_public(_survey_body(email="e2e-x@example.invalid"), SimpleNamespace())
+    assert out["ok"] is True
+    out = await L.create_audit_public(_audit_body(email="bot@mail.example.org"), SimpleNamespace())
+    assert out == {"ok": True, "score": None, "issues": None}
+
+
+async def test_public_real_domains_not_flagged(monkeypatch):
+    """Guard must not catch lookalike-but-real domains."""
+    from app.services.leads import is_reserved_email_domain
+
+    for good in ("a@b.com", "x@example-company.com", "y@myexample.com", "z@sub.example.org.evil.com"):
+        assert is_reserved_email_domain(good) is False, good
+    for bad in ("a@example.com", "b@EXAMPLE.NET", "c@x.example.org", "d@mail.test", "e@f.invalid", "g@h.localhost", "i@j.example"):
+        assert is_reserved_email_domain(bad) is True, bad

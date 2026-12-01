@@ -692,7 +692,7 @@ async def test_public_audit_endpoint(monkeypatch):
     from starlette.requests import Request
 
     fake_req = Request({"type": "http", "method": "POST", "path": "/x", "headers": [], "client": ("127.0.0.1", 1), "server": ("t", 80)})
-    req = L.PublicAuditRequest(email="lead@acme.test", url="https://acme.test")
+    req = L.PublicAuditRequest(email="lead@acme-corp.io", url="https://acme.test")
     out = await L.create_audit_public(req, fake_req, _DB())
     assert out["ok"] and out["score"] == 42 and out["issues"] == 1
     assert added and added[0].url == "https://acme.test/" and added[0].score == 42
@@ -708,7 +708,7 @@ async def test_public_audit_endpoint(monkeypatch):
         assert e.status_code == 400
 
     # honeypot → silent ok
-    req2 = L.PublicAuditRequest(email="lead@acme.test", url="https://acme.test", website="spam")
+    req2 = L.PublicAuditRequest(email="lead@acme-corp.io", url="https://acme.test", website="spam")
     out2 = await L.create_audit_public(req2, request=fake_req, db=_DB())
     assert out2["ok"] and out2["score"] is None
 
@@ -745,7 +745,7 @@ async def test_public_survey_endpoint(monkeypatch):
     fake_req = Request({"type": "http", "method": "POST", "path": "/x", "headers": [], "client": ("127.0.0.1", 1), "server": ("t", 80)})
 
     req = L.PublicSurveyRequest(
-        email="lead@acme.test", name="Jane D", phone="+30 691 234 5678", company_size="11-50", interest="cloud migration", answers={"pain": "manual deploys"}
+        email="lead@acme-corp.io", name="Jane D", phone="+30 691 234 5678", company_size="11-50", interest="cloud migration", answers={"pain": "manual deploys"}
     )
     out = await L.create_survey_public(req, fake_req, _DB())
     assert out["ok"] and captured
