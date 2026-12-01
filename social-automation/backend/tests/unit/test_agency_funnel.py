@@ -387,7 +387,7 @@ async def test_pm_sweep_testimonial_once(monkeypatch):
     proj = _project(
         status=AgencyProjectStatus.delivered,
         client_email="buyer@acme.example",
-        meta_data={"testimonial_asked": "2026-11-01T00:00:00"},
+        meta_data={"testimonial_asked": (datetime.now(UTC) - timedelta(days=5)).isoformat()},
     )
     db = _DB(_Res(rows=[]), _Res(rows=[proj]))
     r = await P.pm_sweep(session_factory=_factory(db))
