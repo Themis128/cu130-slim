@@ -653,7 +653,7 @@ async def flush_digest_queue() -> int:
             lines.append(f"• [{entry.get('sev', 'intel')}] {str(entry.get('text', ''))[:400]}")
         except Exception:
             lines.append(f"• {str(item)[:400]}")
-    body = "📋 daily intel digest — %d item(s)\n\n" % len(lines) + "\n\n".join(lines)
+    body = f"📋 daily intel digest — {len(lines)} item(s)\n\n" + "\n\n".join(lines)
     client = await _tg_client()
     delivered = False
     if client is not None:
