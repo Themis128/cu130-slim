@@ -1,7 +1,9 @@
 """Executive morning digest — one daily email replacing the scattered
 operational scan reports (lead pulse + attribution dailies folded in).
 
-Three sections, every number carrying its window inline:
+Three sections, every number carrying its window inline, plus a
+conditional "Awaiting your review" block when human-gate queues are
+non-empty (draft proposals, funnel-brain decisions awaiting approval):
 
 1. **Publishing truth (24h)** — per-platform published *targets* counted
    from ``post_targets.published_at`` with ``platform_post_id`` present
@@ -27,7 +29,9 @@ from typing import Any
 from sqlalchemy import func, select
 
 from app.db.session import async_session_maker
+from app.models.agency import AgencyProposal, AgencyProposalStatus
 from app.models.content import Post, PostStatus, PostTarget
+from app.models.funnel_state import FunnelDecision, FunnelDecisionStatus
 from app.models.linkedin_ads import AdDailyMetric
 from app.models.queue import PublishQueue, QueueStatus
 from app.models.social_account import SocialAccount
@@ -227,6 +231,48 @@ async def build_exec_digest() -> FunnelReport:
         *([f"• awaiting reply: [{u['platform']}] {u['sender']}" for u in unread_convos[:5]] if unread_convos else []),
         *([f"⚠️ WhatsApp >2h: {u.get('name', u.get('phone'))} ({u.get('waiting_hours')})" for u in frt_unanswered[:5]] if frt_unanswered else []),
     )
+
+    # Human-gate queues — draft proposals + funnel-brain decisions awaiting
+    # approval. One-shot Slack alerts fire at draft/propose time; this line
+    # keeps unactioned items visible in every morning brief.
+    async with async_session_maker() as db:
+        draft_props = (
+            await db.execute(
+                select(
+                    AgencyProposal.recipient_name,
+                    AgencyProposal.recipient_email,
+                    AgencyProposal.price_low_eur,
+                    AgencyProposal.price_high_eur,
+                    AgencyProposal.created_at,
+                )
+                .where(AgencyProposal.status == AgencyProposalStatus.draft)
+                .order_by(AgencyProposal.created_at)
+            )
+        ).all()
+        pending_decisions = (
+            await db.execute(
+                select(FunnelDecision.kind, FunnelDecision.target_ref, FunnelDecision.target_count).where(
+                    FunnelDecision.status == FunnelDecisionStatus.proposed
+                )
+            )
+        ).all()
+
+    review_lines: list[str] = []
+    if draft_props:
+        oldest = draft_props[0][4]  # created_at (Row/tuple — tests mock tuples)
+        if oldest is not None and oldest.tzinfo is None:
+            oldest = oldest.replace(tzinfo=UTC)
+        age_d = max(0, (now - oldest).days) if oldest else 0
+        who = []
+        for name, email, lo, hi, _ts in draft_props[:3]:
+            who.append(f"{name or email or '?'}" + (f" (€{lo}–{hi})" if lo and hi else ""))
+        more = f" +{len(draft_props) - 3} more" if len(draft_props) > 3 else ""
+        review_lines.append(f"• {len(draft_props)} proposal(s) in draft — oldest {age_d}d: {', '.join(who)}{more}")
+    if pending_decisions:
+        dec = ", ".join(f"{k} ({ref or 'general'}×{n})" for k, ref, n in pending_decisions[:5])
+        review_lines.append(f"• {len(pending_decisions)} funnel decision(s) awaiting approval: {dec}")
+    if review_lines:
+        report.line("Awaiting your review", *review_lines)
 
     # ── 3. exceptions + spend + verification ─────────────────────────────
     async with async_session_maker() as db:

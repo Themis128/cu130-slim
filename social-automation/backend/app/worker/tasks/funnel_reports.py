@@ -4,6 +4,7 @@ funnel monthly. Same-day dedupe via Redis so watcher resends can't double-mail.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from celery import shared_task
@@ -13,6 +14,8 @@ from app.worker.celery_app import celery_app
 
 celery_app.set_default()
 celery_app.set_current()
+
+logger = logging.getLogger(__name__)
 
 # Dedupe-unavailable requeue: a Redis outage must not silently consume the
 # delivery watcher's only daily resend — re-queue the same report a bounded
@@ -109,6 +112,21 @@ async def _run_report(key: str, send: bool) -> dict[str, Any]:
     if send:
         report = await _send(report)
         emailed = report.emailed
+        try:
+            from app.services import nextcloud_export
+
+            if nextcloud_export.nextcloud_export_enabled():
+                from datetime import datetime
+                from zoneinfo import ZoneInfo
+
+                day = datetime.now(ZoneInfo("Europe/Athens")).date().isoformat()
+                await nextcloud_export.upload_bytes(
+                    f"reports/{key}/{day}.md",
+                    report.to_text().encode(),
+                    mime_type="text/markdown; charset=utf-8",
+                )
+        except Exception:  # noqa: BLE001 — archive copy is best-effort
+            logger.warning("nextcloud report archive failed for %s", key, exc_info=True)
         if key in _SLACK_KEYS:
             try:
                 from app.services.slack_notifications import (
