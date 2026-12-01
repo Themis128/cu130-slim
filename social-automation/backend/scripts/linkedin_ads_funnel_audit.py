@@ -61,7 +61,10 @@ from app.db.session import async_session_maker  # noqa: E402
 
 _SITE = "https://cloudless.gr/"
 # LinkedIn Insight Tag markers in page source — snap.licdn.com is the loader,
-# _linkedin_partner_id the configured partner account.
+# _linkedin_partner_id the configured partner account. NOTE: cloudless.gr
+# loads the tag client-side only after marketing-cookie consent
+# (LinkedInInsightTag.tsx), so SSR HTML legitimately never contains these
+# markers — treat "absent" as inconclusive, not proof of a missing tag.
 _TAG_RE = re.compile(r"snap\.licdn\.com|_linkedin_partner_id", re.I)
 
 # Marketing API endpoints the paper's surfaces live behind. Probed
@@ -198,7 +201,12 @@ async def _insight_tag() -> str:
             r = await client.get(_SITE)
         if r.status_code != 200:
             return f"unchecked — {_SITE} HTTP {r.status_code}"
-        return "installed" if _TAG_RE.search(r.text) else "absent — no Insight Tag on cloudless.gr"
+        if _TAG_RE.search(r.text):
+            return "installed"
+        # cloudless.gr ships a consent-gated Insight Tag (loads only after
+        # marketing-cookie consent) — SSR HTML never contains the markers.
+        # Verify partner-ID presence via the ad-readiness CI check instead.
+        return "consent-gated — tag loads client-side post-consent; verify partner ID via ad-readiness CI"
     except Exception as exc:  # noqa: BLE001
         return f"unchecked — site fetch failed: {type(exc).__name__}"
 
