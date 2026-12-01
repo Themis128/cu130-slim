@@ -11,10 +11,12 @@ Telegram) in the operator's Gmail mailboxes.
 | `GMAIL_SEND_TOKEN_JSON` | `gmail.modify` | scan + trash |
 | `GMAIL_TOKEN_JSON` | `gmail.readonly` | scan only |
 | `GMAIL_REFRESH_TOKEN[_THEMIS_BALTZAKIS]` | refresh → readonly | scan only |
+| `GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS_GMAIL_COM` | refresh → `gmail.modify` | scan + trash `themis.baltzakis@gmail.com` |
 
-All current tokens resolve to `baltzakis.themis@gmail.com`. There is **no
-token for `themis.baltzakis@gmail.com`** — that mailbox needs its own OAuth
-grant before it can be scanned or trashed.
+Default tokens resolve to `baltzakis.themis@gmail.com`. The second mailbox
+(`themis.baltzakis@gmail.com`) has its own `gmail.modify` refresh token —
+pass `--token-key GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS_GMAIL_COM` (minted
+2026-12-01 via phone-Chrome OAuth consent, client `credentials-462313`).
 
 ## Commands
 
@@ -58,5 +60,6 @@ account-actionable events (locks, suspensions, webhook blocks, policy,
 unauthorized access — routine auth noise excluded), dedupes via
 ~/.cache/gmail_platform_watch/seen.json, and alerts hits to Telegram #ops
 via tg_alert.py. --dry-run prints without alerting; --hours N widens the
-window. Read-only token suffices. Covers baltzakis.themis@gmail.com only —
-themis.baltzakis@gmail.com still has no OAuth grant.
+window. Read-only token suffices. Covers both mailboxes: default token = baltzakis.themis@gmail.com;
+themis.baltzakis@gmail.com uses --token-key GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS_GMAIL_COM
+(gmail.modify, minted 2026-12-01 via phone-Chrome OAuth consent).
