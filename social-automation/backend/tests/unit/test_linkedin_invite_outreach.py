@@ -652,9 +652,7 @@ async def test_mark_invited_slug_upserts_and_stamps(monkeypatch):
     upserted = {}
 
     async def _upsert(name, headline, degree, db, profile_slug="", geo="", extra_signals=None):
-        upserted.update(
-            {"name": name, "headline": headline, "degree": degree, "extra_signals": extra_signals}
-        )
+        upserted.update({"name": name, "headline": headline, "degree": degree, "extra_signals": extra_signals})
         return {"handle": "stamatis yperifanos", "icp_score": 3.0, "degree": degree, "is_new": True}
 
     class _Sess:
@@ -843,9 +841,7 @@ async def test_check_accepted_dm_error_still_returns_accepted(monkeypatch):
 
     row = _probe_row()
     sessions = iter([_ProbeSess([row], row), _ProbeSess([row], row)])
-    monkeypatch.setattr(
-        DBS, "async_session_maker", lambda: next(sessions, _ProbeSess([row], row))
-    )
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: next(sessions, _ProbeSess([row], row)))
 
     async def _post(path, payload, **kw):
         if path == "/connect":
@@ -888,9 +884,7 @@ async def test_cold_already_connected_marks_slug_degree_1st(monkeypatch):
 @pytest.mark.asyncio
 async def test_cold_unhandled_response_logs_not_sent(monkeypatch):
     """An unrecognised /connect response is logged, not raised."""
-    calls, _ = _patch_common(
-        monkeypatch, scrape=["cold-y"], connect=lambda p: {"code": "WEIRD"}
-    )
+    calls, _ = _patch_common(monkeypatch, scrape=["cold-y"], connect=lambda p: {"code": "WEIRD"})
     res = await SIO.send_profile_invites(1)
     assert res["sent"] == []
     assert "mark_slug" not in calls
@@ -900,9 +894,7 @@ async def test_cold_unhandled_response_logs_not_sent(monkeypatch):
 async def test_cold_fit_skips_low_icp_candidate(monkeypatch):
     """A captured non-buyer headline gates the cold invite — the next
     candidate on the card gets it instead."""
-    calls, _ = _patch_common(
-        monkeypatch, scrape=["low-icp", "high-icp"], connect={"invited": True}
-    )
+    calls, _ = _patch_common(monkeypatch, scrape=["low-icp", "high-icp"], connect={"invited": True})
     SIO._SLUG_META.clear()
     SIO._SLUG_META["low-icp"] = {
         "name": "Low Icp",
@@ -923,9 +915,7 @@ async def test_cold_fit_skips_low_icp_candidate(monkeypatch):
 async def test_cold_fit_passes_metaless_candidate(monkeypatch):
     """No captured headline → the keyword pre-filter already scoped the
     result; the gate abstains rather than reject blindly."""
-    calls, _ = _patch_common(
-        monkeypatch, scrape=["meta-less"], connect={"invited": True}
-    )
+    calls, _ = _patch_common(monkeypatch, scrape=["meta-less"], connect={"invited": True})
     SIO._SLUG_META.clear()
     res = await SIO.send_profile_invites(1)
     assert res["sent"] == ["meta-less"]

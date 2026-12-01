@@ -43,11 +43,7 @@ async def _run():
         replied = {
             str(author)
             for (author,) in (
-                await db.execute(
-                    select(EngagementAction.target_author).where(
-                        func.coalesce(EngagementAction.meta_data["commenter_text"].astext, "") != ""
-                    )
-                )
+                await db.execute(select(EngagementAction.target_author).where(func.coalesce(EngagementAction.meta_data["commenter_text"].astext, "") != ""))
             ).all()
             if author
         }

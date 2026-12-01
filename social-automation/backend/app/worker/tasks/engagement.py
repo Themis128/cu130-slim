@@ -165,8 +165,7 @@ async def _run(limit: int):
                     select(EngagementAction)
                     .where(
                         or_(
-                            (EngagementAction.action == "comment")
-                            & or_(EngagementAction.comment_draft.is_(None), EngagementAction.comment_draft == ""),
+                            (EngagementAction.action == "comment") & or_(EngagementAction.comment_draft.is_(None), EngagementAction.comment_draft == ""),
                             EngagementAction.action == "repost",
                         ),
                         EngagementAction.status == "pending_human_gate",

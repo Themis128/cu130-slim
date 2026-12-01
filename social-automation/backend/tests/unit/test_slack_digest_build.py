@@ -116,7 +116,7 @@ async def test_build_daily_digest_published_means_targets(monkeypatch):
             # 26 posts created in window ended status=published (batch + smoke)
             _Res(all_=[("published", 26), ("suppressed", 70)]),
             # …but only 5 targets actually published in the window
-            _Res(all_=[("twitter", 1),("threads", 1), ("instagram", 1), ("facebook", 1), ("linkedin", 1)]),
+            _Res(all_=[("twitter", 1), ("threads", 1), ("instagram", 1), ("facebook", 1), ("linkedin", 1)]),
             _Res(scalar=5),
             _Res(one=(0, 0)),
             _Res(all_=[]),

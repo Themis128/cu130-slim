@@ -363,11 +363,7 @@ async def _fetch_li_code_gmail(minutes: int = 15) -> str | None:
                         headers=auth,
                     )
                 ).json()
-                subj = " ".join(
-                    h.get("value", "")
-                    for h in (full.get("payload", {}).get("headers") or [])
-                    if h.get("name", "").lower() == "subject"
-                )
+                subj = " ".join(h.get("value", "") for h in (full.get("payload", {}).get("headers") or []) if h.get("name", "").lower() == "subject")
                 if not re.search(r"code|verif|sign.?in|security", subj, re.I):
                     continue
 
