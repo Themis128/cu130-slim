@@ -34,10 +34,11 @@ _REMOTE_PREFIX = "docs/repo"
 # exact files each agent runtime reads.
 _DOC_PREFIXES = ("docs/", "deploy/", ".devin/", ".cursor/", "social-automation/")
 
-# Guardrails: skip blobs above this size and abort the manifest if the repo
-# tree ever grows past this many candidate docs (fail loud, not partial-forever).
+# Guardrails: skip blobs above this size and cap the manifest — when the repo
+# outgrows the cap, priority ordering (core docs before skill files) decides
+# what survives, and sync_nextcloud_docs logs a warning so truncation is loud.
 _MAX_FILE_BYTES = 512_000
-_MAX_FILES = 500
+_MAX_FILES = 1500
 
 _GH_HEADERS = {
     "Accept": "application/vnd.github+json",
@@ -57,17 +58,32 @@ def _is_doc_path(path: str) -> bool:
     return path.startswith(_DOC_PREFIXES)
 
 
-def select_doc_paths(tree: list[dict]) -> list[dict]:
-    """Filter a GitHub git-tree response down to syncable doc blobs.
-
-    Pure function — returns ``[{"path", "sha", "size"}]`` sorted by path.
-    """
-    docs = [
+def _doc_candidates(tree: list[dict]) -> list[dict]:
+    return [
         {"path": t["path"], "sha": t["sha"], "size": int(t.get("size") or 0)}
         for t in tree
         if t.get("type") == "blob" and _is_doc_path(t.get("path", "")) and int(t.get("size") or 0) <= _MAX_FILE_BYTES
     ]
-    docs.sort(key=lambda d: d["path"])
+
+
+def _tier(path: str) -> int:
+    """Priority for cap truncation: architecture/runbook docs first, then
+    deploy docs, then agent skill files (which accumulate fastest)."""
+    if "/" not in path or path.startswith("docs/"):
+        return 0
+    if path.startswith("deploy/"):
+        return 1
+    return 2
+
+
+def select_doc_paths(tree: list[dict]) -> list[dict]:
+    """Filter a GitHub git-tree response down to syncable doc blobs.
+
+    Pure function — returns ``[{"path", "sha", "size"}]`` sorted by priority
+    tier then path, capped at ``_MAX_FILES``.
+    """
+    docs = _doc_candidates(tree)
+    docs.sort(key=lambda d: (_tier(d["path"]), d["path"]))
     return docs[:_MAX_FILES]
 
 
@@ -96,6 +112,14 @@ async def sync_nextcloud_docs() -> dict:
         return {"skipped": "nextcloud export disabled"}
 
     ref_sha, tree = await _fetch_tree()
+    candidates = _doc_candidates(tree)
+    if len(candidates) > _MAX_FILES:
+        logger.warning(
+            "[nc-docs] doc manifest truncated: %d candidates > cap %d — %d files will NOT sync",
+            len(candidates),
+            _MAX_FILES,
+            len(candidates) - _MAX_FILES,
+        )
     docs = select_doc_paths(tree)
     if not docs:
         return {"error": "empty doc manifest", "ref": ref_sha}

@@ -54,6 +54,36 @@ def test_select_doc_paths_empty_tree() -> None:
     assert select_doc_paths([{"type": "commit", "path": "x"}]) == []
 
 
+def test_select_doc_paths_prioritizes_core_docs_over_skills() -> None:
+    tree = [
+        _blob(".devin/skills/b/SKILL.md"),
+        _blob("deploy/runbook.md"),
+        _blob(".cursor/skills/a/SKILL.md"),
+        _blob("docs/architecture.md"),
+        _blob("README.md"),
+    ]
+    docs = select_doc_paths(tree)
+    assert [d["path"] for d in docs] == [
+        "README.md",
+        "docs/architecture.md",
+        "deploy/runbook.md",
+        ".cursor/skills/a/SKILL.md",
+        ".devin/skills/b/SKILL.md",
+    ]
+
+
+def test_select_doc_paths_cap_keeps_core_docs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nd, "_MAX_FILES", 3)
+    tree = [_blob(f".devin/skills/s{i}/SKILL.md") for i in range(5)] + [
+        _blob("docs/keep.md"),
+        _blob("AGENTS.md"),
+    ]
+    paths = [d["path"] for d in select_doc_paths(tree)]
+    assert len(paths) == 3
+    assert "AGENTS.md" in paths
+    assert "docs/keep.md" in paths
+
+
 # ── async sync path (all I/O mocked) ─────────────────────────────────────────
 
 
