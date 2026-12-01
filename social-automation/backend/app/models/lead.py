@@ -21,6 +21,7 @@ class LeadSource(enum.StrEnum):
     linkedin_dm = "linkedin_dm"
     website = "website"
     linkedin_ads = "linkedin_ads"
+    espo_crm = "espo_crm"
 
 
 class LeadInterest(enum.StrEnum):

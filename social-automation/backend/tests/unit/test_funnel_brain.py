@@ -163,3 +163,25 @@ class TestPhase3Outcome:
         d = BrainDecision(kind="no_op")
         outcome = _decision_outcome(d, True, {})
         assert outcome["mode"] == "no_op"
+
+
+class TestNurtureEnroll:
+    """Coverage gap: nurtured persons with no Lead row → gated enrollment."""
+
+    def test_unenrolled_cohort_emits_approval_gated_decision(self):
+        snap = _snap({"nurture_unenrolled": _cohort("nurture_unenrolled", 109)})
+        out = decide(snap)
+        enr = next(d for d in out if d.kind == "nurture_enroll")
+        assert enr.requires_approval is True and enr.reversible is True
+        assert enr.target_count == 109
+
+    def test_enroll_stays_proposed_even_with_dispatcher_registered(self):
+        d = BrainDecision(kind="nurture_enroll", cohort="nurture_unenrolled", requires_approval=True)
+        outcome = _decision_outcome(d, True, {"nurture_enroll": {"ok": True, "result": {"linked": 5}}})
+        assert outcome["mode"] == "awaiting_approval"
+        assert _decision_status(d, outcome) == FunnelDecisionStatus.proposed
+
+    def test_empty_unenrolled_cohort_skipped(self):
+        snap = _snap({"nurture_unenrolled": _cohort("nurture_unenrolled", 0)})
+        out = decide(snap)
+        assert all(d.kind != "nurture_enroll" for d in out)
