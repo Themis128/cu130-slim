@@ -87,7 +87,7 @@ def is_reserved_email_domain(email: str) -> bool:
         return True
     # *.example.com-style subdomains of reserved names, plus reserved TLDs.
     tld = domain.rsplit(".", 1)[-1]
-    return tld in {"test", "invalid", "localhost", "example"} or domain.endswith((".example.com", ".example.net", ".example.org"))
+    return tld in {"test", "invalid", "localhost", "example", "local"} or domain.endswith((".example.com", ".example.net", ".example.org"))
 
 
 def coerce_company_size(value: str | None) -> LeadCompanySize | None:

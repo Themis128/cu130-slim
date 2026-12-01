@@ -592,6 +592,14 @@ class Settings(BaseSettings):
     # calendar when the briefs generate.
     CENTRAL_BRAIN_HOUR: int = 6  # Europe/Athens via Celery timezone
     CENTRAL_BRAIN_MINUTE: int = 30  # Europe/Athens via Celery timezone
+    # Funnel brain — daily decision sweep over funnel_persons (Phase 3:
+    # reversible dispatches armed). Runs after central-brain so it sees
+    # the same morning's journal context.
+    FUNNEL_BRAIN_HOUR: int = 6  # Europe/Athens via Celery timezone
+    FUNNEL_BRAIN_MINUTE: int = 45  # Europe/Athens via Celery timezone
+    # Phase 3 kill-switch: false drops the sweep back to observe mode
+    # (decisions logged, nothing dispatched).
+    FUNNEL_BRAIN_DISPATCH_ENABLED: bool = True
     # Funnel reports — exec digest daily (publishing truth + funnel + money),
     # lead pulse + attribution folded into it (builders stay for on-demand),
     # content weekly, funnel economics monthly. Europe/Athens via Celery.

@@ -173,6 +173,7 @@ def _patch_audit_io(monkeypatch, *, reach=(1000, 800), engaged=50, drip=10, winb
         "_winback_stats",
         AsyncMock(return_value=winback or {"winback_signals": 0, "winback_engaged": 0, "winback_exhausted": 0}),
     )
+    monkeypatch.setattr(FA, "_projection_funnel", AsyncMock(return_value=None))
     from app.services import espocrm_client as espo
 
     monkeypatch.setattr(espo, "list_all", AsyncMock(side_effect=[leads if leads is not None else _leads(), opps if opps is not None else _opps()]))
@@ -224,6 +225,34 @@ async def test_audit_truncation_note(monkeypatch):
     r = await FA.audit()
     lead_stage = next(s for s in r["stages"] if s["stage"] == "lead")
     assert "truncated" in lead_stage["note"]
+
+
+@pytest.mark.asyncio
+async def test_audit_projection_path(monkeypatch):
+    """When funnel_persons has rows, the audit reads the projection and
+    never touches EspoCRM."""
+    _patch_audit_io(monkeypatch)
+    proj = {
+        "leads": 700,
+        "nurtured": 120,
+        "opps": 2,
+        "won": 1,
+        "dead": 5,
+        "tests": 8,
+        "sources": {"linkedin": 500, "(none)": 200},
+    }
+    monkeypatch.setattr(FA, "_projection_funnel", AsyncMock(return_value=proj))
+    from app.services import espocrm_client as espo
+
+    espo.list_all = AsyncMock(side_effect=AssertionError("espo must not be called"))
+    r = await FA.audit()
+    stages = {s["stage"]: s for s in r["stages"]}
+    assert stages["lead"]["count"] == 700
+    assert stages["nurtured"]["count"] == 120
+    assert stages["opportunity"]["count"] == 2
+    assert stages["won"]["count"] == 1
+    assert "projection" in stages["lead"]["note"]
+    assert r["lead_sources"] == {"linkedin": 500, "(none)": 200}
 
 
 @pytest.mark.asyncio
