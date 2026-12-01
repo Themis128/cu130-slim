@@ -1326,3 +1326,16 @@ async def test_flush_requeue_failure_is_swallowed():
 async def test_digest_flushed_today_redis_failure_returns_false():
     with patch("redis.asyncio.from_url", side_effect=RuntimeError("no redis")):
         assert await sn.digest_flushed_today() is False
+
+
+def test_ntfy_actions_header_extras():
+    header = sn._ntfy_actions_header(
+        [
+            {"action": "http", "label": "Go", "url": "https://x.test/a", "headers": {"X-Key": "v1"}, "body": "b=1"},
+            "not-a-dict",
+            {"action": "http", "url": "https://x.test/b"},
+        ]
+    )
+    assert "headers.X-Key=v1" in header
+    assert "body=b=1" in header
+    assert "http, Open, https://x.test/b" in header  # empty label falls back

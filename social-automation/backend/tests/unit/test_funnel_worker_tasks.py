@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 
 class _Ctx:
@@ -121,3 +122,75 @@ def test_funnel_state_refresh_failure_isolated(monkeypatch):
     rc, out = FY._funnel_state_refresh()
     assert rc == 1
     assert "projection exploded" in out
+
+
+# ── funnel_sync subprocess shells ────────────────────────────────────────
+
+
+def test_funnel_sync_run_helper(monkeypatch):
+    from app.worker.tasks import funnel_sync as FY
+
+    monkeypatch.setattr(
+        FY.subprocess,
+        "run",
+        lambda *a, **k: SimpleNamespace(returncode=0, stdout="out-", stderr="err-"),
+    )
+    rc, out = FY._run("mautic_sync.py")
+    assert rc == 0 and out == "out-err-"
+
+
+def test_funnel_sync_dbt_run(monkeypatch):
+    from app.worker.tasks import funnel_sync as FY
+
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:s3cret@db.host:5432/x")
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(cmd=cmd, env=kw.get("env"))
+        return SimpleNamespace(returncode=0, stdout="dbt out", stderr="")
+
+    monkeypatch.setattr(FY.subprocess, "run", fake_run)
+    rc, out = FY._dbt_run()
+    assert rc == 0 and "dbt out" in out
+    assert seen["env"]["PGPASSWORD"] == "s3cret"
+    assert seen["env"]["DBT_LOG_PATH"] == "/tmp/dbt/logs"
+
+
+def test_run_funnel_sync_aggregates_all_steps(monkeypatch):
+    from app.worker.tasks import funnel_sync as FY
+
+    monkeypatch.setattr(FY, "_run", lambda script, timeout=600: (0, f"{script}-ok"))
+    monkeypatch.setattr(FY, "_dbt_run", lambda: (0, "dbt-ok"))
+    monkeypatch.setattr(FY, "_funnel_state_refresh", lambda: (0, "state-ok"))
+    out = FY.run_funnel_sync.run()
+    assert out == {
+        "mautic_rc": 0,
+        "lake_rc": 0,
+        "dbt_rc": 0,
+        "funnel_state_rc": 0,
+        "mautic": "mautic_sync.py-ok",
+        "lake": "lake_export.py-ok",
+        "dbt": "dbt-ok",
+        "funnel_state": "state-ok",
+    }
+
+
+# ── funnel_audit funnel-channel mirror ──────────────────────────────────
+
+
+def test_funnel_audit_post_funnel_sends_alert(monkeypatch):
+    import app.services.slack_notifications as sn
+    from app.worker.tasks import funnel_audit as FA
+
+    alert = AsyncMock()
+    monkeypatch.setattr(sn, "send_telegram_alert", alert)
+    asyncio.run(FA._post_funnel("audit body"))
+    alert.assert_awaited_once_with("funnel", "audit body")
+
+
+def test_funnel_audit_post_funnel_failure_isolated(monkeypatch):
+    import app.services.slack_notifications as sn
+    from app.worker.tasks import funnel_audit as FA
+
+    monkeypatch.setattr(sn, "send_telegram_alert", AsyncMock(side_effect=RuntimeError("tg down")))
+    asyncio.run(FA._post_funnel("audit body"))  # must not raise

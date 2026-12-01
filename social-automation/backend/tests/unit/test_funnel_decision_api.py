@@ -155,3 +155,38 @@ async def test_decision_action_token_replay_conflicts():
     with pytest.raises(HTTPException) as exc:
         await funnel_api.decision_action_token(token, db=db)
     assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_list_decisions_no_team_membership_403():
+    db = _FakeDB()
+    db.team_id = None  # scalar() returns None → no membership
+    with pytest.raises(HTTPException) as exc:
+        await funnel_api.list_decisions(status=None, limit=50, db=db, user=_admin())
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_resolve_missing_decision_404():
+    db = _FakeDB(row=None)
+    with pytest.raises(HTTPException) as exc:
+        await funnel_api._resolve(uuid.uuid4(), "approve", actor="test", db=db)
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_reject_decision_wrong_team_is_404():
+    row = _proposed(team_id=uuid.uuid4())
+    db = _FakeDB(team_id=uuid.uuid4(), row=row)
+    with pytest.raises(HTTPException) as exc:
+        await funnel_api.reject_decision(row.id, body=None, db=db, user=_admin())
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_decision_action_token_bad_decision_id_401():
+    token = make_decision_action_token("not-a-uuid", "approve")
+    db = _FakeDB()
+    with pytest.raises(HTTPException) as exc:
+        await funnel_api.decision_action_token(token, db=db)
+    assert exc.value.status_code == 401
