@@ -127,6 +127,7 @@ celery_app = Celery(
         "app.worker.tasks.funnel_sync",
         "app.worker.tasks.funnel_score",
         "app.worker.tasks.funnel_audit",
+        "app.worker.tasks.funnel_brain",
         "app.worker.tasks.sidecar_landscape",
         "app.worker.tasks.gate_sweep",
         "app.worker.tasks.publish_retry",
@@ -459,6 +460,7 @@ celery_app.conf.update(
         "app.worker.tasks.funnel_sync.run_funnel_sync": {"queue": "default"},
         "app.worker.tasks.funnel_score.run_funnel_score": {"queue": "default"},
         "app.worker.tasks.funnel_audit.run_funnel_audit": {"queue": "default"},
+        "app.worker.tasks.funnel_brain.run_funnel_brain": {"queue": "default"},
         "app.worker.tasks.sidecar_landscape.run_sidecar_landscape_audit": {"queue": "default"},
         "app.worker.tasks.auto_gates.engagement_autoapprove": {"queue": "default"},
         "app.worker.tasks.engagement.dispatch_engagements": {"queue": "default"},
@@ -533,6 +535,15 @@ celery_app.conf.update(
         "funnel-sync": {
             "task": "app.worker.tasks.funnel_sync.run_funnel_sync",
             "schedule": crontab(minute=20),
+        },
+        # Funnel brain — daily observe-mode decision sweep over the
+        # funnel_persons projection. 06:45 Athens, after central-brain.
+        "funnel-brain-daily": {
+            "task": "app.worker.tasks.funnel_brain.run_funnel_brain",
+            "schedule": crontab(
+                hour=settings.FUNNEL_BRAIN_HOUR,
+                minute=settings.FUNNEL_BRAIN_MINUTE,
+            ),
         },
         # Weekly funnel stage audit (Tolstova & Silakova) — weakest-link
         # report to Slack; exit-1 on a broken stage escalates to alerts.
