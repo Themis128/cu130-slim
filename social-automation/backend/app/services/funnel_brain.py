@@ -624,12 +624,15 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
                 outcomes[kind] = {"ok": False, "error": str(exc)[:300]}
 
     written = 0
+    proposed: list[BrainDecision] = []
     for i, d in enumerate(decisions):
         ref = d.cohort or None
         if d.kind != "no_op" and (d.kind, ref) in existing:
             continue
         outcome = _decision_outcome(d, dispatch_enabled, outcomes)
         status = _decision_status(d, outcome)
+        if status == FunnelDecisionStatus.proposed:
+            proposed.append(d)
         db.add(
             FunnelDecision(
                 team_id=team_id,
@@ -664,6 +667,19 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — journal must never break the sweep
         logger.warning("funnel_brain journal failed for team %s", team_id, exc_info=True)
 
+    # Human-gate proposals need an owner — one consolidated ops alert per
+    # sweep. send_telegram_alert fingerprint-dedupes repeats.
+    if proposed:
+        try:
+            from app.services.slack_notifications import send_telegram_alert
+
+            lines = [f"Funnel brain — {len(proposed)} decision(s) need approval ({today.isoformat()}):"]
+            for d in proposed:
+                lines.append(f"• [{d.kind}] {d.cohort or '-'} — {d.reason}")
+            await send_telegram_alert("ops", "\n".join(lines)[:3500])
+        except Exception:  # noqa: BLE001 — alerting must never break the sweep
+            logger.warning("funnel_brain approval alert failed for team %s", team_id, exc_info=True)
+
     await db.flush()
     return {
         "team_id": str(team_id),
@@ -672,6 +688,7 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
         "queues": {k: v.persons for k, v in snap.queues.items()},
         "decisions": len(decisions),
         "written": written,
+        "proposed": len(proposed),
         "mode": "dispatch" if dispatch_enabled else "observe",
         "dispatched": sorted(k for k, v in outcomes.items() if v.get("ok")),
         "dispatch_errors": sorted(k for k, v in outcomes.items() if not v.get("ok")),
