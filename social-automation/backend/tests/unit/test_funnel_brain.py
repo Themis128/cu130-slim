@@ -9,12 +9,15 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+from app.models.funnel_state import FunnelDecisionStatus
 from app.services.funnel_brain import (
     MAX_DISPATCHES,
     MAX_EST_SENDS,
     BrainDecision,
     FunnelCohort,
     FunnelSnapshot,
+    _decision_outcome,
+    _decision_status,
     decide,
 )
 
@@ -126,3 +129,37 @@ class TestDecisionShape:
     def test_brain_decision_defaults(self):
         d = BrainDecision(kind="no_op")
         assert d.priority == 50 and d.reversible is True and d.est_sends == 0
+
+
+class TestPhase3Outcome:
+    """Pin the Phase 3 outcome/status mapping run_for_team writes."""
+
+    def test_dispatched_kind_marks_done_with_result(self):
+        d = BrainDecision(kind="nurture_wave", cohort="nurture_due")
+        out = {"nurture_wave": {"ok": True, "result": {"sent": 3}}}
+        outcome = _decision_outcome(d, True, out)
+        assert outcome["mode"] == "dispatch" and outcome["result"] == {"sent": 3}
+        assert _decision_status(d, outcome) == FunnelDecisionStatus.done
+
+    def test_dispatch_error_marks_failed(self):
+        d = BrainDecision(kind="suppression_add", cohort="unsub_bounce_spike")
+        out = {"suppression_add": {"ok": False, "error": "db gone"}}
+        outcome = _decision_outcome(d, True, out)
+        assert _decision_status(d, outcome) == FunnelDecisionStatus.failed
+
+    def test_human_gate_stays_proposed_even_when_dispatch_on(self):
+        d = BrainDecision(kind="human_gate", cohort="proposal_stuck", requires_approval=True)
+        outcome = _decision_outcome(d, True, {})
+        assert outcome["mode"] == "awaiting_approval"
+        assert _decision_status(d, outcome) == FunnelDecisionStatus.proposed
+
+    def test_dispatch_disabled_falls_back_to_observe(self):
+        d = BrainDecision(kind="nurture_wave", cohort="nurture_due")
+        outcome = _decision_outcome(d, False, {})
+        assert outcome["mode"] == "observe"
+        assert _decision_status(d, outcome) == FunnelDecisionStatus.done
+
+    def test_no_op_gets_no_op_mode(self):
+        d = BrainDecision(kind="no_op")
+        outcome = _decision_outcome(d, True, {})
+        assert outcome["mode"] == "no_op"

@@ -536,8 +536,9 @@ celery_app.conf.update(
             "task": "app.worker.tasks.funnel_sync.run_funnel_sync",
             "schedule": crontab(minute=20),
         },
-        # Funnel brain — daily observe-mode decision sweep over the
-        # funnel_persons projection. 06:45 Athens, after central-brain.
+        # Funnel brain — daily decision sweep over the funnel_persons
+        # projection; Phase 3 dispatches reversible kinds through the
+        # existing gated executors. 06:45 Athens, after central-brain.
         "funnel-brain-daily": {
             "task": "app.worker.tasks.funnel_brain.run_funnel_brain",
             "schedule": crontab(

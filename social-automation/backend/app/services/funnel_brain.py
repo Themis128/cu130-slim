@@ -1,11 +1,16 @@
-"""funnel_brain — daily funnel decision sweep (Phase 2: observe mode).
+"""funnel_brain — daily funnel decision sweep (Phase 3: reversible dispatch).
 
-SENSE → PLAN → JOURNAL → (Phase 3+: DISPATCH → MEASURE/LEARN).
+SENSE → PLAN → JOURNAL → DISPATCH (reversible kinds) → MEASURE/LEARN.
 
-Phase 2 decides and logs only: every decision lands in ``funnel_decisions``
-with ``status='done'`` + ``outcome={"mode": "observe"}`` and a
-``company_brain`` journal entry. Nothing is dispatched — the cohort math is
-validated on live data before any reversible action is armed.
+Phase 3 arms the reversible decisions: ``nurture_wave`` runs the existing
+``nurture_sweep`` (its own step cadence + unsub gates decide who actually
+gets mail), ``suppression_add`` inserts ``email_suppressions`` rows for
+bounced persons, and ``segment_sync`` re-runs the EspoCRM→Mautic sync.
+``human_gate`` / ``escalate`` decisions stay ``proposed`` — Phase 4 wires
+the ops_incidents approval lane. Every decision lands in
+``funnel_decisions`` and the plan is journaled to ``company_brain``.
+
+Set ``FUNNEL_BRAIN_DISPATCH_ENABLED=false`` to drop back to observe mode.
 
 Hard rules ``decide()`` enforces (never LLM-overridable):
 - ``is_test`` / ``do_not_contact`` / suppressed persons are filtered at
@@ -26,8 +31,9 @@ from typing import Any
 
 from sqlalchemy import func, select, text
 
+from app.core.config import settings
 from app.models.agency import AgencyAudit, AgencyAuditStatus, AgencyProposal, AgencyProposalStatus
-from app.models.email_campaign import EmailCampaign, EmailRecipient, RecipientStatus
+from app.models.email_campaign import EmailCampaign, EmailRecipient, EmailSuppression, RecipientStatus
 from app.models.funnel_state import (
     FunnelDecision,
     FunnelDecisionStatus,
@@ -430,7 +436,99 @@ def _days_old_text(c: FunnelCohort) -> str:
     return f"{c.oldest_waiting_days:.1f}d" if c.oldest_waiting_days else "unknown"
 
 
-def _plan_text(snap: FunnelSnapshot, decisions: list[BrainDecision]) -> str:
+# ── Phase 3 dispatchers — reversible kinds only ──────────────────────
+#
+# Every dispatcher calls an existing gated executor; the brain decides
+# *that* work is due, the executor's own cadence/dedup decides *who*
+# actually receives anything.
+
+
+async def _dispatch_nurture(db: Any, team_id: Any) -> dict[str, Any]:
+    """Run the canonical nurture/quiet-lead sweep for the team.
+
+    ``nurture_sweep`` walks every Lead with its own step stamps
+    (``meta_data.nurture_step`` / ``quiet_step``), unsub flags and send
+    gates — idempotent, so running it from the brain is safe alongside
+    the 11:00 ``nurture-sweep`` beat.
+    """
+    from app.services import nurture_sequence
+
+    return await nurture_sequence.nurture_sweep(db, team_id)
+
+
+async def _dispatch_suppressions(db: Any, team_id: Any) -> dict[str, Any]:
+    """Add hard-bounced funnel persons to ``email_suppressions``.
+
+    Reversible: rows are plain inserts keyed (team_id, email) — deleting
+    them restores the address. Persons already suppressed are skipped.
+    """
+    emails = {
+        e.strip().lower()
+        for e in (
+            await db.execute(
+                select(FunnelPerson.email).where(
+                    FunnelPerson.team_id == team_id,
+                    FunnelPerson.email_status == FunnelEmailStatus.bounced,
+                    FunnelPerson.email.isnot(None),
+                )
+            )
+        ).scalars().all()
+        if e and e.strip()
+    }
+    if not emails:
+        return {"added": 0, "candidates": 0}
+    existing = {
+        e.strip().lower()
+        for e in (
+            await db.execute(
+                select(EmailSuppression.email).where(
+                    EmailSuppression.team_id == team_id,
+                    func.lower(EmailSuppression.email).in_(emails),
+                )
+            )
+        ).scalars().all()
+    }
+    new = sorted(emails - existing)
+    for email in new:
+        db.add(
+            EmailSuppression(
+                team_id=team_id,
+                email=email,
+                reason="bounce",
+                source="funnel_brain",
+            )
+        )
+    await db.flush()
+    return {"added": len(new), "candidates": len(emails)}
+
+
+async def _dispatch_segment_sync(db: Any, team_id: Any) -> dict[str, Any]:
+    """Re-run the EspoCRM→Mautic contact/segment sync.
+
+    Same entry-point script the hourly ``funnel-sync`` beat runs —
+    subprocess like ``funnel_sync`` does (entry-point script, not an
+    importable service).
+    """
+    import asyncio
+
+    proc = await asyncio.create_subprocess_exec(
+        "python", "scripts/mautic_sync.py", "--apply",
+        cwd="/app",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    out, _ = await asyncio.wait_for(proc.communicate(), timeout=600)
+    return {"rc": proc.returncode, "tail": out.decode(errors="replace")[-300:]}
+
+
+_DISPATCHERS = {
+    "nurture_wave": _dispatch_nurture,
+    "suppression_add": _dispatch_suppressions,
+    "segment_sync": _dispatch_segment_sync,
+}
+
+
+def _plan_text(snap: FunnelSnapshot, decisions: list[BrainDecision], dispatch_enabled: bool) -> str:
     lines = [
         f"Funnel brain sweep — {snap.generated_at.date().isoformat()}",
         "",
@@ -443,8 +541,40 @@ def _plan_text(snap: FunnelSnapshot, decisions: list[BrainDecision]) -> str:
     for i, d in enumerate(decisions, 1):
         lines.append(f"  {i}. [{d.kind}] {d.cohort or '-'} p{d.priority} est_sends={d.est_sends} — {d.reason}")
     lines.append("")
-    lines.append("Mode: observe — decisions logged, nothing dispatched (Phase 2).")
+    mode = "dispatch" if dispatch_enabled else "observe"
+    action = (
+        "reversible decisions executed via existing gated paths"
+        if dispatch_enabled
+        else "logged only (FUNNEL_BRAIN_DISPATCH_ENABLED=false)"
+    )
+    lines.append(f"Mode: {mode} — {action}; human gates stay proposed.")
     return "\n".join(lines)
+
+
+def _decision_outcome(d: BrainDecision, dispatch_enabled: bool, outcomes: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Outcome JSONB for one decision row."""
+    if d.kind == "no_op":
+        return {"mode": "no_op"}
+    if d.requires_approval or d.kind in ("human_gate", "escalate"):
+        # Phase 4 wires the ops_incidents approval lane — until then these
+        # are proposals a human must action.
+        return {"mode": "awaiting_approval", "note": "approval lane not wired (Phase 4)"}
+    if not dispatch_enabled:
+        return {"mode": "observe", "note": "FUNNEL_BRAIN_DISPATCH_ENABLED=false"}
+    kind_out = outcomes.get(d.kind)
+    if kind_out is None:
+        return {"mode": "observe", "note": "kind has no dispatcher"}
+    if kind_out["ok"]:
+        return {"mode": "dispatch", "result": kind_out["result"]}
+    return {"mode": "dispatch", "error": kind_out["error"]}
+
+
+def _decision_status(d: BrainDecision, outcome: dict[str, Any]) -> FunnelDecisionStatus:
+    if outcome.get("error"):
+        return FunnelDecisionStatus.failed
+    if outcome.get("mode") == "awaiting_approval":
+        return FunnelDecisionStatus.proposed
+    return FunnelDecisionStatus.done
 
 
 async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
@@ -472,14 +602,34 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
         ).all()
     }
 
+    pending: list[tuple[int, BrainDecision]] = []
+    for i, d in enumerate(decisions):
+        ref = d.cohort or None
+        if d.kind != "no_op" and (d.kind, ref) in existing:
+            continue
+        pending.append((i, d))
+
+    # Dispatch once per kind — several nurture_wave cohorts share the same
+    # executor, and nurture_sweep's own step stamps make repeat calls cheap.
+    dispatch_enabled = bool(getattr(settings, "FUNNEL_BRAIN_DISPATCH_ENABLED", True))
+    outcomes: dict[str, dict[str, Any]] = {}
+    if dispatch_enabled:
+        for kind, fn in _DISPATCHERS.items():
+            if not any(d.kind == kind for _, d in pending):
+                continue
+            try:
+                outcomes[kind] = {"ok": True, "result": await fn(db, team_id)}
+            except Exception as exc:  # noqa: BLE001 — one dispatcher must not kill the sweep
+                logger.warning("funnel_brain dispatch %s failed for team %s: %s", kind, team_id, str(exc)[:200])
+                outcomes[kind] = {"ok": False, "error": str(exc)[:300]}
+
     written = 0
     for i, d in enumerate(decisions):
         ref = d.cohort or None
         if d.kind != "no_op" and (d.kind, ref) in existing:
             continue
-        # Observe mode: the decision is evaluated and journaled, not dispatched.
-        status = FunnelDecisionStatus.done
-        outcome = {"mode": "observe", "note": "Phase 2 — no dispatch"}
+        outcome = _decision_outcome(d, dispatch_enabled, outcomes)
+        status = _decision_status(d, outcome)
         db.add(
             FunnelDecision(
                 team_id=team_id,
@@ -496,7 +646,7 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
                 est_sends=d.est_sends,
                 status=status,
                 outcome=outcome,
-                resolved_at=_now(),
+                resolved_at=_now() if status in (FunnelDecisionStatus.done, FunnelDecisionStatus.failed) else None,
             )
         )
         written += 1
@@ -508,7 +658,7 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
         await company_brain.remember(
             team_id,
             f"funnel-brain-{today.isoformat()}",
-            _plan_text(snap, decisions),
+            _plan_text(snap, decisions, dispatch_enabled),
             {"kind": "funnel_brain", "date": today.isoformat()},
         )
     except Exception:  # noqa: BLE001 — journal must never break the sweep
@@ -522,5 +672,7 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
         "queues": {k: v.persons for k, v in snap.queues.items()},
         "decisions": len(decisions),
         "written": written,
-        "mode": "observe",
+        "mode": "dispatch" if dispatch_enabled else "observe",
+        "dispatched": sorted(k for k, v in outcomes.items() if v.get("ok")),
+        "dispatch_errors": sorted(k for k, v in outcomes.items() if not v.get("ok")),
     }

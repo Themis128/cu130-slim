@@ -1,9 +1,11 @@
-"""funnel-brain — daily funnel decision sweep (observe mode, Phase 2).
+"""funnel-brain — daily funnel decision sweep (Phase 3: reversible dispatch).
 
 Collects funnel_persons stage counts + actionable cohorts, runs the pure
-decide() rule engine, writes funnel_decisions rows (status=done,
-outcome.mode=observe) and journals the plan to company_brain. Dispatches
-nothing — Phase 3 arms reversible actions.
+decide() rule engine, dispatches reversible kinds through existing gated
+executors (nurture_sweep, email_suppressions, mautic_sync), writes
+funnel_decisions rows and journals the plan to company_brain. Human-gate
+and escalate decisions stay proposed until the Phase 4 approval lane.
+Set FUNNEL_BRAIN_DISPATCH_ENABLED=false for observe mode.
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 @celery_app.task(name="app.worker.tasks.funnel_brain.run_funnel_brain")
 def run_funnel_brain() -> dict:
-    """Daily: funnel snapshot → decide → journal → log decisions, per team."""
+    """Daily: funnel snapshot → decide → dispatch (reversible) → journal → log, per team."""
     return run_async(_run())
 
 
