@@ -39,6 +39,34 @@ async def _post(text: str, *, alert: bool) -> None:
         logger.exception("funnel audit slack post failed")
 
 
+async def _audit_row(status: str, rc: int) -> None:
+    # Workforce-audit artifact — the sweep's observable output lives in
+    # Slack, so without this row the beat reads "dark" forever.
+    try:
+        from sqlalchemy import select
+
+        from app.models.user import AuditLog, Team
+        from app.worker._async import get_session_factory
+
+        session_factory = get_session_factory()
+        async with session_factory() as db:
+            team = (await db.execute(select(Team).limit(1))).scalars().first()
+            if team is None:
+                return
+            db.add(
+                AuditLog(
+                    team_id=team.id,
+                    action="funnel-audit",
+                    resource_type="sweep",
+                    detail=f"status={status} rc={rc}",
+                    meta={"status": status, "rc": rc},
+                )
+            )
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("funnel audit artifact write failed")
+
+
 @celery_app.task(name="app.worker.tasks.funnel_audit.run_funnel_audit")
 def run_funnel_audit() -> dict:
     rc, out = _run_audit()
@@ -46,6 +74,8 @@ def run_funnel_audit() -> dict:
     lines = [ln for ln in out.splitlines() if ln.strip() and "sqlalchemy" not in ln.lower()]
     body = "\n".join(lines[-40:])
     from app.worker._async import run_async
+
+    run_async(_audit_row("ok" if rc == 0 else "broken-stage", rc))
 
     if rc == 0:
         run_async(_post(f":funnel_with_coins: *Weekly funnel audit*\n```\n{body}\n```", alert=False))
