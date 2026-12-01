@@ -6,8 +6,9 @@ Phase 3 arms the reversible decisions: ``nurture_wave`` runs the existing
 ``nurture_sweep`` (its own step cadence + unsub gates decide who actually
 gets mail), ``suppression_add`` inserts ``email_suppressions`` rows for
 bounced persons, and ``segment_sync`` re-runs the EspoCRM→Mautic sync.
-``human_gate`` / ``escalate`` decisions stay ``proposed`` — Phase 4 wires
-the ops_incidents approval lane. Every decision lands in
+``human_gate`` / ``escalate`` / ``nurture_enroll`` decisions stay
+``proposed`` — approval-gated kinds never dispatch from a proposed row
+(Phase 4 wires the ops_incidents approval lane). Every decision lands in
 ``funnel_decisions`` and the plan is journaled to ``company_brain``.
 
 Set ``FUNNEL_BRAIN_DISPATCH_ENABLED=false`` to drop back to observe mode.
@@ -49,6 +50,7 @@ logger = logging.getLogger(__name__)
 MAX_DISPATCHES = 10
 MAX_EST_SENDS = 80
 SAMPLE_CAP = 50
+ENROLL_CAP = 100  # max Lead rows one enrollment dispatch may create
 
 @dataclass
 class FunnelCohort:
@@ -153,6 +155,14 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         "nurture_due",
         FunnelPerson.stage == FunnelStage.lead_nurtured,
         *mailable,
+    )
+    # Coverage gap: nurtured persons with no local Lead row can never be
+    # reached by nurture_sweep — surfaced as a human-gated enrollment.
+    queues["nurture_unenrolled"] = await _persons_cohort(
+        "nurture_unenrolled",
+        FunnelPerson.stage == FunnelStage.lead_nurtured,
+        *mailable,
+        FunnelPerson.local_lead_id.is_(None),
     )
     queues["drip_due"] = await _persons_cohort(
         "drip_due",
@@ -391,6 +401,28 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
             )
         )
 
+    # 3b. Nurture coverage gap — contacts the sweep cannot reach need a
+    # Lead row first; enrolling mails a new audience, so human-gated.
+    c = q.get("nurture_unenrolled")
+    if c and c.persons:
+        add(
+            BrainDecision(
+                kind="nurture_enroll",
+                cohort="nurture_unenrolled",
+                instruction=(
+                    f"{c.persons} nurtured contacts have no local lead record — "
+                    "approve enrollment into the nurture lane (creates Lead rows; "
+                    "the next sweep then reaches them)."
+                ),
+                target_ids=c.sample_ids,
+                target_count=c.persons,
+                priority=58,
+                reason=f"{c.persons} funnel persons unreachable by nurture_sweep (no Lead row)",
+                reversible=True,
+                requires_approval=True,
+            )
+        )
+
     # 4. Lifecycle sync for won clients.
     if "won_lifecycle" in q and q["won_lifecycle"].persons:
         add(
@@ -502,6 +534,71 @@ async def _dispatch_suppressions(db: Any, team_id: Any) -> dict[str, Any]:
     return {"added": len(new), "candidates": len(emails)}
 
 
+async def _dispatch_nurture_enroll(db: Any, team_id: Any) -> dict[str, Any]:
+    """Enroll mailable funnel persons that have no local Lead row.
+
+    Creates ``leads`` rows (``source=espo_crm``, ``meta_data.form=
+    "funnel_enroll"`` — a NURTURE_FORMS member, so ``nurture_sweep`` picks
+    them up on its own cadence) and links ``funnel_persons.local_lead_id``.
+    Idempotent: persons with ``local_lead_id`` set are skipped, and
+    ``create_lead`` dedupes on (team, source, email). Capped at
+    ``ENROLL_CAP`` per run — this mails a new audience, so it only ever
+    runs behind an approved ``nurture_enroll`` decision.
+    """
+    from app.models.lead import LeadInterest, LeadSource
+    from app.services.leads import create_lead
+
+    persons = (
+        await db.execute(
+            select(FunnelPerson)
+            .where(
+                FunnelPerson.team_id == team_id,
+                FunnelPerson.stage == FunnelStage.lead_nurtured,
+                FunnelPerson.has_email.is_(True),
+                FunnelPerson.marketing_ok.is_(True),
+                FunnelPerson.do_not_contact.is_(False),
+                FunnelPerson.is_test.is_(False),
+                FunnelPerson.email.isnot(None),
+                FunnelPerson.local_lead_id.is_(None),
+            )
+            .order_by(FunnelPerson.first_seen_at.asc())
+            .limit(ENROLL_CAP)
+        )
+    ).scalars().all()
+
+    linked = skipped = 0
+    for p in persons:
+        email = (p.email or "").strip().lower()
+        if not email:
+            skipped += 1
+            continue
+        name = ((p.display_name or "").strip() or email.split("@", 1)[0])[:200]
+        try:
+            lead = await create_lead(
+                db,
+                team_id=team_id,
+                source=LeadSource.espo_crm,
+                name=name,
+                email=email,
+                interest=LeadInterest.cloud,
+                notes="funnel_brain nurture enrollment",
+                meta_data={
+                    "form": "funnel_enroll",
+                    "funnel_person_id": str(p.id),
+                    "enrolled_by": "funnel_brain",
+                },
+            )
+        except Exception as exc:  # noqa: BLE001 — one bad row must not stop the batch
+            logger.warning("funnel_brain enroll failed for person %s: %s", p.id, str(exc)[:200])
+            skipped += 1
+            continue
+        if p.local_lead_id != lead.id:
+            p.local_lead_id = lead.id
+        linked += 1
+    await db.flush()
+    return {"candidates": len(persons), "linked": linked, "skipped": skipped, "cap": ENROLL_CAP}
+
+
 async def _dispatch_segment_sync(db: Any, team_id: Any) -> dict[str, Any]:
     """Re-run the EspoCRM→Mautic contact/segment sync.
 
@@ -523,6 +620,7 @@ async def _dispatch_segment_sync(db: Any, team_id: Any) -> dict[str, Any]:
 
 _DISPATCHERS = {
     "nurture_wave": _dispatch_nurture,
+    "nurture_enroll": _dispatch_nurture_enroll,
     "suppression_add": _dispatch_suppressions,
     "segment_sync": _dispatch_segment_sync,
 }
@@ -581,6 +679,7 @@ def _decision_status(d: BrainDecision, outcome: dict[str, Any]) -> FunnelDecisio
 
 _KIND_LABEL = {
     "nurture_wave": "nurture emails",
+    "nurture_enroll": "nurture enrollment",
     "suppression_add": "bounce suppressions",
     "segment_sync": "CRM segment sync",
     "human_gate": "approval needed",
@@ -604,6 +703,7 @@ _COHORT_LABEL = {
     "audit_stuck": "audits stuck",
     "linkedin_only": "LinkedIn-only leads",
     "nurture_due": "nurture follow-ups due",
+    "nurture_unenrolled": "contacts missing from the nurture lane",
     "drip_due": "first-touch emails due",
     "booking_silent": "post-audit silence follow-ups",
     "won_lifecycle": "won-client lifecycle",
@@ -698,7 +798,9 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
     outcomes: dict[str, dict[str, Any]] = {}
     if dispatch_enabled:
         for kind, fn in _DISPATCHERS.items():
-            if not any(d.kind == kind for _, d in pending):
+            # Approval-gated kinds (e.g. nurture_enroll) have a dispatcher
+            # for the Phase 4 lane but must never run from a proposed row.
+            if not any(d.kind == kind and not d.requires_approval for _, d in pending):
                 continue
             try:
                 outcomes[kind] = {"ok": True, "result": await fn(db, team_id)}
