@@ -164,6 +164,11 @@ services:
       - LOKI_PUSH_URL=${LOKI_PUSH_URL:-http://192.168.1.200:30100}
     volumes:
       - ../../notebooks:/notebooks
+      # Kakkava doctrine corpus — read-only mount; kakkava_sync re-walks it
+      # daily and embeds chunks into team_<id>_doctrine for copy grounding.
+      # Was only on the root compose — without it kakkava_enabled() is false
+      # and the daily corpus sync silently skips (dark in the workforce audit).
+      - "/mnt/c/Users/tbaltzakis/OneDrive/Kakkava Sofia:/mnt/kakkava:ro"
     extra_hosts:
       - host.docker.internal:host-gateway
       # mail.cloudless.gr has a valid LE cert but no public :587 —
