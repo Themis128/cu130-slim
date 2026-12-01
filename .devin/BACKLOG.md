@@ -5594,3 +5594,39 @@ ordering should shift traffic toward converting keywords within ~2 weeks.
 Deliberately NOT automated: post-acceptance DM sequences beyond the
 one-shot thank-you (multi-DM cadence is LinkedIn's spam signature —
 human-follow-up stays a Backlog decision, not a gate).
+
+## 2026-12-01 — PR sweep: 4 PRs landed, 14 bot review threads triaged
+
+Autonomous sweep closed every open PR across the three repos
+(devoptimizer had none):
+
+- **cu130-slim #2949** (agent-fix drill) — pushed the intended mypy fix
+  (`_agentfix_battle.py` returned a string where the signature declared
+  `-> int`) plus a real time-bomb test fix: `test_pm_sweep_testimonial_once`
+  hardcoded `testimonial_asked=2026-11-01`, which hit the 30-day delight
+  ladder on Dec 1 and fired a surprise check-in email; the fixture now uses
+  a relative now-5d date.
+- **cloudless.gr #2505** — merged after rebutting the sentry thread (the
+  "silent failure" claim was wrong: the `JAVA_TOOL_OPTIONS` grep is a
+  canary and SARIF upload has an explicit validate+log step).
+- **cloudless.gr #2495** — five real findings fixed in the ETL:
+  session-weighted `avg_scroll_depth`, `script_error_count` summed over a
+  single dimension slice (was ~9x inflated across all slices),
+  `ux_friction`/`ux_decisions` `rows` wrapped in arrays (downstream
+  `rows[0]` silently dropped both report sections), `pct()` now receives
+  `engagement_rate * 100`, and `friction_per_session` is `null` for
+  channels without Clarity coverage. CodeQL file-data-in-request alert
+  rebutted (fixed webhook destination — the file data IS the report).
+- **cloudless.gr #2496** — five real findings fixed in the Clarity/GA4
+  layer: `clarity-client.call()` self-installs the buffering stub (kills
+  the mount-order drop that lost purchase events), `page_type` re-tags on
+  client-side navigation via `usePathname`, auth tags wait for `isLoading`
+  (no more transient logged_in=no), Clarity purchase coverage moved into
+  `trackGa4Purchase` (covers the campaign thanks path too), and
+  `search_buy` emits only for search-clicked sessions via a sessionStorage
+  marker so the Click→buy edge stays session-accurate. Coverage ratchet
+  (99.49 < 99.5) resolved with real unit tests + a prettier nit.
+
+`watch:` Seer/sentry re-reviews each push — a new thread appeared after a
+fix commit mid-sweep and was fixed + resolved; future sweeps should
+re-check unresolved threads after every push, not just once.
