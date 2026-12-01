@@ -61,7 +61,11 @@ async def _probe(platform: str, account_id: str, token: str, meta: dict | None) 
                     params={"fields": "id", "access_token": token},
                 )
             elif platform == "whatsapp":
-                phone_id = meta.get("phone_number_id")
+                phone_id = meta.get("phone_number_id") or ""
+                if not phone_id:
+                    pns = meta.get("phone_numbers") or []
+                    if pns and isinstance(pns[0], dict):
+                        phone_id = str(pns[0].get("id") or "")
                 if not phone_id:
                     return "inconclusive"
                 r = await c.get(
