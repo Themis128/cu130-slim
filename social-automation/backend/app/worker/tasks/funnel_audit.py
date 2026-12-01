@@ -43,9 +43,10 @@ async def _audit_row(status: str, rc: int) -> None:
     # Workforce-audit artifact — the sweep's observable output lives in
     # Slack, so without this row the beat reads "dark" forever.
     try:
+        from sqlalchemy import select
+
         from app.models.user import AuditLog, Team
         from app.worker._async import get_session_factory
-        from sqlalchemy import select
 
         session_factory = get_session_factory()
         async with session_factory() as db:
