@@ -22,6 +22,16 @@ from app.models.email_campaign import (
     RecipientStatus,
     SurveyResponse,
 )
+from app.models.funnel_state import (
+    FunnelDecision,
+    FunnelDecisionStatus,
+    FunnelEmailStatus,
+    FunnelNurtureLane,
+    FunnelPerson,
+    FunnelScoreTier,
+    FunnelStage,
+    FunnelStageSnapshot,
+)
 from app.models.inbox_snapshot import InboxSnapshot
 from app.models.lead import Lead, LeadCompanySize, LeadInterest, LeadSource
 from app.models.linkedin_ads import AdCampaignSnapshot
@@ -92,6 +102,14 @@ __all__ = [
     "CampaignStatus",
     "RecipientStatus",
     "SurveyResponse",
+    "FunnelPerson",
+    "FunnelStage",
+    "FunnelStageSnapshot",
+    "FunnelDecision",
+    "FunnelDecisionStatus",
+    "FunnelEmailStatus",
+    "FunnelNurtureLane",
+    "FunnelScoreTier",
     "Brand",
     "BrandVoice",
     "BrandVisual",
