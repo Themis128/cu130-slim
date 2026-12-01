@@ -251,7 +251,7 @@ async def test_public_real_domains_not_flagged(monkeypatch):
     """Guard must not catch lookalike-but-real domains."""
     from app.services.leads import is_reserved_email_domain
 
-    for good in ("a@b.com", "x@example-company.com", "y@myexample.com", "z@sub.example.org.evil.com"):
+    for good in ("a@b.com", "x@example-company.com", "y@myexample.com", "z@sub.example.org.evil.com", "no-at-sign", "a@", "@"):
         assert is_reserved_email_domain(good) is False, good
     for bad in ("a@example.com", "b@EXAMPLE.NET", "c@x.example.org", "d@mail.test", "e@f.invalid", "g@h.localhost", "i@j.example"):
         assert is_reserved_email_domain(bad) is True, bad
