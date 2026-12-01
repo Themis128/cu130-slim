@@ -1,0 +1,747 @@
+"""funnel_state — read-only funnel projection.
+
+One row per resolved human in ``funnel_persons``, rebuilt from the systems of
+record (EspoCRM, local leads, campaigns, surveys, agency pipeline). EspoCRM /
+Postgres / Polar stay authoritative; this layer only projects so audits and
+the funnel brain can answer "who is where" with one query.
+
+Stage derivation is deterministic — the brain decides, this module only
+projects. ``rebuild()`` is safe to run repeatedly (upsert on
+``(team_id, person_key)``).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import defaultdict
+from datetime import UTC, date, datetime
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from app.db.session import async_session_maker
+from app.models.agency import AgencyAudit, AgencyProject, AgencyProposal
+from app.models.email_campaign import EmailCampaign, EmailRecipient, EmailSuppression, SurveyResponse
+from app.models.funnel_state import (
+    FunnelEmailStatus,
+    FunnelPerson,
+    FunnelStage,
+    FunnelStageSnapshot,
+)
+from app.models.lead import Lead
+
+logger = logging.getLogger(__name__)
+
+# Highest stage wins when several signals apply to one person.
+_STAGE_ORDER: tuple[FunnelStage, ...] = (
+    FunnelStage.audience,
+    FunnelStage.lead_new,
+    FunnelStage.lead_nurtured,
+    FunnelStage.engaged,
+    FunnelStage.audit_done,
+    FunnelStage.proposal_sent,
+    FunnelStage.consult_booked,
+    FunnelStage.won,
+    FunnelStage.lost,
+)
+
+_ESPO_WON_STAGES = ("closed won", "closedwon", "won")
+_ESPO_LOST_STAGES = ("closed lost", "closedlost", "lost", "dead")
+_ESPO_CONSULT_STAGE = "appointmentscheduled"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _norm_email(value: Any) -> str | None:
+    email = str(value or "").strip().lower()
+    return email or None
+
+
+def _parse_dt(value: Any) -> datetime | None:
+    """EspoCRM returns 'YYYY-MM-DD HH:MM:SS' strings; DB rows are datetime."""
+    if value is None or isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value).replace(" ", "T")).replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+def _person_key(*, email: str | None, espo_lead_id: str | None, handle: str | None) -> str:
+    """Dedupe precedence: email > espo_lead > platform handle."""
+    if email:
+        return f"email:{email}"
+    if espo_lead_id:
+        return f"espo:{espo_lead_id}"
+    return f"handle:{handle or 'unknown'}"
+
+
+def _is_reserved_or_test(email: str | None, name: str | None = None, meta: dict | None = None) -> bool:
+    """E2E / reserved-domain / obvious test marker — never market to these."""
+    from app.services.leads import is_reserved_email_domain
+
+    if email and is_reserved_email_domain(email):
+        return True
+    blob = " ".join(str(x or "") for x in (name, (meta or {}).get("source"), (meta or {}).get("utm_source"))).lower()
+    return "e2e" in blob or "example.invalid" in blob or "test" in (name or "").lower()[:12]
+
+
+class _Person:
+    """Mutable accumulator while merging source records."""
+
+    def __init__(self, person_key: str) -> None:
+        self.person_key = person_key
+        self.display_name: str | None = None
+        self.email: str | None = None
+        self.phone: str | None = None
+        self.espo_lead_id: str | None = None
+        self.espo_contact_id: str | None = None
+        self.espo_account_id: str | None = None
+        self.espo_opp_id: str | None = None
+        self.espo_opp_stage: str | None = None
+        self.local_lead_id: Any = None
+        self.source: str | None = None
+        self.utm_source: str | None = None
+        self.utm_medium: str | None = None
+        self.utm_campaign: str | None = None
+        self.first_seen_at: datetime | None = None
+        self.suppress_email: str | None = None
+        self.sent_count = 0
+        self.failed_count = 0
+        self.unsub_count = 0
+        self.suppressed = False
+        self.last_sent_at: datetime | None = None
+        self.last_inbound_at: datetime | None = None
+        self.survey_count = 0
+        self.has_audit = False
+        self.audit_completed = False
+        self.has_proposal_sent = False
+        self.has_project = False
+        self.espo_status: str | None = None
+        self.espo_source: str | None = None
+        self.linkedin_handle: str | None = None
+        self.is_test = False
+        self.meta: dict[str, Any] = {}
+        self._touches: list[tuple[datetime, str]] = []
+
+    def touch(self, at: datetime | None, channel: str) -> None:
+        if at:
+            self._touches.append((at, channel))
+
+    @property
+    def touch_count(self) -> int:
+        return self.sent_count + self.survey_count
+
+    @property
+    def last_touch_at(self) -> datetime | None:
+        stamps = [t for t, _ in self._touches] + ([self.last_sent_at] if self.last_sent_at else [])
+        return max(stamps) if stamps else None
+
+    @property
+    def last_touch_channel(self) -> str | None:
+        if not self._touches and not self.last_sent_at:
+            return None
+        all_t = self._touches + ([(self.last_sent_at, "email")] if self.last_sent_at else [])
+        return max(all_t, key=lambda x: x[0])[1]
+
+
+def _bump_stage(p: _Person, stage: FunnelStage) -> None:
+    current = getattr(p, "_stage", FunnelStage.audience)
+    if _STAGE_ORDER.index(stage) > _STAGE_ORDER.index(current):
+        p._stage = stage  # type: ignore[attr-defined]
+
+
+def _derive_stage(p: _Person) -> FunnelStage:
+    """Deterministic stage from accumulated signals."""
+    # Lost overrides everything except won-then-lost ambiguity — a dead/bounced
+    # human is lost even if they once held a proposal. Espo "Converted" leads
+    # are NOT lost (they became contacts/opportunities).
+    if (p.espo_status or "").lower() == "dead":
+        return FunnelStage.lost
+    if p.email_status_lost():
+        return FunnelStage.lost
+    if p.has_project or (p.espo_opp_stage and p.espo_opp_stage.lower() in _ESPO_WON_STAGES):
+        return FunnelStage.won
+    if p.espo_opp_stage and p.espo_opp_stage.lower() == _ESPO_CONSULT_STAGE:
+        return FunnelStage.consult_booked
+    if p.espo_opp_stage and p.espo_opp_stage.lower() in _ESPO_LOST_STAGES:
+        return FunnelStage.lost
+    if p.has_proposal_sent:
+        return FunnelStage.proposal_sent
+    if p.audit_completed:
+        return FunnelStage.audit_done
+    if p.survey_count or p.last_inbound_at or p.espo_opp_id:
+        return FunnelStage.engaged
+    if p.sent_count or p.has_audit:
+        return FunnelStage.lead_nurtured
+    if p.espo_lead_id or p.local_lead_id or p.email or p.espo_contact_id:
+        return FunnelStage.lead_new
+    return FunnelStage.audience
+
+
+def _email_status(p: _Person) -> FunnelEmailStatus | None:
+    if p.suppressed:
+        return FunnelEmailStatus.unsub
+    if p.unsub_count and not p.sent_count:
+        return FunnelEmailStatus.unsub
+    if p.failed_count and not p.sent_count:
+        return FunnelEmailStatus.bounced
+    if p.sent_count:
+        return FunnelEmailStatus.ok
+    return None
+
+
+# bind helpers used by _derive_stage without polluting the class signature
+def _email_status_lost(self: _Person) -> bool:
+    st = _email_status(self)
+    return st in (FunnelEmailStatus.bounced, FunnelEmailStatus.complained, FunnelEmailStatus.unsub)
+
+
+_Person.email_status_lost = _email_status_lost  # type: ignore[attr-defined]
+
+
+async def _collect_espo() -> tuple[list[dict], list[dict], list[dict]]:
+    """EspoCRM leads / opportunities / contacts — tolerant of unconfigured CRM."""
+    from app.services import espocrm_client as espo
+
+    if not espo.configured():
+        return [], [], []
+    try:
+        leads = await espo.list_all(
+            "Lead",
+            select=["id", "name", "firstName", "lastName", "emailAddress", "phoneNumber", "status", "source", "accountId", "accountName", "createdAt"],
+            max_items=25000,
+        )
+    except Exception:
+        logger.warning("funnel_state: espo Lead pull failed", exc_info=True)
+        leads = []
+    try:
+        opps = await espo.list_all(
+            "Opportunity",
+            select=["id", "name", "stage", "accountId", "accountName", "leadSource", "closeDate", "createdAt"],
+            max_items=25000,
+        )
+    except Exception:
+        logger.warning("funnel_state: espo Opportunity pull failed", exc_info=True)
+        opps = []
+    try:
+        contacts = await espo.list_all(
+            "Contact",
+            select=["id", "firstName", "lastName", "emailAddress", "accountId", "phoneNumber", "createdAt"],
+            max_items=25000,
+        )
+    except Exception:
+        logger.warning("funnel_state: espo Contact pull failed", exc_info=True)
+        contacts = []
+    return leads, opps, contacts
+
+
+async def _collect_postgres(db: Any, team_id: Any) -> dict[str, Any]:
+    """All Postgres-side funnel signals for one team."""
+    out: dict[str, Any] = {}
+
+    out["local_leads"] = (
+        await db.execute(select(Lead).where(Lead.team_id == team_id))
+    ).scalars().all()
+
+    rows = (
+        await db.execute(
+            select(
+                EmailRecipient.email,
+                EmailRecipient.status,
+                EmailRecipient.sent_at,
+                EmailRecipient.lead_id,
+                EmailCampaign.kind,
+            )
+            .join(EmailCampaign, EmailCampaign.id == EmailRecipient.campaign_id)
+            .where(EmailRecipient.team_id == team_id)
+        )
+    ).all()
+    out["recipients"] = rows
+
+    out["suppressions"] = {
+        _norm_email(r[0])
+        for r in (await db.execute(select(EmailSuppression.email).where(EmailSuppression.team_id == team_id))).all()
+        if _norm_email(r[0])
+    }
+
+    out["surveys"] = (
+        await db.execute(
+            select(SurveyResponse.recipient_id, SurveyResponse.lead_id, SurveyResponse.submitted_at)
+            .where(SurveyResponse.team_id == team_id)
+        )
+    ).all()
+
+    out["audits"] = (
+        await db.execute(select(AgencyAudit).where(AgencyAudit.team_id == team_id))
+    ).scalars().all()
+    out["proposals"] = (
+        await db.execute(select(AgencyProposal).where(AgencyProposal.team_id == team_id))
+    ).scalars().all()
+    out["projects"] = (
+        await db.execute(select(AgencyProject).where(AgencyProject.team_id == team_id))
+    ).scalars().all()
+
+    # recipient_id → email for survey linkage
+    out["recipient_emails"] = dict(
+        (await db.execute(select(EmailRecipient.id, EmailRecipient.email).where(EmailRecipient.team_id == team_id))).all()
+    )
+    return out
+
+
+async def _primary_team_id(db: Any) -> Any:
+    """Team that owns the funnel — EspoCRM records are team-agnostic, so they
+    project under the team with the most local leads (fallback: first team)."""
+    from app.models.user import Team
+
+    row = (
+        await db.execute(
+            select(Lead.team_id, func.count().label("n"))
+            .group_by(Lead.team_id)
+            .order_by(func.count().desc())
+            .limit(1)
+        )
+    ).first()
+    if row:
+        return row[0]
+    return (await db.execute(select(Team.id).order_by(Team.created_at).limit(1))).scalar()
+
+
+def _merge_person(people: dict[str, _Person], key: str, **fields: Any) -> _Person:
+    p = people.get(key)
+    if p is None:
+        p = _Person(key)
+        people[key] = p
+        p._stage = FunnelStage.audience  # type: ignore[attr-defined]
+    for k, v in fields.items():
+        if v in (None, "", []):
+            continue
+        cur = getattr(p, k, None)
+        if cur in (None, "", 0, False) or k in ("sent_count", "failed_count", "unsub_count", "survey_count"):
+            if isinstance(v, int) and not isinstance(cur, int):
+                setattr(p, k, getattr(p, k, 0) + v)
+            else:
+                setattr(p, k, v)
+    return p
+
+
+def _apply_espo(people: dict[str, _Person], leads: list[dict], opps: list[dict], contacts: list[dict]) -> None:
+    """Fold EspoCRM records into the person graph.
+
+    Leads/contacts key on email when present, else ``espo:<id>``. Opps attach
+    via accountId when possible, else become their own person rows.
+    """
+    # accountId → person key from leads/contacts
+    account_to_key: dict[str, str] = {}
+
+    for c in contacts:
+        email = _norm_email(c.get("emailAddress"))
+        key = _person_key(email=email, espo_lead_id=None, handle=None) if email else f"espo:{c.get('id')}"
+        name = " ".join(p for p in (c.get("firstName"), c.get("lastName")) if p) or c.get("name")
+        p = _merge_person(
+            people,
+            key,
+            display_name=name or None,
+            email=email,
+            phone=c.get("phoneNumber"),
+            espo_contact_id=c.get("id"),
+            espo_account_id=c.get("accountId"),
+            first_seen_at=c.get("createdAt"),
+        )
+        p.espo_status = p.espo_status or "Contact"
+        if c.get("accountId"):
+            account_to_key.setdefault(str(c["accountId"]), key)
+
+    for lead in leads:
+        email = _norm_email(lead.get("emailAddress"))
+        lid = lead.get("id")
+        key = _person_key(email=email, espo_lead_id=lid, handle=None)
+        name = lead.get("name") or " ".join(p for p in (lead.get("firstName"), lead.get("lastName")) if p)
+        status = str(lead.get("status") or "")
+        p = _merge_person(
+            people,
+            key,
+            display_name=name or None,
+            email=email,
+            phone=lead.get("phoneNumber"),
+            espo_lead_id=lid,
+            espo_account_id=lead.get("accountId"),
+            source=lead.get("source"),
+            first_seen_at=lead.get("createdAt"),
+        )
+        if status:
+            p.espo_status = status
+        if status.lower() in ("dead",):
+            _bump_stage(p, FunnelStage.lost)
+        elif status.lower() not in ("new", ""):
+            _bump_stage(p, FunnelStage.lead_nurtured)
+        if lead.get("accountId"):
+            account_to_key.setdefault(str(lead["accountId"]), key)
+        if email and _is_reserved_or_test(email, name, {"source": lead.get("source")}):
+            p.is_test = True
+
+    for opp in opps:
+        oid = opp.get("id")
+        stage = str(opp.get("stage") or "")
+        account_id = str(opp.get("accountId") or "")
+        key = account_to_key.get(account_id) if account_id else None
+        if key is None:
+            # Unlinked opportunity — its own funnel entity.
+            key = f"espo-opp:{oid}"
+            _merge_person(people, key, display_name=opp.get("name"), source=opp.get("leadSource"), first_seen_at=opp.get("createdAt"))
+        p = people[key]
+        p.espo_opp_id = oid
+        p.espo_opp_stage = stage or p.espo_opp_stage
+        p.espo_account_id = p.espo_account_id or (opp.get("accountId"))
+        if stage.lower() in _ESPO_WON_STAGES:
+            _bump_stage(p, FunnelStage.won)
+        elif stage.lower() in _ESPO_LOST_STAGES:
+            _bump_stage(p, FunnelStage.lost)
+        elif stage.lower() == _ESPO_CONSULT_STAGE:
+            _bump_stage(p, FunnelStage.consult_booked)
+        elif stage:
+            _bump_stage(p, FunnelStage.engaged)
+
+
+def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
+    """Fold local Postgres funnel signals into the same person graph."""
+    recipient_id_to_email: dict[Any, str] = pg.get("recipient_emails") or {}
+    suppressions: set[str] = pg.get("suppressions") or set()
+
+    for lead in pg["local_leads"]:
+        email = _norm_email(lead.email)
+        meta = lead.meta_data or {}
+        handle = meta.get("linkedin_url") or meta.get("linkedin") or meta.get("vanity")
+        key = _person_key(email=email, espo_lead_id=meta.get("espo_lead_id"), handle=handle)
+        p = _merge_person(
+            people,
+            key,
+            display_name=lead.name,
+            email=email,
+            phone=meta.get("phone"),
+            espo_lead_id=meta.get("espo_lead_id"),
+            local_lead_id=lead.id,
+            source=str(getattr(lead.source, "value", lead.source) or "") or None,
+            utm_source=meta.get("utm_source"),
+            utm_medium=meta.get("utm_medium"),
+            utm_campaign=meta.get("utm_campaign"),
+            first_seen_at=lead.created_at,
+            linkedin_handle=str(handle) if handle else None,
+        )
+        if email and email in suppressions:
+            p.suppressed = True
+        if _is_reserved_or_test(email, lead.name, meta):
+            p.is_test = True
+        _bump_stage(p, FunnelStage.lead_new)
+
+    # email_recipients → nurture/touch signals keyed by email (and lead_id)
+    lead_id_to_key: dict[Any, str] = {p.local_lead_id: k for k, p in people.items() if p.local_lead_id}
+    for row in pg["recipients"]:
+        # row: (email, status, sent_at, lead_id, kind)
+        email, status, sent_at, lead_id, kind = row
+        email_n = _norm_email(email)
+        key = None
+        if lead_id and lead_id in lead_id_to_key:
+            key = lead_id_to_key[lead_id]
+        if key is None and email_n:
+            key = f"email:{email_n}"
+            if key not in people:
+                people[key] = _Person(key)
+                people[key]._stage = FunnelStage.audience  # type: ignore[attr-defined]
+        if key is None:
+            continue
+        p = people[key]
+        if email_n and not p.email:
+            p.email = email_n
+            p.has_email = True
+        status_v = getattr(status, "value", status)
+        if status_v == "sent":
+            p.sent_count += 1
+            p.touch(sent_at, "email")
+            p.last_sent_at = max(p.last_sent_at, sent_at) if p.last_sent_at and sent_at else (sent_at or p.last_sent_at)
+            _bump_stage(p, FunnelStage.lead_nurtured)
+        elif status_v == "failed":
+            p.failed_count += 1
+        elif status_v == "unsubscribed":
+            p.unsub_count += 1
+        elif status_v == "skipped_suppressed":
+            p.suppressed = True
+        lane = getattr(kind, "value", kind)
+        if lane == "survey":
+            p.meta.setdefault("lanes", set()).add("survey")
+        else:
+            p.meta.setdefault("lanes", set()).add("drip")
+
+    # survey_responses → engagement + inbound
+    for recipient_id, lead_id, submitted_at in pg["surveys"]:
+        key = None
+        if recipient_id and recipient_id in recipient_id_to_email:
+            em = _norm_email(recipient_id_to_email[recipient_id])
+            key = f"email:{em}" if em else None
+        if key is None and lead_id and lead_id in lead_id_to_key:
+            key = lead_id_to_key[lead_id]
+        if key is None or key not in people:
+            continue
+        p = people[key]
+        p.survey_count += 1
+        p.last_inbound_at = max(p.last_inbound_at, submitted_at) if p.last_inbound_at and submitted_at else (submitted_at or p.last_inbound_at)
+        p.touch(submitted_at, "survey")
+        _bump_stage(p, FunnelStage.engaged)
+
+    for audit in pg["audits"]:
+        keys = _person_keys_for(p=people, lead_id=audit.lead_id, espo_lead_id=audit.espo_lead_id, email=None)
+        for key in keys:
+            p = people[key]
+            p.has_audit = True
+            if getattr(audit.status, "value", audit.status) == "completed":
+                p.audit_completed = True
+                p.touch(audit.completed_at or audit.created_at, "audit")
+                _bump_stage(p, FunnelStage.audit_done)
+            else:
+                _bump_stage(p, FunnelStage.lead_nurtured)
+
+    for prop in pg["proposals"]:
+        keys = _person_keys_for(p=people, lead_id=prop.lead_id, espo_lead_id=prop.espo_lead_id, email=_norm_email(prop.recipient_email))
+        for key in keys:
+            p = people[key]
+            if getattr(prop.status, "value", prop.status) == "sent":
+                p.has_proposal_sent = True
+                p.touch(prop.sent_at or prop.created_at, "proposal")
+                _bump_stage(p, FunnelStage.proposal_sent)
+
+    for proj in pg["projects"]:
+        keys = _person_keys_for(p=people, lead_id=proj.lead_id, espo_lead_id=proj.espo_lead_id, email=_norm_email(proj.client_email))
+        for key in keys:
+            p = people[key]
+            p.has_project = True
+            p.touch(proj.created_at, "project")
+            _bump_stage(p, FunnelStage.won)
+
+
+def _person_keys_for(*, p: dict[str, _Person], lead_id: Any, espo_lead_id: str | None, email: str | None) -> list[str]:
+    """Resolve which accumulated person(s) an agency row belongs to."""
+    keys: list[str] = []
+    lid_to_key = {v.local_lead_id: k for k, v in p.items() if v.local_lead_id}
+    espo_to_key = {v.espo_lead_id: k for k, v in p.items() if v.espo_lead_id}
+    if lead_id and lead_id in lid_to_key:
+        keys.append(lid_to_key[lead_id])
+    if espo_lead_id and espo_lead_id in espo_to_key:
+        keys.append(espo_to_key[espo_lead_id])
+    if email:
+        keys.append(f"email:{email}")
+    # dedupe, keep only existing
+    seen, out = set(), []
+    for k in keys:
+        if k in p and k not in seen:
+            seen.add(k)
+            out.append(k)
+    return out
+
+
+def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
+    stage = _derive_stage(p)
+    email_status = _email_status(p)
+    lanes = p.meta.get("lanes") or set()
+    if p.suppressed or email_status in (FunnelEmailStatus.unsub, FunnelEmailStatus.bounced):
+        marketing_ok = False
+    else:
+        marketing_ok = True
+    do_not_contact = bool(p.suppressed) or (email_status == FunnelEmailStatus.unsub)
+    return {
+        "team_id": team_id,
+        "person_key": p.person_key,
+        "display_name": p.display_name,
+        "email": p.email,
+        "phone": p.phone,
+        "espo_lead_id": p.espo_lead_id,
+        "espo_contact_id": p.espo_contact_id,
+        "espo_account_id": p.espo_account_id,
+        "espo_opp_id": p.espo_opp_id,
+        "local_lead_id": p.local_lead_id,
+        "stage": stage.value,
+        "pipeline_stage": p.espo_opp_stage,
+        "source": p.source or p.espo_source,
+        "utm_source": p.utm_source,
+        "utm_medium": p.utm_medium,
+        "utm_campaign": p.utm_campaign,
+        "has_email": bool(p.email),
+        "email_status": email_status.value if email_status else None,
+        "linkedin_reachable": bool(p.linkedin_handle) or (not p.email and bool(p.espo_lead_id)),
+        "marketing_ok": marketing_ok,
+        "do_not_contact": do_not_contact,
+        "touch_count": p.touch_count,
+        "last_touch_at": p.last_touch_at,
+        "last_touch_channel": p.last_touch_channel,
+        "last_inbound_at": p.last_inbound_at,
+        "first_seen_at": _parse_dt(p.first_seen_at) or _now(),
+        "nurture_lane": ("survey" if "survey" in lanes else "drip" if "drip" in lanes else "none"),
+        "nurture_step": min(p.sent_count, 2**31 - 1),
+        "nurture_next_due": None,
+        "nurture_done": stage in (FunnelStage.won, FunnelStage.lost),
+        "is_test": p.is_test,
+        "meta_data": {k: (sorted(v) if isinstance(v, set) else v) for k, v in p.meta.items()},
+    }
+
+
+async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any]:
+    """Rebuild funnel_persons for a team (default: primary team) and write
+    today's stage snapshot. Returns counts for the caller to log."""
+    factory = session_factory or async_session_maker
+    espo_leads, espo_opps, espo_contacts = await _collect_espo()
+
+    async with factory() as db:
+        tid = team_id or await _primary_team_id(db)
+        pg = await _collect_postgres(db, tid)
+
+        people: dict[str, _Person] = {}
+        _apply_espo(people, espo_leads, espo_opps, espo_contacts)
+        _apply_postgres(people, pg)
+
+        rows = [_finalize(p, tid) for p in people.values()]
+        now = _now()
+        for r in rows:
+            r["created_at"] = now
+            r["updated_at"] = now
+            r["stage_entered_at"] = now
+
+        if rows:
+            stmt = pg_insert(FunnelPerson).values(rows)
+            stmt = stmt.on_conflict_do_update(
+                constraint="uq_funnel_persons_team_key",
+                set_={
+                    "display_name": stmt.excluded.display_name,
+                    "email": stmt.excluded.email,
+                    "phone": stmt.excluded.phone,
+                    "espo_lead_id": stmt.excluded.espo_lead_id,
+                    "espo_contact_id": stmt.excluded.espo_contact_id,
+                    "espo_account_id": stmt.excluded.espo_account_id,
+                    "espo_opp_id": stmt.excluded.espo_opp_id,
+                    "local_lead_id": stmt.excluded.local_lead_id,
+                    "stage": stmt.excluded.stage,
+                    "pipeline_stage": stmt.excluded.pipeline_stage,
+                    "source": stmt.excluded.source,
+                    "utm_source": stmt.excluded.utm_source,
+                    "utm_medium": stmt.excluded.utm_medium,
+                    "utm_campaign": stmt.excluded.utm_campaign,
+                    "has_email": stmt.excluded.has_email,
+                    "email_status": stmt.excluded.email_status,
+                    "linkedin_reachable": stmt.excluded.linkedin_reachable,
+                    "marketing_ok": stmt.excluded.marketing_ok,
+                    "do_not_contact": stmt.excluded.do_not_contact,
+                    "touch_count": stmt.excluded.touch_count,
+                    "last_touch_at": stmt.excluded.last_touch_at,
+                    "last_touch_channel": stmt.excluded.last_touch_channel,
+                    "last_inbound_at": stmt.excluded.last_inbound_at,
+                    "first_seen_at": stmt.excluded.first_seen_at,
+                    "nurture_lane": stmt.excluded.nurture_lane,
+                    "nurture_step": stmt.excluded.nurture_step,
+                    "nurture_next_due": stmt.excluded.nurture_next_due,
+                    "nurture_done": stmt.excluded.nurture_done,
+                    "is_test": stmt.excluded.is_test,
+                    "meta_data": stmt.excluded.meta_data,
+                    "updated_at": now,
+                },
+            )
+            await db.execute(stmt)
+
+        counts = await write_stage_snapshot(db, tid, date.today())
+        await db.commit()
+
+    by_stage: dict[str, int] = defaultdict(int)
+    for r in rows:
+        by_stage[r["stage"]] += 1
+    return {
+        "team_id": str(tid),
+        "persons": len(rows),
+        "by_stage": dict(by_stage),
+        "snapshot": counts,
+        "espo": {"leads": len(espo_leads), "opps": len(espo_opps), "contacts": len(espo_contacts)},
+    }
+
+
+async def write_stage_snapshot(db: Any, team_id: Any, day: date) -> dict[str, int]:
+    """Materialize today's per-stage headcounts + conversion vs prior day."""
+    stage_counts = dict(
+        (await db.execute(
+            select(FunnelPerson.stage, func.count())
+            .where(FunnelPerson.team_id == team_id)
+            .group_by(FunnelPerson.stage)
+        )).all()
+    )
+    stage_counts = {getattr(s, "value", s): c for s, c in stage_counts.items()}
+
+    prev_rows = (
+        await db.execute(
+            select(FunnelStageSnapshot.stage, FunnelStageSnapshot.persons)
+            .where(FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day)
+            .order_by(FunnelStageSnapshot.snapshot_date.desc())
+            .limit(len(_STAGE_ORDER) * 30)
+        )
+    ).all()
+    # latest snapshot date's counts
+    prev: dict[str, int] = {}
+    if prev_rows:
+        latest_day = (
+            await db.execute(
+                select(func.max(FunnelStageSnapshot.snapshot_date)).where(
+                    FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day
+                )
+            )
+        ).scalar()
+        if latest_day:
+            prev = {
+                getattr(s, "value", s): c
+                for s, c in (
+                    await db.execute(
+                        select(FunnelStageSnapshot.stage, FunnelStageSnapshot.persons).where(
+                            FunnelStageSnapshot.team_id == team_id,
+                            FunnelStageSnapshot.snapshot_date == latest_day,
+                        )
+                    )
+                ).all()
+            }
+
+    # Exclusive stages make raw stage-to-stage ratios meaningless (a person at
+    # audit_done is not also counted at engaged). Conversion is therefore
+    # cumulative: conv into stage S = persons at stage >= S / persons at
+    # stage >= previous stage. ``lost`` is terminal-negative — excluded from
+    # the progression ladder entirely.
+    progression = [s for s in _STAGE_ORDER if s is not FunnelStage.lost]
+    order_index = {s.value: i for i, s in enumerate(progression)}
+    cumulative: dict[str, int] = {}
+    running = 0
+    for s in reversed(progression):
+        running += int(stage_counts.get(s.value, 0))
+        cumulative[s.value] = running
+
+    written = 0
+    for stage in _STAGE_ORDER:
+        count = int(stage_counts.get(stage.value, 0))
+        conv = None
+        if stage in progression:
+            idx = order_index[stage.value]
+            if idx > 0:
+                prev_stage = progression[idx - 1]
+                prev_cum = cumulative[prev_stage.value]
+                conv = round(cumulative[stage.value] / prev_cum, 4) if prev_cum else None
+        prev_count = int(prev.get(stage.value, 0))
+        meta = {"prev_day_count": prev_count} if prev_count else {}
+        stmt = pg_insert(FunnelStageSnapshot).values(
+            team_id=team_id,
+            snapshot_date=day,
+            stage=stage.value,
+            persons=count,
+            conv_from_prev=conv,
+            meta=meta,
+            created_at=_now(),
+        )
+        stmt = stmt.on_conflict_do_update(
+            constraint="uq_funnel_stage_snapshots_day",
+            set_={"persons": count, "conv_from_prev": conv, "meta": meta},
+        )
+        await db.execute(stmt)
+        written += 1
+    return {"stages": written, "date": day.isoformat()}
