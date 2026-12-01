@@ -577,6 +577,89 @@ def _decision_status(d: BrainDecision, outcome: dict[str, Any]) -> FunnelDecisio
     return FunnelDecisionStatus.done
 
 
+# ── Human-friendly funnel-channel text ────────────────────────────────
+
+_KIND_LABEL = {
+    "nurture_wave": "nurture emails",
+    "suppression_add": "bounce suppressions",
+    "segment_sync": "CRM segment sync",
+    "human_gate": "approval needed",
+    "escalate": "needs attention",
+}
+
+_STAGE_LABEL = {
+    "audience": "followers",
+    "lead_new": "new leads",
+    "lead_nurtured": "in nurture",
+    "engaged": "engaged",
+    "audit_done": "audits done",
+    "proposal_sent": "proposals sent",
+    "consult_booked": "consults booked",
+    "won": "won",
+    "lost": "lost",
+}
+
+_COHORT_LABEL = {
+    "proposal_stuck": "proposals stuck in draft",
+    "audit_stuck": "audits stuck",
+    "linkedin_only": "LinkedIn-only leads",
+    "nurture_due": "nurture follow-ups due",
+    "drip_due": "first-touch emails due",
+    "booking_silent": "post-audit silence follow-ups",
+    "won_lifecycle": "won-client lifecycle",
+    "send_silence": "email engine silence",
+    "survey_pending": "stuck survey sends",
+    "unsub_bounce_spike": "bounced addresses",
+}
+
+
+def _approval_text(proposed: list[BrainDecision], today: Any) -> str:
+    lines = [f"Funnel brain — {len(proposed)} thing(s) need your call ({today.isoformat()}):"]
+    for d in proposed:
+        what = _COHORT_LABEL.get(d.cohort, d.cohort or "general")
+        lines.append(f"• {what} — {d.reason}")
+    lines.append("\nThese stay queued until you action them — nothing happens automatically.")
+    return "\n".join(lines)[:3500]
+
+
+def _summary_text(
+    snap: FunnelSnapshot,
+    decisions: list[BrainDecision],
+    outcomes: dict[str, dict[str, Any]],
+    written: int,
+    today: Any,
+) -> str:
+    total = sum(snap.stage_counts.values())
+    top = sorted(snap.stage_counts.items(), key=lambda kv: -kv[1])
+    parts = [f"{v} {_STAGE_LABEL.get(k, k)}" for k, v in top if v][:5]
+    lines = [
+        f"Funnel check ({today.isoformat()})",
+        f"{total} people in the funnel" + (f" — {', '.join(parts)}" if parts else ""),
+    ]
+    if decisions and decisions[0].kind != "no_op":
+        lines.append(f"The brain logged {len(decisions)} decision(s).")
+    # Dispatch receipts — what the executors actually did.
+    for kind, oc in outcomes.items():
+        if not oc.get("ok"):
+            continue
+        res = oc.get("result") or {}
+        if kind == "nurture_wave":
+            sent = res.get("sent", 0)
+            scanned = res.get("scanned", 0)
+            lines.append(
+                f"Nurture sweep: checked {scanned}, sent {sent}"
+                + (" — nothing was due today" if not sent else "")
+            )
+        elif kind == "suppression_add":
+            lines.append(f"Suppressions: added {res.get('added', 0)} bounced address(es)")
+        elif kind == "segment_sync":
+            rc = res.get("rc", "?")
+            lines.append(f"CRM sync: {'done' if rc == 0 else f'finished with issues (rc={rc})'}")
+    if not outcomes:
+        lines.append("Nothing new to dispatch — all decisions already logged today." if not written else "Nothing dispatched.")
+    return "\n".join(lines)[:3500]
+
+
 async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
     """One team's daily sweep: collect → dedupe → decide → journal → log."""
     team_id = team.id
@@ -667,53 +750,23 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — journal must never break the sweep
         logger.warning("funnel_brain journal failed for team %s", team_id, exc_info=True)
 
-    # Funnel channel: one consolidated ops alert for new human-gate
-    # proposals, plus a compact daily sweep summary. Both go to the
-    # dedicated "funnel" severity (Telegram cloudless-funnel channel +
-    # ntfy cloudless-funnel topic); fingerprint dedup silences repeats.
+    # Funnel channel: friendly plain-language updates — approval requests,
+    # dispatch failures, receipts, and a daily summary. "funnel" severity
+    # routes to the Cloudless Funnel TG channel + cloudless-funnel ntfy
+    # topic; fingerprint dedup silences repeats.
     try:
         from app.services.slack_notifications import send_telegram_alert
 
         if proposed:
-            lines = [f"Funnel brain — {len(proposed)} decision(s) need approval ({today.isoformat()}):"]
-            for d in proposed:
-                lines.append(f"• [{d.kind}] {d.cohort or '-'} — {d.reason}")
-            await send_telegram_alert("funnel", "\n".join(lines)[:3500])
+            await send_telegram_alert("funnel", _approval_text(proposed, today))
         if outcomes and any(not v.get("ok") for v in outcomes.values()):
             errs = [k for k, v in outcomes.items() if not v.get("ok")]
-            await send_telegram_alert(
-                "funnel",
-                f"Funnel brain dispatch failed ({today.isoformat()}): {', '.join(errs)}\n"
-                + "\n".join(f"• {k}: {outcomes[k].get('error', '?')[:200]}" for k in errs),
-            )
+            lines = [f"Funnel brain — something failed during today's sweep ({today.isoformat()}):"]
+            for k in errs:
+                lines.append(f"• {_KIND_LABEL.get(k, k)}: {outcomes[k].get('error', 'unknown error')[:200]}")
+            await send_telegram_alert("funnel", "\n".join(lines))
         if dispatch_enabled:
-            top = sorted(snap.stage_counts.items(), key=lambda kv: -kv[1])[:4]
-            lines = [
-                f"Funnel brain sweep {today.isoformat()} — {sum(snap.stage_counts.values())} persons "
-                f"({', '.join(f'{k}={v}' for k, v in top)}), "
-                f"{len(decisions)} decisions",
-            ]
-            # Dispatch receipts — what the executors actually did, not just
-            # that they were called.
-            for kind, oc in outcomes.items():
-                if not oc.get("ok"):
-                    continue
-                res = oc.get("result") or {}
-                if kind == "nurture_wave":
-                    lines.append(
-                        f"• nurture: scanned={res.get('scanned', 0)} sent={res.get('sent', 0)} "
-                        f"skipped={res.get('skipped', 0)} rolled={res.get('rolled', 0)}"
-                    )
-                elif kind == "suppression_add":
-                    lines.append(f"• suppressions: +{res.get('added', 0)} of {res.get('candidates', 0)} bounced")
-                elif kind == "segment_sync":
-                    lines.append(f"• segment sync: mautic_sync rc={res.get('rc', '?')}")
-                else:
-                    lines.append(f"• {kind}: ok")
-            if not outcomes:
-                note = "dispatched: none" if written else "all decisions already logged today (deduped)"
-                lines.append(note)
-            await send_telegram_alert("funnel", "\n".join(lines)[:3500])
+            await send_telegram_alert("funnel", _summary_text(snap, decisions, outcomes, written, today))
     except Exception:  # noqa: BLE001 — alerting must never break the sweep
         logger.warning("funnel_brain funnel-channel alert failed for team %s", team_id, exc_info=True)
 

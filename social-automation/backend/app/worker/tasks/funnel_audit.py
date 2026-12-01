@@ -89,8 +89,8 @@ def run_funnel_audit() -> dict:
 
     if rc == 0:
         run_async(_post(f":funnel_with_coins: *Weekly funnel audit*\n```\n{body}\n```", alert=False))
-        run_async(_post_funnel(f"Weekly funnel audit\n```\n{body}\n```"))
+        run_async(_post_funnel(f"Weekly funnel audit\n\n{body}"))
         return {"status": "ok", "rc": rc}
     run_async(_post(f":rotating_light: *Funnel audit* exit {rc} — broken stage detected\n```\n{body}\n```", alert=True))
-    run_async(_post_funnel(f"FUNNEL AUDIT BROKEN — exit {rc}\n```\n{body}\n```"))
+    run_async(_post_funnel(f"Funnel audit found a broken stage (exit {rc})\n\n{body}"))
     return {"status": "broken-stage", "rc": rc}
