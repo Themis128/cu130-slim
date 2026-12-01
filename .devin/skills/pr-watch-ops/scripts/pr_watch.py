@@ -152,12 +152,15 @@ def main() -> int:
         "--json", "number,title,additions,deletions,changedFiles,mergedAt",
     )
     cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+    # Verified false positives: empty merges where the same change landed via
+    # a sibling PR moments earlier (checked against master).
+    verified_empty = {2933}
     for m in merged:
         try:
             when = datetime.fromisoformat(m["mergedAt"].replace("Z", "+00:00"))
         except (KeyError, ValueError):
             continue
-        if m.get("changedFiles") == 0 and when >= cutoff:
+        if m.get("changedFiles") == 0 and when >= cutoff and m["number"] not in verified_empty:
             print(f"EMPTY-MERGE #{m['number']} {m['title'][:60]} — verify the work actually landed")
             actionable.append(f"#{m['number']} merged with 0 changed files (possible rebuild wipe)")
 
