@@ -52,3 +52,70 @@ async def test_post_arms(monkeypatch):
     SN.post_digest_text_to_slack.assert_awaited_once()
     monkeypatch.setattr(SN, "post_alert_to_slack", AsyncMock(side_effect=Exception("down")))
     await FA._post("failsafe", alert=True)  # exception swallowed
+
+
+class _FakeResult:
+    def __init__(self, team):
+        self._team = team
+
+    def scalars(self):
+        return SimpleNamespace(first=lambda: self._team)
+
+
+class _FakeSession:
+    def __init__(self, team=None, fail=False):
+        self._team = team
+        self._fail = fail
+        self.added = []
+        self.committed = False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, _query):
+        if self._fail:
+            raise RuntimeError("db down")
+        return _FakeResult(self._team)
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    async def commit(self):
+        self.committed = True
+
+
+def _patch_session_factory(monkeypatch, session):
+    import app.worker._async as _WA
+
+    monkeypatch.setattr(_WA, "get_session_factory", lambda: lambda: session)
+
+
+async def test_audit_row_writes_log(monkeypatch):
+    team = SimpleNamespace(id="team-1")
+    session = _FakeSession(team=team)
+    _patch_session_factory(monkeypatch, session)
+    await FA._audit_row("ok", 0)
+    assert session.committed is True
+    assert len(session.added) == 1
+    row = session.added[0]
+    assert row.action == "funnel-audit"
+    assert row.resource_type == "sweep"
+    assert row.detail == "status=ok rc=0"
+    assert row.meta == {"status": "ok", "rc": 0}
+
+
+async def test_audit_row_no_team_returns(monkeypatch):
+    session = _FakeSession(team=None)
+    _patch_session_factory(monkeypatch, session)
+    await FA._audit_row("ok", 0)
+    assert session.added == []
+    assert session.committed is False
+
+
+async def test_audit_row_db_error_swallowed(monkeypatch):
+    session = _FakeSession(fail=True)
+    _patch_session_factory(monkeypatch, session)
+    await FA._audit_row("broken-stage", 1)  # exception path logs, does not raise
