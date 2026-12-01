@@ -317,7 +317,8 @@ async def test_cap_skipped_candidate_stays_unscored(monkeypatch):
     fresh = _row_cand(platform="linkedin", post_id="li-capped-1")
     _use_db(monkeypatch, _DB([[fresh], [], [], [], []]))
     monkeypatch.setattr(
-        SVC, "queue_engagement",
+        SVC,
+        "queue_engagement",
         AsyncMock(return_value={"skipped": "daily cap 30 reached", "queued_for_tomorrow": True}),
     )
     _patch_actors(monkeypatch, {})
@@ -467,9 +468,7 @@ async def test_gated_repost_pinged_once(monkeypatch):
     slack = _patch_alerts(monkeypatch)
     _patch_actors(monkeypatch, {})
     repost = _row_action(platform="linkedin", action="repost", status="pending_human_gate")
-    notified = _row_action(
-        platform="linkedin", action="repost", status="pending_human_gate", target_author="n", meta_data={"gate_notified": "1"}
-    )
+    notified = _row_action(platform="linkedin", action="repost", status="pending_human_gate", target_author="n", meta_data={"gate_notified": "1"})
     _use_db(monkeypatch, _DB([[], [], [], [repost, notified], [], [], []]))
     await ENG._run(5)
     assert slack.await_count == 1  # only the un-notified repost pings
@@ -1402,6 +1401,7 @@ async def test_tiers_replied_author_becomes_high_and_marks_prospect(monkeypatch)
     """Inbound reciprocity: an author who commented on OUR posts
     (commenter_text reply rows) earns the 'high' tier even without our
     outbound volume, and their registry row records engaged_back."""
+
     def c(handle, tier, **kw):
         base = dict(author_handle=handle, connection_tier=tier, in_crm=False, is_connection=False, is_followed=False)
         base.update(kw)

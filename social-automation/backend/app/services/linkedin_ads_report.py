@@ -526,10 +526,7 @@ def build_report_text(m: CampaignMetrics, prev: AdCampaignSnapshot | None, end_d
         else:
             size = aud.get("size") or 0
             status = (aud.get("status") or "unknown").upper()
-            lines.append(
-                f"*Matched audience ({aud['name']}):* {size:,} members — {status}"
-                + (" (matching may still be processing)" if size == 0 else "")
-            )
+            lines.append(f"*Matched audience ({aud['name']}):* {size:,} members — {status}" + (" (matching may still be processing)" if size == 0 else ""))
 
     lines.append("")
     # Pace + card safety insight

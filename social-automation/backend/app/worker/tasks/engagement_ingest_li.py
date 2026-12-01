@@ -395,6 +395,7 @@ async def _warmup(count: int = 0, posts_per: int = 0) -> dict:
     ENGAGE_WARMUP_POSTS (defaults 8 / 3).
     """
     import os
+
     count = count or int(os.environ.get("ENGAGE_WARMUP_PROSPECTS", "8"))
     posts_per = posts_per or int(os.environ.get("ENGAGE_WARMUP_POSTS", "3"))
     import json as js

@@ -323,10 +323,7 @@ async def _warm_note(p) -> str:
         snip = re.sub(r"(#\S+|https?://\S+)", "", post_text)
         snip = re.sub(r"\s+", " ", snip).strip()[:48].rsplit(" ", 1)[0].strip(' .,!?"“”')
         if len(snip.split()) >= 3:
-            note = (
-                f'{greet} — enjoyed your post about "{snip}…". '
-                "I help Greek SMBs run their whole digital presence — happy to connect."
-            )
+            note = f'{greet} — enjoyed your post about "{snip}…". I help Greek SMBs run their whole digital presence — happy to connect.'
             if len(note) <= _NOTE_MAX:
                 return note
     # Personalised greeting alone beats the anonymous default.
@@ -378,11 +375,9 @@ async def _check_accepted() -> list:
                 .scalars()
                 .all()
             )
-            probes = [
-                (p.id, p.profile_slug)
-                for p in pending
-                if (p.signals or {}).get("invited_at") and not (p.signals or {}).get("accepted_at")
-            ][: _ACCEPT_PROBE_MAX]
+            probes = [(p.id, p.profile_slug) for p in pending if (p.signals or {}).get("invited_at") and not (p.signals or {}).get("accepted_at")][
+                :_ACCEPT_PROBE_MAX
+            ]
     except Exception as exc:
         logger.warning("acceptance check failed: %s", exc)
         return []
@@ -464,17 +459,13 @@ async def funnel_stats() -> dict:
             day_ago = datetime.now(UTC) - timedelta(hours=24)
             for row in (
                 await db.execute(
-                    select(EngagementAction.action, EngagementAction.status, func.count()).group_by(
-                        EngagementAction.action, EngagementAction.status
-                    )
+                    select(EngagementAction.action, EngagementAction.status, func.count()).group_by(EngagementAction.action, EngagementAction.status)
                 )
             ).all():
                 stats[f"actions.{row[0]}.{row[1]}"] = row[2]
             stats["acted_24h"] = (
                 await db.execute(
-                    select(func.count()).select_from(EngagementAction).where(
-                        EngagementAction.status == "acted", EngagementAction.acted_at > day_ago
-                    )
+                    select(func.count()).select_from(EngagementAction).where(EngagementAction.status == "acted", EngagementAction.acted_at > day_ago)
                 )
             ).scalar() or 0
             # top failure reasons — the funnel's leaks, named
@@ -611,11 +602,7 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         except Exception as exc:
             logger.warning("invite scrape failed for %r: %s", keyword, exc)
             continue
-        candidates = [
-            s
-            for s in slugs
-            if s not in sent_set and s not in sent and s not in tried and _cold_fit(s)
-        ]
+        candidates = [s for s in slugs if s not in sent_set and s not in sent and s not in tried and _cold_fit(s)]
         if not candidates:
             continue
         slug = candidates[0]

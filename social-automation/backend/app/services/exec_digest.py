@@ -119,10 +119,7 @@ async def build_exec_digest() -> FunnelReport:
         ).all()
         failed_posts = (
             await db.execute(
-                select(Post.id, Post.failure_reason)
-                .where(Post.status == PostStatus.FAILED, Post.updated_at >= since)
-                .order_by(Post.updated_at.desc())
-                .limit(8)
+                select(Post.id, Post.failure_reason).where(Post.status == PostStatus.FAILED, Post.updated_at >= since).order_by(Post.updated_at.desc()).limit(8)
             )
         ).all()
         stale_locks = (
@@ -133,11 +130,7 @@ async def build_exec_digest() -> FunnelReport:
                 )
             )
         ).scalar() or 0
-        queue_state = (
-            await db.execute(
-                select(PublishQueue.status, func.count()).group_by(PublishQueue.status)
-            )
-        ).all()
+        queue_state = (await db.execute(select(PublishQueue.status, func.count()).group_by(PublishQueue.status))).all()
 
     real_failed = [(p, e) for s, p, e in target_rows if s == "failed"]
     skip_classes: dict[str, int] = {}
@@ -154,8 +147,7 @@ async def build_exec_digest() -> FunnelReport:
     if skip_classes:
         report.line(
             "Guarded skips (24h) — not failures",
-            f"• {sum(skip_classes.values())} total: "
-            + ", ".join(f"{k} {v}" for k, v in sorted(skip_classes.items(), key=lambda kv: -kv[1])),
+            f"• {sum(skip_classes.values())} total: " + ", ".join(f"{k} {v}" for k, v in sorted(skip_classes.items(), key=lambda kv: -kv[1])),
         )
     if not real_failed and not failed_posts and not skip_classes:
         report.line("Publish failures (24h)", "• none — clean window")
@@ -183,9 +175,7 @@ async def build_exec_digest() -> FunnelReport:
     async with async_session_maker() as db:
         consult = (
             await db.execute(
-                select(utm_src, func.count())
-                .where(WebAnalyticsEvent.occurred_at >= since, WebAnalyticsEvent.path.like("%consultation%"))
-                .group_by(utm_src)
+                select(utm_src, func.count()).where(WebAnalyticsEvent.occurred_at >= since, WebAnalyticsEvent.path.like("%consultation%")).group_by(utm_src)
             )
         ).all()
         bookings = (
@@ -249,8 +239,9 @@ async def build_exec_digest() -> FunnelReport:
         ).all()
         spend_rows = (
             await db.execute(
-                select(func.sum(AdDailyMetric.spend_eur), func.sum(AdDailyMetric.leads), func.sum(AdDailyMetric.clicks))
-                .where(AdDailyMetric.day >= (now - timedelta(days=1)).date())
+                select(func.sum(AdDailyMetric.spend_eur), func.sum(AdDailyMetric.leads), func.sum(AdDailyMetric.clicks)).where(
+                    AdDailyMetric.day >= (now - timedelta(days=1)).date()
+                )
             )
         ).one()
 
@@ -274,9 +265,7 @@ async def build_exec_digest() -> FunnelReport:
     )
 
     n_fail = len(real_failed) + len(failed_posts)
-    report.subject = report.subject.format(d=day) + (
-        f" · {len(pub_rows)} published · {n_fail} failed · {lead_total} leads"
-    )
+    report.subject = report.subject.format(d=day) + (f" · {len(pub_rows)} published · {n_fail} failed · {lead_total} leads")
     return report
 
 
