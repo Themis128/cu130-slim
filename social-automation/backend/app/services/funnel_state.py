@@ -662,7 +662,7 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
     }
 
 
-async def write_stage_snapshot(db: Any, team_id: Any, day: date) -> dict[str, int]:
+async def write_stage_snapshot(db: Any, team_id: Any, day: date) -> dict[str, Any]:
     """Materialize today's per-stage headcounts + conversion vs prior day."""
     stage_counts = dict(
         (await db.execute(
