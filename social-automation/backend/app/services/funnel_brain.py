@@ -688,12 +688,32 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
             )
         if dispatch_enabled:
             top = sorted(snap.stage_counts.items(), key=lambda kv: -kv[1])[:4]
-            await send_telegram_alert(
-                "funnel",
+            lines = [
                 f"Funnel brain sweep {today.isoformat()} — {sum(snap.stage_counts.values())} persons "
                 f"({', '.join(f'{k}={v}' for k, v in top)}), "
-                f"{len(decisions)} decisions, dispatched: {', '.join(sorted(outcomes)) or 'none'}",
-            )
+                f"{len(decisions)} decisions",
+            ]
+            # Dispatch receipts — what the executors actually did, not just
+            # that they were called.
+            for kind, oc in outcomes.items():
+                if not oc.get("ok"):
+                    continue
+                res = oc.get("result") or {}
+                if kind == "nurture_wave":
+                    lines.append(
+                        f"• nurture: scanned={res.get('scanned', 0)} sent={res.get('sent', 0)} "
+                        f"skipped={res.get('skipped', 0)} rolled={res.get('rolled', 0)}"
+                    )
+                elif kind == "suppression_add":
+                    lines.append(f"• suppressions: +{res.get('added', 0)} of {res.get('candidates', 0)} bounced")
+                elif kind == "segment_sync":
+                    lines.append(f"• segment sync: mautic_sync rc={res.get('rc', '?')}")
+                else:
+                    lines.append(f"• {kind}: ok")
+            if not outcomes:
+                note = "dispatched: none" if written else "all decisions already logged today (deduped)"
+                lines.append(note)
+            await send_telegram_alert("funnel", "\n".join(lines)[:3500])
     except Exception:  # noqa: BLE001 — alerting must never break the sweep
         logger.warning("funnel_brain funnel-channel alert failed for team %s", team_id, exc_info=True)
 
