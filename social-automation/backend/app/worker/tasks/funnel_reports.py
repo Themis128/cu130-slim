@@ -111,10 +111,14 @@ async def _run_report(key: str, send: bool) -> dict[str, Any]:
         emailed = report.emailed
         if key in _SLACK_KEYS:
             try:
-                from app.services.slack_notifications import post_digest_text_to_slack
+                from app.services.slack_notifications import (
+                    post_digest_text_to_slack,
+                    send_telegram_alert,
+                )
 
                 await post_digest_text_to_slack(report.to_text()[:3900])
-            except Exception:  # noqa: BLE001 — Slack detail is best-effort
+                await send_telegram_alert("funnel", report.to_text()[:3500])
+            except Exception:  # noqa: BLE001 — Slack/TG detail is best-effort
                 pass
     return {
         "report": key,

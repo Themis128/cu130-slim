@@ -667,18 +667,35 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — journal must never break the sweep
         logger.warning("funnel_brain journal failed for team %s", team_id, exc_info=True)
 
-    # Human-gate proposals need an owner — one consolidated ops alert per
-    # sweep. send_telegram_alert fingerprint-dedupes repeats.
-    if proposed:
-        try:
-            from app.services.slack_notifications import send_telegram_alert
+    # Funnel channel: one consolidated ops alert for new human-gate
+    # proposals, plus a compact daily sweep summary. Both go to the
+    # dedicated "funnel" severity (Telegram cloudless-funnel channel +
+    # ntfy cloudless-funnel topic); fingerprint dedup silences repeats.
+    try:
+        from app.services.slack_notifications import send_telegram_alert
 
+        if proposed:
             lines = [f"Funnel brain — {len(proposed)} decision(s) need approval ({today.isoformat()}):"]
             for d in proposed:
                 lines.append(f"• [{d.kind}] {d.cohort or '-'} — {d.reason}")
-            await send_telegram_alert("ops", "\n".join(lines)[:3500])
-        except Exception:  # noqa: BLE001 — alerting must never break the sweep
-            logger.warning("funnel_brain approval alert failed for team %s", team_id, exc_info=True)
+            await send_telegram_alert("funnel", "\n".join(lines)[:3500])
+        if outcomes and any(not v.get("ok") for v in outcomes.values()):
+            errs = [k for k, v in outcomes.items() if not v.get("ok")]
+            await send_telegram_alert(
+                "funnel",
+                f"Funnel brain dispatch failed ({today.isoformat()}): {', '.join(errs)}\n"
+                + "\n".join(f"• {k}: {outcomes[k].get('error', '?')[:200]}" for k in errs),
+            )
+        if dispatch_enabled:
+            top = sorted(snap.stage_counts.items(), key=lambda kv: -kv[1])[:4]
+            await send_telegram_alert(
+                "funnel",
+                f"Funnel brain sweep {today.isoformat()} — {sum(snap.stage_counts.values())} persons "
+                f"({', '.join(f'{k}={v}' for k, v in top)}), "
+                f"{len(decisions)} decisions, dispatched: {', '.join(sorted(outcomes)) or 'none'}",
+            )
+    except Exception:  # noqa: BLE001 — alerting must never break the sweep
+        logger.warning("funnel_brain funnel-channel alert failed for team %s", team_id, exc_info=True)
 
     await db.flush()
     return {

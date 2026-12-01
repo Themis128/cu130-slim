@@ -430,11 +430,15 @@ TG_CHANNELS = {
     "ops": os.environ.get("TG_CH_OPS", "-1004429103353"),
     "intel": os.environ.get("TG_CH_INTEL", "-1004362141941"),
     "digest": os.environ.get("TG_CH_DIGEST", "-1004363123500"),
+    "funnel": os.environ.get("TG_CH_FUNNEL", "-1005994660408"),
 }
 
 # ntfy fan-out — every severity alert also lands on the phone's ntfy app
-# (topic cloudless-alerts; severity maps to ntfy priority 5..2). Best-effort.
-_NTFY_PRIO = {"critical": "5", "ops": "4", "intel": "3", "digest": "2"}
+# (default topic cloudless-alerts; severity maps to ntfy priority 5..2).
+# "funnel" gets its own topic so funnel signals are subscribable separately.
+# Best-effort.
+_NTFY_PRIO = {"critical": "5", "ops": "4", "intel": "3", "digest": "2", "funnel": "3"}
+_NTFY_TOPIC = {"funnel": "cloudless-funnel"}
 
 
 def _ntfy_priority_for(severity: str, text: str) -> str:
@@ -466,7 +470,7 @@ async def _post_ntfy_alert(severity: str, text: str) -> None:
     tok = (getattr(settings, "NTFY_ALERT_TOKEN", "") or "").strip()
     if not (base and tok):
         return
-    topic = (getattr(settings, "NTFY_ALERT_TOPIC", "") or "cloudless-alerts").strip()
+    topic = (_NTFY_TOPIC.get(severity) or getattr(settings, "NTFY_ALERT_TOPIC", "") or "cloudless-alerts").strip()
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(
