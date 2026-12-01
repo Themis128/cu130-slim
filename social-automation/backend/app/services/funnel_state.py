@@ -85,6 +85,9 @@ def _is_reserved_or_test(email: str | None, name: str | None = None, meta: dict 
 
     if email and is_reserved_email_domain(email):
         return True
+    local = (email or "").split("@", 1)[0].lower()
+    if local.startswith(("e2e", "test-", "test_")) or local in ("probe", "test"):
+        return True
     blob = " ".join(str(x or "") for x in (name, (meta or {}).get("source"), (meta or {}).get("utm_source"))).lower()
     return "e2e" in blob or "example.invalid" in blob or "test" in (name or "").lower()[:12]
 
@@ -457,6 +460,8 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
         if email_n and not p.email:
             p.email = email_n
             p.has_email = True
+        if email_n and _is_reserved_or_test(email_n):
+            p.is_test = True
         status_v = getattr(status, "value", status)
         if status_v == "sent":
             p.sent_count += 1
@@ -541,6 +546,20 @@ def _person_keys_for(*, p: dict[str, _Person], lead_id: Any, espo_lead_id: str |
     return out
 
 
+def _owner_emails() -> set[str]:
+    """Owner/admin mailboxes that must never be treated as marketable leads."""
+    try:
+        from app.core.config import settings
+
+        return {
+            e.strip().lower()
+            for e in (getattr(settings, "SOCIAL_ADMIN_EMAIL", ""), getattr(settings, "SMTP_USER", ""))
+            if e and "@" in e
+        }
+    except Exception:  # noqa: BLE001 — never break the rebuild on config
+        return set()
+
+
 def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
     stage = _derive_stage(p)
     email_status = _email_status(p)
@@ -582,6 +601,7 @@ def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
         "nurture_next_due": None,
         "nurture_done": stage in (FunnelStage.won, FunnelStage.lost),
         "is_test": p.is_test,
+        "is_owner": bool(p.email and p.email.lower() in _owner_emails()),
         "meta_data": {k: (sorted(v) if isinstance(v, set) else v) for k, v in p.meta.items()},
     }
 
@@ -641,6 +661,7 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
                     "nurture_next_due": stmt.excluded.nurture_next_due,
                     "nurture_done": stmt.excluded.nurture_done,
                     "is_test": stmt.excluded.is_test,
+                    "is_owner": stmt.excluded.is_owner,
                     "meta_data": stmt.excluded.meta_data,
                     "updated_at": now,
                 },

@@ -149,6 +149,7 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         FunnelPerson.marketing_ok.is_(True),
         FunnelPerson.do_not_contact.is_(False),
         FunnelPerson.is_test.is_(False),
+        FunnelPerson.is_owner.is_(False),
     ]
 
     queues["nurture_due"] = await _persons_cohort(
@@ -558,6 +559,7 @@ async def _dispatch_nurture_enroll(db: Any, team_id: Any) -> dict[str, Any]:
                 FunnelPerson.marketing_ok.is_(True),
                 FunnelPerson.do_not_contact.is_(False),
                 FunnelPerson.is_test.is_(False),
+                FunnelPerson.is_owner.is_(False),
                 FunnelPerson.email.isnot(None),
                 FunnelPerson.local_lead_id.is_(None),
             )
