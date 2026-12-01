@@ -123,41 +123,113 @@ async def _winback_stats() -> dict[str, int]:
     return out
 
 
+async def _projection_funnel() -> dict | None:
+    """Stage counts from ``funnel_persons`` — the unified projection.
+
+    Returns None when the projection is empty/unmigrated so the audit falls
+    back to the legacy EspoCRM+Postgres computation. Lead-ish persons are
+    those carrying an EspoCRM lead or local lead id — matching the audit's
+    "lead" definition (a captured lead record, not a campaign-only email).
+    Any projection error also falls back — the audit must never die because
+    the projection is unavailable.
+    """
+    try:
+        async with async_session_maker() as db:
+            total = (await db.execute(text("SELECT count(*) FROM funnel_persons"))).scalar() or 0
+            if not total:
+                return None
+            row = (
+                await db.execute(
+                    text(
+                        "SELECT "
+                        " count(*) FILTER (WHERE espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL) AS leads,"
+                        " count(*) FILTER (WHERE (espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL)"
+                        "   AND stage::text IN ('lead_nurtured','engaged','audit_done','proposal_sent','consult_booked','won')) AS nurtured,"
+                        " count(*) FILTER (WHERE espo_opp_id IS NOT NULL AND stage::text NOT IN ('won','lost')) AS opps,"
+                        " count(*) FILTER (WHERE stage::text = 'won') AS won,"
+                        " count(*) FILTER (WHERE stage::text = 'lost' AND (espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL)) AS dead,"
+                        " count(*) FILTER (WHERE is_test) AS tests"
+                        " FROM funnel_persons"
+                    )
+                )
+            ).mappings().one()
+            sources_rows = (
+                await db.execute(
+                    text(
+                        "SELECT coalesce(source,'(none)') AS src, count(*) AS n FROM funnel_persons"
+                        " WHERE espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL"
+                        " GROUP BY 1"
+                    )
+                )
+            ).mappings().all()
+            return {
+                "leads": row["leads"],
+                "nurtured": row["nurtured"],
+                "opps": row["opps"],
+                "won": row["won"],
+                "dead": row["dead"],
+                "tests": row["tests"],
+                "sources": {r["src"]: r["n"] for r in sources_rows},
+            }
+    except Exception:  # noqa: BLE001 — projection must never break the audit
+        return None
+
+
 async def audit() -> dict:
     from app.services import espocrm_client as espo
 
-    (reach, reach_30d_ago), engaged, drip_sends, winback = await asyncio.gather(_social_reach(), _engaged_30d(), _drip_sends(), _winback_stats())
+    (reach, reach_30d_ago), engaged, drip_sends, winback, proj = await asyncio.gather(
+        _social_reach(), _engaged_30d(), _drip_sends(), _winback_stats(), _projection_funnel()
+    )
 
-    # espo.list_all caps at max_items; a truncated pull would show partial
-    # stage totals as complete — surface it in the note instead of hiding it.
-    MAX = 25000
-    leads = await espo.list_all("Lead", select=["id", "status", "source", "createdAt"], max_items=MAX)
-    opps = await espo.list_all("Opportunity", select=["id", "stage", "createdAt"], max_items=MAX)
-    truncated = len(leads) >= MAX or len(opps) >= MAX
+    if proj is not None:
+        # Projection path — funnel_persons is the single computation; EspoCRM
+        # is only consulted for nothing here (sources come from the projection).
+        leads_total = proj["leads"]
+        nurtured = proj["nurtured"]
+        dead = proj["dead"]
+        active_opps = proj["opps"]
+        won = proj["won"]
+        sources = proj["sources"]
+        truncated = False
+        trunc_note = ""
+        lead_note = f"funnel_persons projection ({dead} dead/lost, {proj['tests']} is_test excluded from marketing)"
+        nurtured_note = "persons past lead_new stage (projection)"
+        opp_note = "persons with opportunity, not won/lost (projection)"
+    else:
+        # espo.list_all caps at max_items; a truncated pull would show partial
+        # stage totals as complete — surface it in the note instead of hiding it.
+        MAX = 25000
+        leads = await espo.list_all("Lead", select=["id", "status", "source", "createdAt"], max_items=MAX)
+        opps = await espo.list_all("Opportunity", select=["id", "stage", "createdAt"], max_items=MAX)
+        truncated = len(leads) >= MAX or len(opps) >= MAX
 
-    leads_total = len(leads)
-    # "nurtured" = leads that moved past raw capture (any status that is not
-    # New/Dead) + leads we have actively mailed
-    nurtured = sum(1 for lead in leads if lead.get("status") not in (None, "New", "Dead"))
-    dead = sum(1 for lead in leads if lead.get("status") == "Dead")
-    # active pipeline excludes both closed outcomes — closed-lost is history,
-    # closed-won is reported separately in the 'won' stage
-    active_opps = sum(1 for o in opps if (o.get("stage") or "").lower() not in ("closed won", "closed lost", "won", "lost"))
-    won = sum(1 for o in opps if (o.get("stage") or "").lower() in ("closed won", "won"))
+        leads_total = len(leads)
+        # "nurtured" = leads that moved past raw capture (any status that is not
+        # New/Dead) + leads we have actively mailed
+        nurtured = sum(1 for lead in leads if lead.get("status") not in (None, "New", "Dead"))
+        dead = sum(1 for lead in leads if lead.get("status") == "Dead")
+        # active pipeline excludes both closed outcomes — closed-lost is history,
+        # closed-won is reported separately in the 'won' stage
+        active_opps = sum(1 for o in opps if (o.get("stage") or "").lower() not in ("closed won", "closed lost", "won", "lost"))
+        won = sum(1 for o in opps if (o.get("stage") or "").lower() in ("closed won", "won"))
 
-    sources: dict[str, int] = {}
-    for lead in leads:
-        sources[lead.get("source") or "(none)"] = sources.get(lead.get("source") or "(none)", 0) + 1
-    trunc_note = " (list truncated at cap)" if truncated else ""
+        sources = {}
+        for lead in leads:
+            sources[lead.get("source") or "(none)"] = sources.get(lead.get("source") or "(none)", 0) + 1
+        trunc_note = " (list truncated at cap)" if truncated else ""
+        lead_note = f"EspoCRM leads ({dead} dead){trunc_note}"
+        nurtured_note = f"leads past 'New' + {drip_sends} campaign sends"
+        opp_note = f"EspoCRM opportunities, active only{trunc_note}"
 
     stages: list[dict] = [
         {"stage": "audience", "count": reach, "note": f"followers, latest per account ({reach_30d_ago} 30d ago)"},
         # engaged is a post-activity proxy — never a person count; excluded
         # from weakest-transition comparison (unit mismatch, Devin Review)
         {"stage": "engaged", "count": engaged, "proxy": True, "note": "posts with likes+comments+shares, 30d — activity proxy, not engaged people"},
-        {"stage": "lead", "count": leads_total, "note": f"EspoCRM leads ({dead} dead){trunc_note}"},
-        {"stage": "nurtured", "count": nurtured, "note": f"leads past 'New' + {drip_sends} campaign sends"},
-        {"stage": "opportunity", "count": active_opps, "note": f"EspoCRM opportunities, active only{trunc_note}"},
+        {"stage": "lead", "count": leads_total, "note": lead_note},
+        {"stage": "nurtured", "count": nurtured, "note": nurtured_note},
+        {"stage": "opportunity", "count": active_opps, "note": opp_note},
         {"stage": "won", "count": won, "note": "opportunities closed-won"},
     ]
     prev = None

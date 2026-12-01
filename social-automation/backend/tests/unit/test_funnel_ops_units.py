@@ -231,9 +231,11 @@ def test_funnel_sync_run_and_dbt(monkeypatch):
         return SimpleNamespace(returncode=0 if cmd[0] == "python" else 2, stdout="o" * 400, stderr="e" * 200)
 
     monkeypatch.setattr(FY.subprocess, "run", fake_run)
+    monkeypatch.setattr(FY, "_funnel_state_refresh", lambda: (0, "{}"))
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:s3cret@db:5432/x")
     out = FY.run_funnel_sync.run()
     assert out["mautic_rc"] == 0 and out["lake_rc"] == 0 and out["dbt_rc"] == 2
+    assert out["funnel_state_rc"] == 0
     assert len(out["mautic"]) == 500
     assert calls[0][0] == ["python", "scripts/mautic_sync.py", "--apply"] and calls[0][1]["cwd"] == "/app"
     assert calls[0][1]["timeout"] == 600
