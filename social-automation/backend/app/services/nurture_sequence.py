@@ -39,7 +39,7 @@ from app.services.funnel_email import FUNNEL_FROM_ADDR, render_funnel_html
 
 logger = logging.getLogger(__name__)
 
-NURTURE_FORMS = ("newsletter", "free-audit")
+NURTURE_FORMS = ("newsletter", "free-audit", "funnel_enroll")
 
 # Forms whose leads skip the ladder and enter the quiet lane directly —
 # they already asked for the checkup (audit page / outreach intake), so

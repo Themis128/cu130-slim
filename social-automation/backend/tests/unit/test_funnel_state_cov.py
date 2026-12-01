@@ -1,0 +1,423 @@
+"""Coverage tests for funnel_state's DB/EspoCRM paths.
+
+test_funnel_state.py pins the pure derivation rules; this file exercises
+``_collect_espo`` / ``_collect_postgres`` / ``_apply_*`` / ``rebuild`` /
+``write_stage_snapshot`` against fakes so the projection's IO shell is
+covered without a live database.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from app.models.funnel_state import FunnelStage
+from app.services import funnel_state as fs
+
+
+class _Res:
+    """Minimal stand-in for a SQLAlchemy Result."""
+
+    def __init__(self, v):
+        self._v = v
+
+    def all(self):
+        return self._v if isinstance(self._v, list) else []
+
+    def scalars(self):
+        return self
+
+    def scalar(self):
+        v = self._v
+        if isinstance(v, list):
+            return v[0] if v else None
+        return v
+
+    def first(self):
+        v = self._v
+        if isinstance(v, list):
+            return v[0] if v else None
+        return v
+
+
+class _SeqDB:
+    """Async session fake — execute() pops canned results in call order."""
+
+    def __init__(self, results=()):
+        self._q = list(results)
+        self.added = []
+        self.flushed = 0
+        self.committed = 0
+
+    async def execute(self, stmt, *a, **k):
+        return _Res(self._q.pop(0) if self._q else None)
+
+    def add(self, obj):
+        self.added.append(obj)
+
+    async def flush(self):
+        self.flushed += 1
+
+    async def commit(self):
+        self.committed += 1
+
+
+class _Ctx:
+    def __init__(self, db):
+        self._db = db
+
+    async def __aenter__(self):
+        return self._db
+
+    async def __aexit__(self, *a):
+        return False
+
+
+_NOW = datetime.now(UTC)
+
+
+def _lead(**kw):
+    base = dict(
+        id=uuid.uuid4(),
+        email="person@corp.example",
+        name="Real Person",
+        source="web",
+        meta_data={},
+        created_at=_NOW - timedelta(days=3),
+    )
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def _pg_bundle(**over):
+    """Canned _collect_postgres payload for _apply_postgres tests."""
+    pg = {
+        "local_leads": [],
+        "recipients": [],
+        "suppressions": set(),
+        "surveys": [],
+        "audits": [],
+        "proposals": [],
+        "projects": [],
+        "recipient_emails": {},
+    }
+    pg.update(over)
+    return pg
+
+
+class TestCollectEspo:
+    @pytest.mark.asyncio
+    async def test_unconfigured_returns_empty(self, monkeypatch):
+        import app.services.espocrm_client as espo
+
+        monkeypatch.setattr(espo, "configured", lambda: False)
+        assert await fs._collect_espo() == ([], [], [])
+
+    @pytest.mark.asyncio
+    async def test_collects_all_three_entities(self, monkeypatch):
+        import app.services.espocrm_client as espo
+
+        data = {
+            "Lead": [{"id": "L1", "emailAddress": "a@b.c"}],
+            "Opportunity": [{"id": "O1", "stage": "Closed Won"}],
+            "Contact": [{"id": "C1", "emailAddress": "c@d.e"}],
+        }
+
+        async def fake_list_all(entity, **kw):
+            return data[entity]
+
+        monkeypatch.setattr(espo, "configured", lambda: True)
+        monkeypatch.setattr(espo, "list_all", fake_list_all)
+        leads, opps, contacts = await fs._collect_espo()
+        assert leads == data["Lead"] and opps == data["Opportunity"] and contacts == data["Contact"]
+
+    @pytest.mark.asyncio
+    async def test_entity_failures_are_isolated(self, monkeypatch):
+        import app.services.espocrm_client as espo
+
+        async def fake_list_all(entity, **kw):
+            if entity == "Lead":
+                raise RuntimeError("espo down")
+            if entity == "Opportunity":
+                raise RuntimeError("espo down")
+            return [{"id": "C1"}]
+
+        monkeypatch.setattr(espo, "configured", lambda: True)
+        monkeypatch.setattr(espo, "list_all", fake_list_all)
+        leads, opps, contacts = await fs._collect_espo()
+        assert leads == [] and opps == [] and contacts == [{"id": "C1"}]
+
+
+class TestCollectPostgres:
+    @pytest.mark.asyncio
+    async def test_collects_every_signal(self):
+        lead = _lead()
+        rid = uuid.uuid4()
+        db = _SeqDB(
+            [
+                [lead],  # local_leads scalars
+                [("a@b.c", "sent", _NOW, lead.id, "drip")],  # recipients join
+                [("sup@x.io",)],  # suppressions
+                [(rid, lead.id, _NOW)],  # surveys
+                [SimpleNamespace(lead_id=lead.id, espo_lead_id=None)],  # audits
+                [SimpleNamespace(lead_id=lead.id, espo_lead_id=None, recipient_email=None)],  # proposals
+                [SimpleNamespace(lead_id=lead.id, espo_lead_id=None, client_email=None)],  # projects
+                [(rid, "a@b.c")],  # recipient_emails
+            ]
+        )
+        out = await fs._collect_postgres(db, uuid.uuid4())
+        assert out["local_leads"] == [lead]
+        assert out["recipients"][0][0] == "a@b.c"
+        assert out["suppressions"] == {"sup@x.io"}
+        assert out["surveys"] == [(rid, lead.id, _NOW)]
+        assert out["audits"] and out["proposals"] and out["projects"]
+        assert out["recipient_emails"] == {rid: "a@b.c"}
+
+
+class TestPrimaryTeamId:
+    @pytest.mark.asyncio
+    async def test_grouped_lead_count_wins(self):
+        tid = uuid.uuid4()
+        db = _SeqDB([[(tid, 7)]])
+        assert await fs._primary_team_id(db) == tid
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_first_team(self):
+        tid = uuid.uuid4()
+        db = _SeqDB([[], tid])
+        assert await fs._primary_team_id(db) == tid
+
+
+class TestApplyEspo:
+    def test_contacts_leads_opps_merge(self):
+        people: dict = {}
+        fs._apply_espo(
+            people,
+            leads=[
+                {
+                    "id": "L1",
+                    "name": "Lead One",
+                    "emailAddress": "Lead@Corp.example",
+                    "phoneNumber": "+30",
+                    "status": "Contacted",
+                    "source": "webinar",
+                    "accountId": "ACC1",
+                    "createdAt": "2026-01-01 10:00:00",
+                },
+                {"id": "L2", "status": "Dead", "createdAt": "2026-01-02 10:00:00"},
+                {"id": "L3", "emailAddress": "e2e@example.invalid", "status": "New"},
+            ],
+            opps=[
+                {"id": "O1", "name": "Opp One", "stage": "Closed Won", "accountId": "ACC1", "createdAt": "2026-01-03 10:00:00"},
+                {"id": "O2", "name": "Opp Two", "stage": "AppointmentScheduled", "accountId": "", "createdAt": "2026-01-04 10:00:00"},
+                {"id": "O3", "name": "Opp Three", "stage": "Closed Lost", "accountId": "NOPE", "createdAt": "2026-01-05 10:00:00"},
+            ],
+            contacts=[
+                {"id": "C1", "firstName": "Con", "lastName": "Tact", "emailAddress": "c@d.e", "accountId": "ACC9", "createdAt": "2026-01-01 09:00:00"},
+                {"id": "C2", "firstName": "NoMail", "accountId": "ACC8", "createdAt": "2026-01-01 09:00:00"},
+            ],
+        )
+        by_key = people
+        # contact with email keys on email
+        assert "email:c@d.e" in by_key and by_key["email:c@d.e"].espo_contact_id == "C1"
+        # lead with email keys on email, status bumps stage, dead lead lost
+        lead_p = by_key["email:lead@corp.example"]
+        assert lead_p.espo_lead_id == "L1" and lead_p.source == "webinar"
+        assert fs._derive_stage(lead_p) == FunnelStage.won  # Closed Won opp attached via accountId
+        assert lead_p.espo_opp_id == "O1"
+        assert by_key["espo:L2"].espo_status == "Dead"
+        assert fs._derive_stage(by_key["espo:L2"]) == FunnelStage.lost
+        assert by_key["email:e2e@example.invalid"].is_test is True
+        # unlinked opps become their own persons
+        assert "espo-opp:O2" in by_key
+        assert fs._derive_stage(by_key["espo-opp:O2"]) == FunnelStage.consult_booked
+        assert fs._derive_stage(by_key["espo-opp:O3"]) == FunnelStage.lost
+        # contact without email keys on espo id
+        assert "espo:C2" in by_key
+
+    def test_empty_inputs_noop(self):
+        people: dict = {}
+        fs._apply_espo(people, [], [], [])
+        assert people == {}
+
+
+class TestApplyPostgres:
+    def test_full_signal_fold(self):
+        lead = _lead(id=uuid.uuid4(), email="a@b.c", meta_data={"espo_lead_id": "ESP1", "utm_source": "nl"})
+        sup_lead = _lead(id=uuid.uuid4(), email="sup@x.io", name="Suppressed Person")
+        rid = uuid.uuid4()
+        audit = SimpleNamespace(lead_id=lead.id, espo_lead_id=None, status="completed", completed_at=_NOW, created_at=_NOW)
+        prop = SimpleNamespace(lead_id=lead.id, espo_lead_id=None, recipient_email=None, status="sent", sent_at=_NOW, created_at=_NOW)
+        proj = SimpleNamespace(lead_id=lead.id, espo_lead_id=None, client_email=None, created_at=_NOW)
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                local_leads=[lead, sup_lead],
+                suppressions={"sup@x.io"},
+                recipients=[
+                    ("a@b.c", "sent", _NOW, lead.id, "drip"),
+                    ("a@b.c", "sent", _NOW, lead.id, "survey"),
+                    ("new@x.io", "failed", _NOW, None, "drip"),
+                    (None, "sent", _NOW, uuid.uuid4(), "drip"),  # no resolvable key → skipped
+                    ("b@b.c", "unsubscribed", _NOW, None, "drip"),
+                    ("c@b.c", "skipped_suppressed", _NOW, None, "drip"),
+                    ("test-e2e@x.io", "sent", _NOW, None, "drip"),
+                ],
+                surveys=[(rid, None, _NOW), (uuid.uuid4(), lead.id, _NOW)],
+                audits=[audit],
+                proposals=[prop],
+                projects=[proj],
+                recipient_emails={rid: "a@b.c"},
+            ),
+        )
+        p = people["email:a@b.c"]
+        assert p.local_lead_id == lead.id and p.espo_lead_id == "ESP1"
+        assert p.suppressed is False
+        assert p.sent_count == 2 and p.failed_count == 0
+        assert p.survey_count == 2  # recipient_id + lead_id paths
+        assert p.has_audit and p.audit_completed and p.has_proposal_sent and p.has_project
+        assert fs._derive_stage(p) == FunnelStage.won
+        assert "survey" in p.meta["lanes"] and "drip" in p.meta["lanes"]
+        # recipients-only person created by email
+        assert "email:new@x.io" in people and people["email:new@x.io"].failed_count == 1
+        assert "email:b@b.c" in people and people["email:b@b.c"].unsub_count == 1
+        assert "email:c@b.c" in people and people["email:c@b.c"].suppressed is True
+        assert people["email:test-e2e@x.io"].is_test is True
+        # suppression list marks the lead's person suppressed → derives lost
+        assert people["email:sup@x.io"].suppressed is True
+        assert fs._derive_stage(people["email:sup@x.io"]) == FunnelStage.lost
+
+    def test_minimal_inputs(self):
+        people: dict = {}
+        fs._apply_postgres(people, _pg_bundle(local_leads=[_lead(email=None, meta_data={"linkedin_url": "li:me"})]))
+        assert len(people) == 1
+        p = next(iter(people.values()))
+        assert p.person_key == "handle:li:me" and p.linkedin_handle == "li:me"
+
+
+class TestPersonKeysFor:
+    def test_resolves_by_lead_espo_email_and_dedupes(self):
+        people = {}
+        fs._merge_person(people, "email:a@b.c", local_lead_id=uuid.uuid4(), espo_lead_id="E1")
+        fs._merge_person(people, "email:z@z.z", local_lead_id=uuid.uuid4())
+        keys = fs._person_keys_for(
+            p=people,
+            lead_id=next(p.local_lead_id for p in people.values() if p.espo_lead_id == "E1"),
+            espo_lead_id="E1",
+            email="a@b.c",
+        )
+        assert keys == ["email:a@b.c"]
+        assert fs._person_keys_for(p=people, lead_id=None, espo_lead_id=None, email="nobody@x.io") == []
+
+
+class TestOwnerEmails:
+    def test_reads_settings(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "SOCIAL_ADMIN_EMAIL", "Admin@Cloudless.gr", raising=False)
+        monkeypatch.setattr(settings, "SMTP_USER", "smtp@cloudless.gr", raising=False)
+        assert fs._owner_emails() == {"admin@cloudless.gr", "smtp@cloudless.gr"}
+
+
+class TestWriteStageSnapshot:
+    @pytest.mark.asyncio
+    async def test_writes_all_stages_no_prev(self):
+        db = _SeqDB(
+            [
+                [
+                    ("audience", 0),
+                    ("lead_new", 4),
+                    ("lead_nurtured", 2),
+                    ("engaged", 1),
+                    ("audit_done", 1),
+                    ("proposal_sent", 0),
+                    ("consult_booked", 0),
+                    (FunnelStage.won, 1),
+                    ("lost", 2),
+                ],  # stage_counts — mixed str/enum
+                [],  # prev_rows empty → skips latest-day lookups
+            ]
+        )
+        out = await fs.write_stage_snapshot(db, uuid.uuid4(), date(2026, 12, 1))
+        assert out == {"stages": len(fs._STAGE_ORDER), "date": "2026-12-01"}
+
+    @pytest.mark.asyncio
+    async def test_prev_day_counts_loaded(self):
+        tid = uuid.uuid4()
+        db = _SeqDB(
+            [
+                [("lead_new", 3)],
+                [("lead_new", 2)],  # prev_rows non-empty
+                date(2026, 11, 30),  # latest_day scalar
+                [("lead_new", 2)],  # prev stage counts
+            ]
+        )
+        out = await fs.write_stage_snapshot(db, tid, date(2026, 12, 1))
+        assert out["stages"] == len(fs._STAGE_ORDER)
+
+
+class TestRebuild:
+    @pytest.mark.asyncio
+    async def test_rebuild_end_to_end(self, monkeypatch):
+        tid = uuid.uuid4()
+        lead = _lead(email="real@corp.example")
+
+        async def fake_espo():
+            return (
+                [{"id": "L1", "name": "Espo Lead", "emailAddress": "espo@x.io", "status": "New"}],
+                [],
+                [],
+            )
+
+        async def fake_snapshot(db, team_id, day):
+            return {"stages": 9, "date": day.isoformat()}
+
+        monkeypatch.setattr(fs, "_collect_espo", fake_espo)
+        monkeypatch.setattr(fs, "write_stage_snapshot", fake_snapshot)
+
+        # _primary_team_id (.first) then the 8 _collect_postgres reads, then upsert.
+        db = _SeqDB(
+            [
+                [(tid, 3)],
+                [lead],
+                [("real@corp.example", "sent", _NOW, lead.id, "drip")],
+                [],
+                [],
+                [],
+                [],
+                [],
+                [],
+                None,  # pg_insert execute
+            ]
+        )
+        out = await fs.rebuild(session_factory=lambda: _Ctx(db))
+        assert out["team_id"] == str(tid)
+        assert out["persons"] == 2  # espo lead + local lead
+        assert out["espo"]["leads"] == 1
+        assert out["snapshot"] == {"stages": 9, "date": date.today().isoformat()}
+        assert db.committed == 1
+        stages = out["by_stage"]
+        assert stages.get("lead_new") == 1 and stages.get("lead_nurtured") == 1
+
+    @pytest.mark.asyncio
+    async def test_rebuild_empty_people_skips_upsert(self, monkeypatch):
+        tid = uuid.uuid4()
+
+        async def fake_espo():
+            return ([], [], [])
+
+        async def fake_snapshot(db, team_id, day):
+            return {"stages": 9, "date": day.isoformat()}
+
+        monkeypatch.setattr(fs, "_collect_espo", fake_espo)
+        monkeypatch.setattr(fs, "write_stage_snapshot", fake_snapshot)
+
+        # explicit team_id skips _primary_team_id; 8 empty pg reads, no upsert
+        db = _SeqDB([[], [], [], [], [], [], [], []])
+        out = await fs.rebuild(session_factory=lambda: _Ctx(db), team_id=tid)
+        assert out["persons"] == 0 and out["by_stage"] == {}
+        assert db.committed == 1

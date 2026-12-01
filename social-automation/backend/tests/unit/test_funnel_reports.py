@@ -629,10 +629,16 @@ def test_execute_exec_digest_forwards_to_slack(monkeypatch):
 
     monkeypatch.setitem(FR.BUILDERS, "exec_digest", fake_build)
     monkeypatch.setattr(FR, "_send", fake_send)
+    async def fake_tg(severity, text):
+        return True
+
     monkeypatch.setitem(
         sys.modules,
         "app.services.slack_notifications",
-        SimpleNamespace(post_digest_text_to_slack=fake_slack),
+        SimpleNamespace(
+            post_digest_text_to_slack=fake_slack,
+            send_telegram_alert=fake_tg,
+        ),
     )
 
     out = T._execute("exec_digest", send=True)
@@ -663,10 +669,16 @@ def test_execute_exec_digest_slack_failure_swallowed(monkeypatch):
 
     monkeypatch.setitem(FR.BUILDERS, "exec_digest", fake_build)
     monkeypatch.setattr(FR, "_send", fake_send)
+    async def fake_tg(severity, text):
+        return True
+
     monkeypatch.setitem(
         sys.modules,
         "app.services.slack_notifications",
-        SimpleNamespace(post_digest_text_to_slack=boom_slack),
+        SimpleNamespace(
+            post_digest_text_to_slack=boom_slack,
+            send_telegram_alert=fake_tg,
+        ),
     )
 
     out = T._execute("exec_digest", send=True)

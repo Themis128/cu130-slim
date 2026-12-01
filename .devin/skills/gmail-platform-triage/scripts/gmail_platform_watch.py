@@ -100,56 +100,69 @@ def main() -> int:
 
     days = max(1, (args.hours + 23) // 24)
     env = GPT._load_env()
-    at, _can_mod = GPT._access_token(env)
-    me = GPT._api(at, "profile").get("emailAddress", "?")
+
+    # Mailbox lanes: default token first, then the second Gmail account when
+    # its refresh token exists (GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS_GMAIL_COM).
+    lanes: list[tuple[str, str]] = [("", "")]
+    if env.get("GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS_GMAIL_COM"):
+        lanes.append(("themis", "GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS_GMAIL_COM"))
 
     seen = _load_seen()
     hits: list[str] = []
     scanned = 0
 
-    for name in WATCH_CATS:
-        cat = GPT.CATEGORIES.get(name)
-        if not cat:
-            continue
-        q = f"{cat['q']} newer_than:{days}d"
+    for lane, token_key in lanes:
         try:
-            msgs = GPT._search(at, q, 50)
+            at, _can_mod = GPT._access_token(env, token_key)
+            me = GPT._api(at, "profile").get("emailAddress", "?")
         except Exception as e:  # noqa: BLE001
-            print(f"{name}: search error {str(e)[:60]}")
+            print(f"lane {lane or 'default'}: auth error {str(e)[:80]}")
             continue
-        for m in msgs:
-            mid = m["id"]
-            if mid in seen:
+
+        for name in WATCH_CATS:
+            cat = GPT.CATEGORIES.get(name)
+            if not cat:
                 continue
-            scanned += 1
+            q = f"{cat['q']} newer_than:{days}d"
             try:
-                f = GPT._api(
-                    at,
-                    f"messages/{mid}?format=metadata"
-                    "&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date",
-                )
-            except Exception:  # noqa: BLE001
+                msgs = GPT._search(at, q, 50)
+            except Exception as e:  # noqa: BLE001
+                print(f"{me}/{name}: search error {str(e)[:60]}")
                 continue
-            sender = GPT._hdr(f, "From")
-            subject = GPT._hdr(f, "Subject")
-            date = GPT._hdr(f, "Date")[:16]
-            hay = f"{sender} {subject}"
-            if not ISSUE_RE.search(hay) or NOISE_FROM.search(sender):
+            for m in msgs:
+                # seen keys are mailbox-prefixed — ids collide across accounts
+                mid = f"{me}:{m['id']}"
+                if mid in seen:
+                    continue
+                scanned += 1
+                try:
+                    f = GPT._api(
+                        at,
+                        f"messages/{m['id']}?format=metadata"
+                        "&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date",
+                    )
+                except Exception:  # noqa: BLE001
+                    continue
+                sender = GPT._hdr(f, "From")
+                subject = GPT._hdr(f, "Subject")
+                date = GPT._hdr(f, "Date")[:16]
+                hay = f"{sender} {subject}"
+                if not ISSUE_RE.search(hay) or NOISE_FROM.search(sender):
+                    seen[mid] = time.time()
+                    continue
+                hits.append(f"[{name}] {date} | {sender[:45]} | {subject[:80]}")
                 seen[mid] = time.time()
-                continue
-            hits.append(f"[{name}] {date} | {sender[:45]} | {subject[:80]}")
-            seen[mid] = time.time()
 
     _save_seen(seen)
 
     if hits:
         body = "\n".join(hits[:10])
         _alert(
-            f"gmail-platform-watch: {len(hits)} platform issue(s) in {me}\n{body}",
+            f"gmail-platform-watch: {len(hits)} platform issue(s)\n{body}",
             args.dry_run,
         )
     print(
-        f"gmail-platform-watch {me}: {scanned} new msgs scanned, "
+        f"gmail-platform-watch: {scanned} new msgs scanned, "
         f"{len(hits)} issue hit(s)"
     )
     return 0

@@ -284,6 +284,10 @@ asserts every live route appears here — regenerate this file when adding route
 
 - `/api/v1/funnel/conversion` — POST
 - `/api/v1/funnel/state` — GET
+- `/api/v1/funnel/decisions` — GET
+- `/api/v1/funnel/decisions/{decision_id}/approve` — POST
+- `/api/v1/funnel/decisions/{decision_id}/reject` — POST
+- `/api/v1/funnel/decision-actions/{token}` — POST
 
 ## `inbox`
 

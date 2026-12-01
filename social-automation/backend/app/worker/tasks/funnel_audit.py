@@ -67,6 +67,16 @@ async def _audit_row(status: str, rc: int) -> None:
         logger.exception("funnel audit artifact write failed")
 
 
+async def _post_funnel(text: str) -> None:
+    """Mirror the audit to the dedicated funnel Telegram channel + ntfy topic."""
+    try:
+        from app.services.slack_notifications import send_telegram_alert
+
+        await send_telegram_alert("funnel", text)
+    except Exception:  # noqa: BLE001
+        logger.exception("funnel audit telegram post failed")
+
+
 @celery_app.task(name="app.worker.tasks.funnel_audit.run_funnel_audit")
 def run_funnel_audit() -> dict:
     rc, out = _run_audit()
@@ -79,6 +89,8 @@ def run_funnel_audit() -> dict:
 
     if rc == 0:
         run_async(_post(f":funnel_with_coins: *Weekly funnel audit*\n```\n{body}\n```", alert=False))
+        run_async(_post_funnel(f"Weekly funnel audit\n\n{body}"))
         return {"status": "ok", "rc": rc}
     run_async(_post(f":rotating_light: *Funnel audit* exit {rc} — broken stage detected\n```\n{body}\n```", alert=True))
+    run_async(_post_funnel(f"Funnel audit found a broken stage (exit {rc})\n\n{body}"))
     return {"status": "broken-stage", "rc": rc}

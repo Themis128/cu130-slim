@@ -5630,3 +5630,22 @@ Autonomous sweep closed every open PR across the three repos
 `watch:` Seer/sentry re-reviews each push — a new thread appeared after a
 fix commit mid-sweep and was fixed + resolved; future sweeps should
 re-check unresolved threads after every push, not just once.
+
+## 2026-12-01 — funnel brain Phase 4: approval lane (PR #2962)
+
+Proposed funnel decisions are now actionable from all three alert surfaces:
+
+- `funnel_brain.resolve_decision()` is the single approve/reject path —
+  approve runs the kind's dispatcher (`nurture_enroll` creates Lead rows),
+  human gates acknowledge, reject closes clean; stale `proposed` rows are
+  marked `expired` when a newer sweep re-derives the pending set.
+- Telegram: funnel alerts carry an inline Approve/Reject keyboard
+  (`fd:<id>:<a|r>` callbacks, owner-chat gated) handled in the webhook.
+- ntfy: `cloudless-funnel` alerts get http-action buttons with HMAC-signed,
+  expiring capability URLs → `POST /api/v1/funnel/decision-actions/{token}`
+  (ntfy caps at 3 actions, so only the first proposal gets phone buttons).
+- Admin API: `GET /funnel/decisions`, `POST .../approve|reject` behind
+  `require_admin` + team membership.
+
+`watch:` first live sweep with buttons — tap Approve on a `nurture_enroll`
+proposal and confirm Lead rows appear + the row flips to `done`.

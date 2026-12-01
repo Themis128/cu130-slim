@@ -432,3 +432,125 @@ async def test_join_request_dm_owner_failure_swallowed(monkeypatch):
     monkeypatch.setattr(T, "_agent_cfg", lambda a: {"auto_approve": True})
     out = await T.receive_webhook(acc.id, _Req(_join_req_update()), db=db)
     assert out["join_request"] == "approved"
+
+
+# ── funnel decision callbacks (fd:<id>:<a|r>) ──────────────────────────
+
+
+def _funnel_db():
+    return SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+
+
+def _funnel_callback(data, *, user_id=7017840434):
+    return {
+        "callback_id": "cb1",
+        "data": data,
+        "message_id": 55,
+        "chat_id": -1005994660408,
+        "from_user_id": user_id,
+    }
+
+
+async def test_funnel_callback_invalid_data(monkeypatch):
+    client = _client()
+    resp = {}
+    await T._handle_funnel_decision_callback(_funnel_db(), _account(), client, _funnel_callback("fd:bad"), "fd:bad", resp)
+    client.answer_callback_query.assert_awaited_once()
+    assert "bad funnel action" in client.answer_callback_query.await_args.kwargs["text"]
+    assert resp["funnel_decision"] == "invalid"
+
+
+async def test_funnel_callback_non_owner_forbidden(monkeypatch):
+    client = _client()
+    resp = {}
+    did = uuid.uuid4()
+    await T._handle_funnel_decision_callback(_funnel_db(), _account(), client, _funnel_callback(f"fd:{did}:a", user_id=123), f"fd:{did}:a", resp)
+    assert "owner only" in client.answer_callback_query.await_args.kwargs["text"]
+    assert resp["funnel_decision"] == "forbidden"
+
+
+async def test_funnel_callback_owner_approve(monkeypatch):
+    client = _client()
+    db = _funnel_db()
+    did = uuid.uuid4()
+    seen = {}
+
+    async def _resolve(db_, decision_id, action, *, actor, note=None):
+        seen.update(decision_id=decision_id, action=action, actor=actor)
+        return SimpleNamespace(id=decision_id)
+
+    monkeypatch.setattr("app.services.funnel_brain.resolve_decision", _resolve)
+    monkeypatch.setattr(
+        "app.services.funnel_brain.decision_payload",
+        lambda row: {"id": str(row.id), "status": "done", "kind": "nurture_enroll", "target_ref": "nurture_unenrolled"},
+    )
+    resp = {}
+    await T._handle_funnel_decision_callback(db, _account(), client, _funnel_callback(f"fd:{did}:a"), f"fd:{did}:a", resp)
+    assert seen["action"] == "approve" and seen["actor"].startswith("telegram:")
+    db.commit.assert_awaited_once()
+    client.send_message.assert_awaited_once()
+    assert resp["funnel_decision"] == "done"
+
+
+async def test_funnel_callback_resolve_error_rolls_back(monkeypatch):
+    client = _client()
+    db = _funnel_db()
+    did = uuid.uuid4()
+
+    async def _boom(*a, **k):
+        raise RuntimeError("dispatch exploded")
+
+    monkeypatch.setattr("app.services.funnel_brain.resolve_decision", _boom)
+    resp = {}
+    await T._handle_funnel_decision_callback(db, _account(), client, _funnel_callback(f"fd:{did}:r"), f"fd:{did}:r", resp)
+    db.rollback.assert_awaited_once()
+    assert "failed" in client.answer_callback_query.await_args.kwargs["text"]
+    assert resp["funnel_decision"] == "error"
+
+
+async def test_funnel_callback_bad_uuid_invalid(monkeypatch):
+    client = _client()
+    resp = {}
+    await T._handle_funnel_decision_callback(_funnel_db(), _account(), client, _funnel_callback("fd:not-a-uuid:a"), "fd:not-a-uuid:a", resp)
+    assert "bad funnel action" in client.answer_callback_query.await_args.kwargs["text"]
+    assert resp["funnel_decision"] == "invalid"
+
+
+async def test_funnel_callback_confirm_send_failure_still_acks(monkeypatch):
+    client = _client()
+    client.send_message = AsyncMock(side_effect=RuntimeError("tg down"))
+    db = _funnel_db()
+    did = uuid.uuid4()
+
+    async def _resolve(db_, decision_id, action, *, actor, note=None):
+        return SimpleNamespace(id=decision_id)
+
+    monkeypatch.setattr("app.services.funnel_brain.resolve_decision", _resolve)
+    monkeypatch.setattr(
+        "app.services.funnel_brain.decision_payload",
+        lambda row: {"id": str(row.id), "status": "done", "kind": "human_gate", "target_ref": "proposal_stuck"},
+    )
+    resp = {}
+    await T._handle_funnel_decision_callback(db, _account(), client, _funnel_callback(f"fd:{did}:r"), f"fd:{did}:r", resp)
+    assert resp["funnel_decision"] == "done"
+    assert client.answer_callback_query.await_args.kwargs["text"] == "done"
+
+
+async def test_webhook_funnel_callback_dispatch(monkeypatch):
+    acc = _account()
+    db = _db(acc)
+    _patch_common(monkeypatch, acc)
+    handler = AsyncMock()
+    monkeypatch.setattr(T, "_handle_funnel_decision_callback", handler)
+    out = await T.receive_webhook(acc.id, _Req(_callback_update("fd:abc:a")), db=db)
+    handler.assert_awaited_once()
+    assert "callback_error" not in out
+
+
+async def test_webhook_funnel_callback_error_is_isolated(monkeypatch):
+    acc = _account()
+    db = _db(acc)
+    _patch_common(monkeypatch, acc)
+    monkeypatch.setattr(T, "_handle_funnel_decision_callback", AsyncMock(side_effect=RuntimeError("boom")))
+    out = await T.receive_webhook(acc.id, _Req(_callback_update("fd:abc:a")), db=db)
+    assert out["callback_error"] is True

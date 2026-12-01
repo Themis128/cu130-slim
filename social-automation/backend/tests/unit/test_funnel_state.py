@@ -1,0 +1,172 @@
+"""Unit tests for the funnel_state projection — pure derivation logic only.
+
+DB/EspoCRM collection is exercised by the live backfill; here we pin the
+deterministic stage rules and identity resolution that the funnel brain
+will depend on.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from app.models.funnel_state import FunnelStage
+from app.services.funnel_state import (
+    _derive_stage,
+    _email_status,
+    _finalize,
+    _is_reserved_or_test,
+    _norm_email,
+    _parse_dt,
+    _Person,
+    _person_key,
+)
+
+
+def _person(**kw) -> _Person:
+    p = _Person(kw.pop("person_key", "email:x@y.z"))
+    p._stage = FunnelStage.audience  # noqa: SLF001
+    for k, v in kw.items():
+        setattr(p, k, v)
+    return p
+
+
+class TestPersonKey:
+    def test_email_wins_over_espo(self):
+        assert _person_key(email="a@b.c", espo_lead_id="L1", handle="h") == "email:a@b.c"
+
+    def test_espo_when_no_email(self):
+        assert _person_key(email=None, espo_lead_id="L1", handle="h") == "espo:L1"
+
+    def test_handle_last_resort(self):
+        assert _person_key(email=None, espo_lead_id=None, handle="li:foo") == "handle:li:foo"
+
+    def test_unknown_handle(self):
+        assert _person_key(email=None, espo_lead_id=None, handle=None) == "handle:unknown"
+
+
+class TestParseAndNorm:
+    def test_norm_email_lowercases(self):
+        assert _norm_email("  Foo@Bar.COM ") == "foo@bar.com"
+        assert _norm_email("") is None
+        assert _norm_email(None) is None
+
+    def test_parse_dt_espo_format(self):
+        dt = _parse_dt("2026-01-02 03:04:05")
+        assert dt == datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+    def test_parse_dt_passthrough(self):
+        now = datetime.now(UTC)
+        assert _parse_dt(now) is now
+        assert _parse_dt(None) is None
+        assert _parse_dt("garbage") is None
+
+
+class TestReservedTest:
+    def test_reserved_domain_flagged(self):
+        assert _is_reserved_or_test("e2e@example.invalid")
+        assert _is_reserved_or_test("x@example.com")
+        assert not _is_reserved_or_test("real@company.gr")
+
+    def test_e2e_name_flagged(self):
+        assert _is_reserved_or_test("a@b.co", name="E2E survey bot")
+        assert not _is_reserved_or_test("a@b.co", name="Maria Papadopoulos")
+
+
+class TestStageDerivation:
+    def test_bare_espo_lead_is_new(self):
+        p = _person(espo_lead_id="L1")
+        assert _derive_stage(p) == FunnelStage.lead_new
+
+    def test_bare_email_only_is_new(self):
+        p = _person(email="a@b.c")
+        assert _derive_stage(p) == FunnelStage.lead_new
+
+    def test_sent_mail_is_nurtured(self):
+        p = _person(email="a@b.c", sent_count=2)
+        assert _derive_stage(p) == FunnelStage.lead_nurtured
+
+    def test_survey_response_is_engaged(self):
+        p = _person(email="a@b.c", survey_count=1)
+        assert _derive_stage(p) == FunnelStage.engaged
+
+    def test_inbound_is_engaged(self):
+        p = _person(email="a@b.c", last_inbound_at=datetime.now(UTC))
+        assert _derive_stage(p) == FunnelStage.engaged
+
+    def test_completed_audit_beats_nurture(self):
+        p = _person(email="a@b.c", sent_count=5, audit_completed=True)
+        assert _derive_stage(p) == FunnelStage.audit_done
+
+    def test_proposal_sent_beats_audit(self):
+        p = _person(email="a@b.c", audit_completed=True, has_proposal_sent=True)
+        assert _derive_stage(p) == FunnelStage.proposal_sent
+
+    def test_consult_stage(self):
+        p = _person(email="a@b.c", espo_opp_id="O1", espo_opp_stage="appointmentscheduled")
+        assert _derive_stage(p) == FunnelStage.consult_booked
+
+    def test_won_opp(self):
+        p = _person(email="a@b.c", espo_opp_id="O1", espo_opp_stage="Closed Won")
+        assert _derive_stage(p) == FunnelStage.won
+
+    def test_lost_opp(self):
+        p = _person(email="a@b.c", espo_opp_id="O1", espo_opp_stage="Closed Lost")
+        assert _derive_stage(p) == FunnelStage.lost
+
+    def test_dead_lead_is_lost(self):
+        p = _person(espo_lead_id="L1", espo_status="Dead")
+        assert _derive_stage(p) == FunnelStage.lost
+
+    def test_project_is_won(self):
+        p = _person(email="a@b.c", has_project=True)
+        assert _derive_stage(p) == FunnelStage.won
+
+    def test_handle_only_is_audience(self):
+        p = _person(person_key="handle:li:foo", linkedin_handle="li:foo")
+        assert _derive_stage(p) == FunnelStage.audience
+
+
+class TestEmailStatus:
+    def test_ok_after_send(self):
+        assert _email_status(_person(sent_count=1)) == "ok"  # type: ignore[comparison-overlap]
+
+    def test_unsub_when_suppressed(self):
+        p = _person(sent_count=3)
+        p.suppressed = True
+        assert _email_status(p) is not None
+        assert _email_status(p).value == "unsub"  # type: ignore[union-attr]
+
+    def test_bounced_when_only_failures(self):
+        p = _person(failed_count=2)
+        assert _email_status(p).value == "bounced"  # type: ignore[union-attr]
+
+    def test_none_without_sends(self):
+        assert _email_status(_person()) is None
+
+
+class TestFinalize:
+    def test_row_shape(self):
+        team = uuid.uuid4()
+        p = _person(person_key="email:a@b.c", email="a@b.c", sent_count=2, espo_lead_id="L1", display_name="A B")
+        p.touch(datetime(2026, 1, 1, tzinfo=UTC), "email")
+        row = _finalize(p, team)
+        assert row["team_id"] == team
+        assert row["person_key"] == "email:a@b.c"
+        assert row["stage"] == FunnelStage.lead_nurtured.value
+        assert row["has_email"] is True
+        assert row["touch_count"] == 2
+        assert row["nurture_lane"] == "drip" or row["nurture_lane"] == "none"
+        assert row["is_test"] is False
+
+    def test_test_flag_surfaces(self):
+        p = _person(email="e2e@example.com", is_test=True)
+        row = _finalize(p, uuid.uuid4())
+        assert row["is_test"] is True
+
+    def test_dnc_on_unsub(self):
+        p = _person(email="a@b.c", unsub_count=1)
+        p.suppressed = True
+        row = _finalize(p, uuid.uuid4())
+        assert row["do_not_contact"] is True
+        assert row["marketing_ok"] is False
