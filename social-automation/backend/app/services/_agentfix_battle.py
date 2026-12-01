@@ -16,5 +16,5 @@ def battle_score(votes: int) -> int:
 
 def battle_mode(enabled: bool) -> int:
     if enabled:
-        return "not-an-int"
+        return 1
     return 0
