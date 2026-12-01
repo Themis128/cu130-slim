@@ -99,6 +99,9 @@ async def test_build_exec_digest_truth(monkeypatch):
             _Result(rows=[("linkedin", 1)]),
             # session 4 — team ids for inbox snapshots
             _Result(rows=[tid]),
+            # review queue — draft proposals, pending funnel decisions
+            _Result(rows=[]),
+            _Result(rows=[]),
             # session 5 — non-active accounts, ad spend
             _Result(rows=[("threads", "cloudless.gr", "revoked"), ("instagram", "cloudless.gr", "disabled")]),
             _Result(one=(17.0, 0, 42)),
@@ -173,6 +176,8 @@ async def test_build_exec_digest_clean_window(monkeypatch):
             _Result(rows=[]),  # consult
             _Result(rows=[]),  # bookings
             _Result(rows=[]),  # team ids → inbox loop never runs
+            _Result(rows=[]),  # draft proposals
+            _Result(rows=[]),  # pending funnel decisions
             _Result(rows=[]),  # dead accounts
             _Result(one=(None, None, None)),  # ad spend
         ],
@@ -188,6 +193,7 @@ async def test_build_exec_digest_clean_window(monkeypatch):
     assert "none in window" in text
     assert "clean window" in text
     assert "0 published" in report.subject
+    assert "AWAITING YOUR REVIEW" not in text.upper()
 
 
 @pytest.mark.asyncio
@@ -206,6 +212,8 @@ async def test_build_exec_digest_inbox_failures_nonfatal(monkeypatch):
             _Result(rows=[]),  # consult
             _Result(rows=[]),  # bookings
             _Result(rows=[tid]),  # team ids → inbox loop runs
+            _Result(rows=[]),  # draft proposals
+            _Result(rows=[]),  # pending funnel decisions
             _Result(rows=[]),  # dead accounts
             _Result(one=(None, None, None)),  # ad spend
         ],
@@ -217,3 +225,46 @@ async def test_build_exec_digest_inbox_failures_nonfatal(monkeypatch):
 
     report = await EX.build_exec_digest()
     assert "0 published" in report.subject
+
+
+@pytest.mark.asyncio
+async def test_build_exec_digest_review_queue(monkeypatch):
+    """Draft proposals + proposed funnel decisions surface in the brief."""
+    _patch_db(
+        monkeypatch,
+        [
+            _Result(rows=[]),  # no publishes
+            _Result(rows=[]),  # no failed/skipped
+            _Result(rows=[]),  # no failed posts
+            _Result(scalar=0),  # no stale locks
+            _Result(rows=[]),  # empty queue
+            _Result(rows=[]),  # consult
+            _Result(rows=[]),  # bookings
+            _Result(rows=[]),  # team ids → inbox loop never runs
+            # review queue — one draft proposal (name, email, lo, hi, created_at)
+            _Result(
+                rows=[
+                    (
+                        "Alex Christopoulos-Panoutsos",
+                        "achristopoulos@me.com",
+                        2800,
+                        5600,
+                        datetime(2026, 11, 25, tzinfo=UTC),
+                    )
+                ]
+            ),
+            _Result(rows=[("human_gate", "proposal_stuck", 2)]),  # pending decisions
+            _Result(rows=[]),  # dead accounts
+            _Result(one=(None, None, None)),  # ad spend
+        ],
+    )
+    monkeypatch.setattr(EX, "_social_leads_by_source", AsyncMock(return_value={}))
+    monkeypatch.setattr(EX, "_espo_count", AsyncMock(return_value={}))
+    monkeypatch.setattr(IBX, "whatsapp_frt_stats", AsyncMock(return_value={}))
+
+    report = await EX.build_exec_digest()
+    text = report.to_text()
+    assert "AWAITING YOUR REVIEW" in text.upper()
+    assert "1 proposal(s) in draft" in text
+    assert "Alex Christopoulos-Panoutsos (€2800–5600)" in text
+    assert "1 funnel decision(s) awaiting approval: human_gate (proposal_stuck×2)" in text
