@@ -14,16 +14,22 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.auth import get_current_user
+from app.api.auth import get_current_user, require_admin
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.models.funnel_state import FunnelDecision, FunnelDecisionStatus
 from app.models.lead import Lead
-from app.models.user import User
+from app.models.user import TeamMember, User
+from app.services.funnel_brain import (
+    decision_payload,
+    resolve_decision,
+    verify_decision_action_token,
+)
 
 router = APIRouter()
 
@@ -134,3 +140,95 @@ async def funnel_state(
         "total_value": float(totals[1]),
         "at": datetime.now(UTC).isoformat(),
     }
+
+
+# ── Phase 4: decision approval lane ───────────────────────────────────
+
+
+class DecisionActionIn(BaseModel):
+    note: str | None = None
+
+
+async def _user_team_id(db: AsyncSession, user: User) -> uuid.UUID:
+    team_id = await db.scalar(select(TeamMember.team_id).where(TeamMember.user_id == user.id).limit(1))
+    if not team_id:
+        raise HTTPException(status_code=403, detail="no team membership")
+    return team_id
+
+
+async def _resolve(decision_id: uuid.UUID, action: str, *, actor: str, db: AsyncSession, note: str | None = None) -> dict:
+    try:
+        row = await resolve_decision(db, decision_id, action, actor=actor, note=note)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    return decision_payload(row)
+
+
+@router.get("/decisions")
+async def list_decisions(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    """List funnel brain decisions for the admin's team (newest first)."""
+    team_id = await _user_team_id(db, user)
+    stmt = select(FunnelDecision).where(FunnelDecision.team_id == team_id).order_by(FunnelDecision.created_at.desc()).limit(limit)
+    if status:
+        try:
+            stmt = stmt.where(FunnelDecision.status == FunnelDecisionStatus(status))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=f"unknown status: {status}") from exc
+    rows = (await db.execute(stmt)).scalars().all()
+    return {"decisions": [decision_payload(r) for r in rows]}
+
+
+@router.post("/decisions/{decision_id}/approve")
+async def approve_decision(
+    decision_id: uuid.UUID,
+    body: DecisionActionIn | None = None,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    """Approve a proposed decision — runs its dispatcher when one exists."""
+    team_id = await _user_team_id(db, user)
+    row = await db.get(FunnelDecision, decision_id)
+    if row is None or row.team_id != team_id:
+        raise HTTPException(status_code=404, detail="decision not found")
+    return await _resolve(decision_id, "approve", actor=f"user:{user.id}", db=db, note=body.note if body else None)
+
+
+@router.post("/decisions/{decision_id}/reject")
+async def reject_decision(
+    decision_id: uuid.UUID,
+    body: DecisionActionIn | None = None,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_admin),
+):
+    """Reject a proposed decision — closes it with no side effects."""
+    team_id = await _user_team_id(db, user)
+    row = await db.get(FunnelDecision, decision_id)
+    if row is None or row.team_id != team_id:
+        raise HTTPException(status_code=404, detail="decision not found")
+    return await _resolve(decision_id, "reject", actor=f"user:{user.id}", db=db, note=body.note if body else None)
+
+
+@router.post("/decision-actions/{token}")
+async def decision_action_token(token: str, db: AsyncSession = Depends(get_db)):
+    """Capability endpoint for ntfy action buttons — the signed token is the auth.
+
+    Tokens are HMAC-signed, expiring, and single-effect: once the decision
+    leaves ``proposed`` any replay fails with 409.
+    """
+    payload = verify_decision_action_token(token)
+    if not payload:
+        raise HTTPException(status_code=401, detail="invalid or expired action token")
+    try:
+        decision_id = uuid.UUID(str(payload.get("did")))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="invalid action token") from exc
+    actor = f"ntfy:{str(payload.get('nonce') or '')[:12]}"
+    return await _resolve(decision_id, str(payload["act"]), actor=actor, db=db)

@@ -7,9 +7,10 @@ Phase 3 arms the reversible decisions: ``nurture_wave`` runs the existing
 gets mail), ``suppression_add`` inserts ``email_suppressions`` rows for
 bounced persons, and ``segment_sync`` re-runs the EspoCRM→Mautic sync.
 ``human_gate`` / ``escalate`` / ``nurture_enroll`` decisions stay
-``proposed`` — approval-gated kinds never dispatch from a proposed row
-(Phase 4 wires the ops_incidents approval lane). Every decision lands in
-``funnel_decisions`` and the plan is journaled to ``company_brain``.
+``proposed`` until a human actions them — the Phase 4 approval lane
+(Telegram inline buttons, ntfy action buttons, admin API) resolves them
+through ``resolve_decision``. Every decision lands in ``funnel_decisions``
+and the plan is journaled to ``company_brain``.
 
 Set ``FUNNEL_BRAIN_DISPATCH_ENABLED=false`` to drop back to observe mode.
 
@@ -25,7 +26,13 @@ Hard rules ``decide()`` enforces (never LLM-overridable):
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import logging
+import secrets
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -628,6 +635,201 @@ _DISPATCHERS = {
 }
 
 
+# ── Phase 4: human approval lane ──────────────────────────────────────
+# Proposed rows are actioned three ways, all converging on resolve_decision:
+#   * Telegram inline buttons on the funnel alert (owner-only callback)
+#   * ntfy http-action buttons carrying a signed, expiring capability URL
+#   * admin API endpoints (used by the web UI / ops tooling)
+
+ACTION_TOKEN_TTL_S = 7 * 24 * 3600
+
+
+def _action_secret() -> bytes:
+    raw = (getattr(settings, "FUNNEL_DECISION_ACTION_SECRET", "") or "").strip()
+    return (raw or settings.JWT_SECRET_KEY).encode()
+
+
+def _b64e(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def _b64d(data: str) -> bytes:
+    return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
+
+
+def make_decision_action_token(decision_id: Any, action: str, *, ttl_s: int = ACTION_TOKEN_TTL_S) -> str:
+    """Signed capability token for one approve/reject tap on an ntfy button."""
+    payload = {
+        "did": str(decision_id),
+        "act": action,
+        "exp": int(time.time()) + int(ttl_s),
+        "nonce": secrets.token_hex(8),
+    }
+    raw = _b64e(json.dumps(payload, separators=(",", ":")).encode())
+    sig = _b64e(hmac.new(_action_secret(), raw.encode(), hashlib.sha256).digest())
+    return f"{raw}.{sig}"
+
+
+def verify_decision_action_token(token: str) -> dict[str, Any] | None:
+    """Return the token payload when signature + expiry check out, else None."""
+    try:
+        raw, sig = str(token).split(".", 1)
+    except ValueError:
+        return None
+    expected = _b64e(hmac.new(_action_secret(), raw.encode(), hashlib.sha256).digest())
+    if not hmac.compare_digest(sig, expected):
+        return None
+    try:
+        payload = json.loads(_b64d(raw))
+    except Exception:  # noqa: BLE001 — malformed token is just invalid
+        return None
+    if not isinstance(payload, dict) or payload.get("act") not in ("approve", "reject"):
+        return None
+    try:
+        if int(payload.get("exp") or 0) < int(time.time()):
+            return None
+    except (TypeError, ValueError):
+        return None
+    return payload
+
+
+def _action_base_url() -> str:
+    base = (getattr(settings, "TELEGRAM_WEBHOOK_BASE", "") or "").strip()
+    return (base or "https://social.cloudless.gr/api/v1").rstrip("/")
+
+
+def decision_action_urls(decision: FunnelDecision) -> dict[str, str]:
+    """ntfy button targets for one proposed decision (approve + reject)."""
+    return {
+        "approve": f"{_action_base_url()}/funnel/decision-actions/{make_decision_action_token(decision.id, 'approve')}",
+        "reject": f"{_action_base_url()}/funnel/decision-actions/{make_decision_action_token(decision.id, 'reject')}",
+    }
+
+
+def approval_markup(decisions: list[FunnelDecision]) -> dict[str, Any] | None:
+    """Telegram inline keyboard — one Approve/Reject row per proposed decision."""
+    if not decisions:
+        return None
+    from app.services.telegram_api import inline_keyboard
+
+    rows = []
+    for d in decisions:
+        label = (_COHORT_LABEL.get(d.target_ref or "", d.target_ref or d.kind or "decision"))[:22]
+        rows.append(
+            [
+                {"text": f"Approve {label}", "callback_data": f"fd:{d.id}:a"},
+                {"text": "Reject", "callback_data": f"fd:{d.id}:r"},
+            ]
+        )
+    return inline_keyboard(rows)
+
+
+def approval_ntfy_actions(decisions: list[FunnelDecision]) -> list[dict[str, Any]]:
+    """ntfy http actions mirroring the Telegram buttons (signed capability URLs).
+
+    ntfy caps a message at 3 user actions, so only the first proposed
+    decision gets phone buttons — Telegram + the admin API cover the rest.
+    """
+    actions: list[dict[str, Any]] = []
+    for d in decisions:
+        if len(actions) + 2 > 3:
+            break
+        label = (_COHORT_LABEL.get(d.target_ref or "", d.target_ref or d.kind or "decision"))[:24]
+        urls = decision_action_urls(d)
+        actions.append({"action": "http", "label": f"Approve {label}", "url": urls["approve"], "method": "POST", "clear": True})
+        actions.append({"action": "http", "label": f"Reject {label}", "url": urls["reject"], "method": "POST", "clear": True})
+    return actions
+
+
+def decision_payload(row: FunnelDecision) -> dict[str, Any]:
+    """API/Telegram-facing shape for one funnel_decisions row."""
+    return {
+        "id": str(row.id),
+        "team_id": str(row.team_id),
+        "sweep_day": row.sweep_day.isoformat() if hasattr(row.sweep_day, "isoformat") else str(row.sweep_day),
+        "seq": row.seq,
+        "kind": row.kind,
+        "target_ref": row.target_ref,
+        "target_count": row.target_count,
+        "instruction": row.instruction,
+        "priority": row.priority,
+        "reason": row.reason,
+        "reversible": row.reversible,
+        "requires_approval": row.requires_approval,
+        "est_sends": row.est_sends,
+        "status": row.status.value if hasattr(row.status, "value") else str(row.status),
+        "dispatch_ref": row.dispatch_ref,
+        "outcome": row.outcome,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "resolved_at": row.resolved_at.isoformat() if row.resolved_at else None,
+    }
+
+
+async def resolve_decision(
+    db: Any,
+    decision_id: Any,
+    action: str,
+    *,
+    actor: str,
+    note: str | None = None,
+) -> FunnelDecision:
+    """Apply a human approve/reject to a proposed funnel decision.
+
+    Approve runs the kind's dispatcher when one exists (``nurture_enroll``
+    creates Lead rows; human gates have no executor and resolve as an
+    acknowledged decision). Reject closes the row without side effects.
+    """
+    if action not in ("approve", "reject"):
+        raise ValueError("action must be 'approve' or 'reject'")
+    row = await db.get(FunnelDecision, decision_id)
+    if row is None:
+        raise LookupError("decision not found")
+    if row.status != FunnelDecisionStatus.proposed:
+        raise ValueError(f"decision already {row.status.value if hasattr(row.status, 'value') else row.status}")
+
+    now = _now()
+    outcome = dict(row.outcome or {})
+    if action == "reject":
+        row.status = FunnelDecisionStatus.rejected
+        row.resolved_at = now
+        outcome.update({"mode": "rejected", "rejected_by": actor, "rejected_at": now.isoformat()})
+        if note:
+            outcome["note"] = note[:500]
+        row.outcome = outcome
+        await db.flush()
+        return row
+
+    outcome["approved_by"] = actor
+    outcome["approved_at"] = now.isoformat()
+    dispatcher = _DISPATCHERS.get(row.kind)
+    if dispatcher is None:
+        # human_gate / escalate — the human action IS the resolution.
+        row.status = FunnelDecisionStatus.done
+        row.resolved_at = now
+        outcome.update({"mode": "acknowledged", "note": (note or "human gate handled outside the brain")[:500]})
+        row.outcome = outcome
+        await db.flush()
+        return row
+
+    try:
+        result = await dispatcher(db, row.team_id)
+    except Exception as exc:  # noqa: BLE001 — surface dispatch failure on the row
+        row.status = FunnelDecisionStatus.failed
+        row.resolved_at = now
+        outcome.update({"mode": "dispatch", "error": str(exc)[:300]})
+        row.outcome = outcome
+        await db.flush()
+        return row
+
+    row.status = FunnelDecisionStatus.done
+    row.resolved_at = now
+    row.dispatch_ref = row.kind
+    outcome.update({"mode": "dispatch", "result": result})
+    row.outcome = outcome
+    await db.flush()
+    return row
+
+
 def _plan_text(snap: FunnelSnapshot, decisions: list[BrainDecision], dispatch_enabled: bool) -> str:
     lines = [
         f"Funnel brain sweep — {snap.generated_at.date().isoformat()}",
@@ -656,9 +858,7 @@ def _decision_outcome(d: BrainDecision, dispatch_enabled: bool, outcomes: dict[s
     if d.kind == "no_op":
         return {"mode": "no_op"}
     if d.requires_approval or d.kind in ("human_gate", "escalate"):
-        # Phase 4 wires the ops_incidents approval lane — until then these
-        # are proposals a human must action.
-        return {"mode": "awaiting_approval", "note": "approval lane not wired (Phase 4)"}
+        return {"mode": "awaiting_approval", "note": "queued for human action via the Phase 4 approval lane"}
     if not dispatch_enabled:
         return {"mode": "observe", "note": "FUNNEL_BRAIN_DISPATCH_ENABLED=false"}
     kind_out = outcomes.get(d.kind)
@@ -811,35 +1011,54 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
                 outcomes[kind] = {"ok": False, "error": str(exc)[:300]}
 
     written = 0
-    proposed: list[BrainDecision] = []
+    proposed: list[tuple[BrainDecision, FunnelDecision]] = []
     for i, d in enumerate(decisions):
         ref = d.cohort or None
         if d.kind != "no_op" and (d.kind, ref) in existing:
             continue
         outcome = _decision_outcome(d, dispatch_enabled, outcomes)
         status = _decision_status(d, outcome)
+        row = FunnelDecision(
+            team_id=team_id,
+            sweep_day=today,
+            seq=i,
+            kind=d.kind,
+            target_ref=ref,
+            target_count=snap.queues[d.cohort].persons if d.cohort in snap.queues else 0,
+            instruction=d.instruction,
+            priority=d.priority,
+            reason=d.reason,
+            reversible=d.reversible,
+            requires_approval=d.requires_approval,
+            est_sends=d.est_sends,
+            status=status,
+            outcome=outcome,
+            resolved_at=_now() if status in (FunnelDecisionStatus.done, FunnelDecisionStatus.failed) else None,
+        )
+        db.add(row)
         if status == FunnelDecisionStatus.proposed:
-            proposed.append(d)
-        db.add(
-            FunnelDecision(
-                team_id=team_id,
-                sweep_day=today,
-                seq=i,
-                kind=d.kind,
-                target_ref=ref,
-                target_count=snap.queues[d.cohort].persons if d.cohort in snap.queues else 0,
-                instruction=d.instruction,
-                priority=d.priority,
-                reason=d.reason,
-                reversible=d.reversible,
-                requires_approval=d.requires_approval,
-                est_sends=d.est_sends,
-                status=status,
-                outcome=outcome,
-                resolved_at=_now() if status in (FunnelDecisionStatus.done, FunnelDecisionStatus.failed) else None,
+            proposed.append((d, row))
+        written += 1
+
+    # Flush before alerting so proposed rows have ids for the action buttons.
+    await db.flush()
+
+    # Supersede still-proposed rows from earlier sweeps — today's run
+    # re-derives the pending set, so stale proposals expire instead of
+    # piling up as unactioned duplicates.
+    stale_proposed = (
+        await db.execute(
+            select(FunnelDecision).where(
+                FunnelDecision.team_id == team_id,
+                FunnelDecision.sweep_day < today,
+                FunnelDecision.status == FunnelDecisionStatus.proposed,
             )
         )
-        written += 1
+    ).scalars().all()
+    for old in stale_proposed:
+        old.status = FunnelDecisionStatus.expired
+        old.resolved_at = _now()
+        old.outcome = {**(old.outcome or {}), "mode": "expired", "note": "superseded by a newer sweep"}
 
     # Journal the plan to company_brain (Chroma memory).
     try:
@@ -862,7 +1081,13 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
         from app.services.slack_notifications import send_telegram_alert
 
         if proposed:
-            await send_telegram_alert("funnel", _approval_text(proposed, today))
+            proposed_rows = [row for _, row in proposed]
+            await send_telegram_alert(
+                "funnel",
+                _approval_text([d for d, _ in proposed], today),
+                reply_markup=approval_markup(proposed_rows),
+                ntfy_actions=approval_ntfy_actions(proposed_rows),
+            )
         if outcomes and any(not v.get("ok") for v in outcomes.values()):
             errs = [k for k, v in outcomes.items() if not v.get("ok")]
             lines = [f"Funnel brain — something failed during today's sweep ({today.isoformat()}):"]

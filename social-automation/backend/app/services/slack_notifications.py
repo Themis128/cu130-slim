@@ -464,26 +464,55 @@ def _ntfy_priority_for(severity: str, text: str) -> str:
     return "4"
 
 
-async def _post_ntfy_alert(severity: str, text: str) -> None:
+def _ntfy_actions_header(actions: list[dict] | None) -> str:
+    """Format ntfy publish actions into the ``Actions`` header value.
+
+    Simple action format: ``http, <label>, <url>[, key=value]`` with
+    multiple actions separated by ``;``. Labels are sanitized because the
+    header is comma-delimited.
+    """
+    parts: list[str] = []
+    for action in actions or []:
+        if not isinstance(action, dict) or action.get("action") != "http" or not action.get("url"):
+            continue
+        label = (" ".join(str(action.get("label") or "Open").replace(",", " ").replace(";", " ").split()) or "Open")[:80]
+        extras: list[str] = []
+        if action.get("method"):
+            extras.append(f"method={action['method']}")
+        for key, value in (action.get("headers") or {}).items():
+            extras.append(f"headers.{key}={value}")
+        if action.get("body") is not None:
+            extras.append(f"body={action['body']}")
+        if action.get("clear"):
+            extras.append("clear=true")
+        parts.append(", ".join(["http", label, str(action["url"]), *extras]))
+    return "; ".join(parts)
+
+
+async def _post_ntfy_alert(severity: str, text: str, actions: list[dict] | None = None) -> None:
     settings = get_settings()
     base = (getattr(settings, "NTFY_ALERT_BASE_URL", "") or "").rstrip("/")
     tok = (getattr(settings, "NTFY_ALERT_TOKEN", "") or "").strip()
     if not (base and tok):
         return
     topic = (_NTFY_TOPIC.get(severity) or getattr(settings, "NTFY_ALERT_TOPIC", "") or "cloudless-alerts").strip()
+    headers = {
+        "Authorization": f"Bearer {tok}",
+        "Title": f"[{severity}] cloudless",
+        "Priority": _ntfy_priority_for(severity, text),
+        "Tags": severity,
+        # Cloudflare 403s bare python UAs — send a browser UA.
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ntfy-alert/1.0",
+    }
+    actions_header = _ntfy_actions_header(actions)
+    if actions_header:
+        headers["Actions"] = actions_header
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             await client.post(
                 f"{base}/{topic}",
                 content=text.encode(),
-                headers={
-                    "Authorization": f"Bearer {tok}",
-                    "Title": f"[{severity}] cloudless",
-                    "Priority": _ntfy_priority_for(severity, text),
-                    "Tags": severity,
-                    # Cloudflare 403s bare python UAs — send a browser UA.
-                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) ntfy-alert/1.0",
-                },
+                headers=headers,
             )
     except Exception:
         logger.debug("ntfy alert fan-out failed (non-fatal)", exc_info=True)
@@ -668,18 +697,30 @@ async def digest_flushed_today() -> bool:
         return False
 
 
-async def send_telegram_alert_tracked(severity: str, text: str) -> tuple[bool, str | None, int | None]:
+async def send_telegram_alert_tracked(
+    severity: str,
+    text: str,
+    *,
+    reply_markup: dict | None = None,
+    ntfy_actions: list[dict] | None = None,
+) -> tuple[bool, str | None, int | None]:
     """send_telegram_alert returning a receipt — (sent, chat_id, message_id) of the
     primary channel message — so callers can edit/delete it in place later.
-    Dedup-suppressed or failed sends return (True/False, None, None)."""
+    Dedup-suppressed or failed sends return (True/False, None, None).
+
+    ``reply_markup`` is a Telegram InlineKeyboardMarkup; ``ntfy_actions`` are
+    ntfy publish actions (see _ntfy_actions_header) mirrored to the phone.
+    """
     import hashlib
 
     DEDUP_WINDOW_S = 6 * 3600
-    fp = hashlib.sha256(f"{severity}|{text}".encode()).hexdigest()[:16]
+    fp = hashlib.sha256(
+        f"{severity}|{text}|{bool(reply_markup)}|{len(ntfy_actions or [])}".encode()
+    ).hexdigest()[:16]
 
     # ntfy fanout first — dedup guards telegram spam, never the information
     # flow into the incident archive
-    await _post_ntfy_alert(severity, text)
+    await _post_ntfy_alert(severity, text, ntfy_actions)
 
     # informational severities batch into the daily digest — nothing
     # informational ever posts standalone (phase-3 architecture)
@@ -709,7 +750,10 @@ async def send_telegram_alert_tracked(severity: str, text: str) -> tuple[bool, s
     if client is None:
         return False, None, None
     try:
-        msg = await client.send_message(chat, text)
+        if reply_markup:
+            msg = await client.send_message_with_markup(chat, text, reply_markup)
+        else:
+            msg = await client.send_message(chat, text)
         mid = msg.get("message_id") if isinstance(msg, dict) else None
         await _archive_channel_post(chan_key, mid, text)
         if severity == "critical":
@@ -738,14 +782,20 @@ async def send_telegram_alert_tracked(severity: str, text: str) -> tuple[bool, s
     return True, str(chat), int(mid) if isinstance(mid, int) else None
 
 
-async def send_telegram_alert(severity: str, text: str) -> bool:
+async def send_telegram_alert(
+    severity: str,
+    text: str,
+    *,
+    reply_markup: dict | None = None,
+    ntfy_actions: list[dict] | None = None,
+) -> bool:
     """Route an alert to the severity's private admin channel.
     'critical' also posts to ops (continue-matching — complete record).
 
-    Dedup: the same alert text (fingerprint = severity + text) sends at most
-    once per DEDUP_WINDOW_S — a heal reporting 'token invalid' every 30min
-    alerts once, then stays quiet until the state changes."""
-    sent, _, _ = await send_telegram_alert_tracked(severity, text)
+    Dedup: the same alert text (fingerprint = severity + text + markup/action
+    shape) sends at most once per DEDUP_WINDOW_S — a heal reporting 'token
+    invalid' every 30min alerts once, then stays quiet until the state changes."""
+    sent, _, _ = await send_telegram_alert_tracked(severity, text, reply_markup=reply_markup, ntfy_actions=ntfy_actions)
     return sent
 
 

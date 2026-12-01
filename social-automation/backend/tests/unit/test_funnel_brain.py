@@ -7,9 +7,13 @@ contract Phase 3 dispatch will rely on.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 
-from app.models.funnel_state import FunnelDecisionStatus
+import pytest
+
+from app.models.funnel_state import FunnelDecision, FunnelDecisionStatus
+from app.services import funnel_brain as fb
 from app.services.funnel_brain import (
     MAX_DISPATCHES,
     MAX_EST_SENDS,
@@ -18,7 +22,13 @@ from app.services.funnel_brain import (
     FunnelSnapshot,
     _decision_outcome,
     _decision_status,
+    approval_markup,
+    approval_ntfy_actions,
     decide,
+    decision_action_urls,
+    make_decision_action_token,
+    resolve_decision,
+    verify_decision_action_token,
 )
 
 
@@ -185,3 +195,177 @@ class TestNurtureEnroll:
         snap = _snap({"nurture_unenrolled": _cohort("nurture_unenrolled", 0)})
         out = decide(snap)
         assert all(d.kind != "nurture_enroll" for d in out)
+
+
+class TestPhase4ApprovalLane:
+    """Phase 4: proposed rows resolve through resolve_decision + action tokens."""
+
+    def test_action_token_roundtrip(self):
+        did = uuid.uuid4()
+        token = make_decision_action_token(did, "approve")
+        payload = verify_decision_action_token(token)
+        assert payload is not None
+        assert payload["did"] == str(did) and payload["act"] == "approve"
+        assert verify_decision_action_token(token + "x") is None
+        assert verify_decision_action_token("not-a-token") is None
+
+    def test_action_token_expired(self):
+        did = uuid.uuid4()
+        token = make_decision_action_token(did, "reject", ttl_s=-10)
+        assert verify_decision_action_token(token) is None
+
+    def test_decision_action_urls_are_signed(self):
+        row = FunnelDecision(id=uuid.uuid4(), kind="nurture_enroll", target_ref="nurture_unenrolled")
+        urls = decision_action_urls(row)
+        assert urls["approve"].endswith("/funnel/decision-actions/") is False
+        assert "/funnel/decision-actions/" in urls["approve"]
+        assert "/funnel/decision-actions/" in urls["reject"]
+        payload = verify_decision_action_token(urls["approve"].rsplit("/", 1)[-1])
+        assert payload is not None and payload["act"] == "approve"
+
+    def test_approval_markup_callback_data(self):
+        row = FunnelDecision(id=uuid.uuid4(), kind="human_gate", target_ref="proposal_stuck")
+        markup = approval_markup([row])
+        buttons = markup["inline_keyboard"][0]
+        assert buttons[0]["callback_data"] == f"fd:{row.id}:a"
+        assert buttons[1]["callback_data"] == f"fd:{row.id}:r"
+
+    def test_approval_ntfy_actions_mirror_buttons(self):
+        row = FunnelDecision(id=uuid.uuid4(), kind="human_gate", target_ref="proposal_stuck")
+        actions = approval_ntfy_actions([row])
+        assert [a["label"].split()[0] for a in actions] == ["Approve", "Reject"]
+        assert all(a["action"] == "http" and a["method"] == "POST" for a in actions)
+
+    def test_approval_ntfy_actions_respect_three_action_cap(self):
+        rows = [
+            FunnelDecision(id=uuid.uuid4(), kind="human_gate", target_ref=f"c{i}")
+            for i in range(3)
+        ]
+        actions = approval_ntfy_actions(rows)
+        assert len(actions) == 2  # one approve/reject pair — ntfy allows max 3
+        assert actions[0]["label"].startswith("Approve")
+        assert actions[1]["label"].startswith("Reject")
+
+    @pytest.mark.asyncio
+    async def test_reject_closes_proposed_without_dispatch(self):
+        row = FunnelDecision(
+            id=uuid.uuid4(),
+            team_id=uuid.uuid4(),
+            sweep_day=datetime.now(UTC).date(),
+            kind="human_gate",
+            target_ref="proposal_stuck",
+            status=FunnelDecisionStatus.proposed,
+            outcome={"mode": "awaiting_approval"},
+        )
+
+        class _DB:
+            async def get(self, _model, _id):
+                return row
+
+            async def flush(self):
+                return None
+
+        out = await resolve_decision(_DB(), row.id, "reject", actor="test")
+        assert out.status == FunnelDecisionStatus.rejected
+        assert out.outcome["mode"] == "rejected" and out.outcome["rejected_by"] == "test"
+        assert out.resolved_at is not None
+
+    @pytest.mark.asyncio
+    async def test_approve_human_gate_acknowledges(self):
+        row = FunnelDecision(
+            id=uuid.uuid4(),
+            team_id=uuid.uuid4(),
+            sweep_day=datetime.now(UTC).date(),
+            kind="escalate",
+            target_ref="send_silence",
+            status=FunnelDecisionStatus.proposed,
+            outcome={"mode": "awaiting_approval"},
+        )
+
+        class _DB:
+            async def get(self, _model, _id):
+                return row
+
+            async def flush(self):
+                return None
+
+        out = await resolve_decision(_DB(), row.id, "approve", actor="test")
+        assert out.status == FunnelDecisionStatus.done
+        assert out.outcome["mode"] == "acknowledged"
+
+    @pytest.mark.asyncio
+    async def test_approve_runs_registered_dispatcher(self, monkeypatch):
+        row = FunnelDecision(
+            id=uuid.uuid4(),
+            team_id=uuid.uuid4(),
+            sweep_day=datetime.now(UTC).date(),
+            kind="nurture_enroll",
+            target_ref="nurture_unenrolled",
+            status=FunnelDecisionStatus.proposed,
+            outcome={"mode": "awaiting_approval"},
+        )
+        calls = []
+
+        async def fake_dispatch(_db, team_id):
+            calls.append(team_id)
+            return {"linked": 7}
+
+        monkeypatch.setitem(fb._DISPATCHERS, "nurture_enroll", fake_dispatch)
+
+        class _DB:
+            async def get(self, _model, _id):
+                return row
+
+            async def flush(self):
+                return None
+
+        out = await resolve_decision(_DB(), row.id, "approve", actor="test")
+        assert calls == [row.team_id]
+        assert out.status == FunnelDecisionStatus.done
+        assert out.dispatch_ref == "nurture_enroll"
+        assert out.outcome["result"] == {"linked": 7}
+
+    @pytest.mark.asyncio
+    async def test_approve_dispatch_error_marks_failed(self, monkeypatch):
+        row = FunnelDecision(
+            id=uuid.uuid4(),
+            team_id=uuid.uuid4(),
+            sweep_day=datetime.now(UTC).date(),
+            kind="nurture_enroll",
+            target_ref="nurture_unenrolled",
+            status=FunnelDecisionStatus.proposed,
+            outcome={"mode": "awaiting_approval"},
+        )
+
+        async def boom(_db, _team_id):
+            raise RuntimeError("db gone")
+
+        monkeypatch.setitem(fb._DISPATCHERS, "nurture_enroll", boom)
+
+        class _DB:
+            async def get(self, _model, _id):
+                return row
+
+            async def flush(self):
+                return None
+
+        out = await resolve_decision(_DB(), row.id, "approve", actor="test")
+        assert out.status == FunnelDecisionStatus.failed
+        assert "db gone" in out.outcome["error"]
+
+    @pytest.mark.asyncio
+    async def test_resolve_rejects_non_proposed(self):
+        row = FunnelDecision(
+            id=uuid.uuid4(),
+            team_id=uuid.uuid4(),
+            sweep_day=datetime.now(UTC).date(),
+            kind="human_gate",
+            status=FunnelDecisionStatus.done,
+        )
+
+        class _DB:
+            async def get(self, _model, _id):
+                return row
+
+        with pytest.raises(ValueError, match="already done"):
+            await resolve_decision(_DB(), row.id, "approve", actor="test")

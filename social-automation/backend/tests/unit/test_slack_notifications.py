@@ -864,6 +864,29 @@ async def test_ntfy_alert_skips_when_unconfigured():
     assert fake.calls == []
 
 
+@pytest.mark.asyncio
+async def test_ntfy_alert_sends_actions_header():
+    settings = SimpleNamespace(
+        NTFY_ALERT_BASE_URL="https://ntfy.example.com",
+        NTFY_ALERT_TOKEN="tk-test",
+    )
+    fake = _FakeNtfyClient(response=_FakeResponse(200, "ok"))
+    actions = [
+        {"action": "http", "label": "Approve, now", "url": "https://x.test/a", "method": "POST", "clear": True},
+        {"action": "http", "label": "Reject", "url": "https://x.test/r", "method": "POST"},
+        {"action": "view", "label": "ignored", "url": "https://x.test/v"},
+    ]
+
+    with patch.object(sn, "get_settings", return_value=settings), patch.object(sn.httpx, "AsyncClient", return_value=fake):
+        await sn._post_ntfy_alert("funnel", "needs call", actions)
+
+    header = fake.calls[0]["headers"]["Actions"]
+    assert header.startswith("http, Approve now, https://x.test/a, method=POST, clear=true")
+    assert "; http, Reject, https://x.test/r, method=POST" in header
+    assert header.count("http,") == 2  # non-http actions are dropped
+    assert fake.calls[0]["url"] == "https://ntfy.example.com/cloudless-funnel"
+
+
 # ---------------- telegram alert tracked / edit / delete lifecycle ----------------
 
 
@@ -895,6 +918,22 @@ async def test_tracked_send_returns_receipt():
     assert sent is True
     assert mid == 777
     assert chat is not None
+
+
+@pytest.mark.asyncio
+async def test_tracked_send_with_markup_and_actions():
+    client = AsyncMock()
+    client.send_message_with_markup = AsyncMock(return_value={"message_id": 778})
+    ntfy = AsyncMock()
+    markup = {"inline_keyboard": [[{"text": "Approve", "callback_data": "fd:1:a"}]]}
+    actions = [{"action": "http", "label": "Approve", "url": "https://x.test/a", "method": "POST"}]
+    with _tg_patch(client), patch.object(sn, "_post_ntfy_alert", new=ntfy), patch("redis.asyncio.from_url", return_value=_FakeRedis()):
+        sent, chat, mid = await sn.send_telegram_alert_tracked("funnel", "needs call", reply_markup=markup, ntfy_actions=actions)
+    assert sent is True and mid == 778
+    client.send_message_with_markup.assert_awaited_once()
+    assert client.send_message_with_markup.await_args.args[2] == markup
+    client.send_message.assert_not_awaited()
+    ntfy.assert_awaited_once_with("funnel", "needs call", actions)
 
 
 @pytest.mark.asyncio

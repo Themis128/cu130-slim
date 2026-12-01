@@ -208,6 +208,62 @@ def _lead_markup(reply: Any) -> dict[str, Any] | None:
     return inline_keyboard(rows) if rows else None
 
 
+async def _handle_funnel_decision_callback(
+    db: AsyncSession,
+    account: SocialAccount,
+    client: TelegramAPIClient,
+    callback: dict[str, Any],
+    data: str,
+    response: dict[str, Any],
+) -> None:
+    """Owner-only approve/reject for funnel_brain proposals (``fd:<id>:<a|r>``)."""
+    from app.services.funnel_brain import decision_payload, resolve_decision
+
+    callback_id = str(callback.get("callback_id") or "")
+    parts = data.split(":")
+    action = {"a": "approve", "r": "reject"}.get(parts[2]) if len(parts) == 3 else None
+    try:
+        decision_id = uuid.UUID(parts[1]) if len(parts) == 3 else None
+    except (TypeError, ValueError):
+        decision_id = None
+    if not decision_id or not action:
+        await client.answer_callback_query(callback_id, text="bad funnel action", show_alert=True)
+        response["callback_answered"] = True
+        response["funnel_decision"] = "invalid"
+        return
+
+    from_user = str(callback.get("from_user_id") or "")
+    if from_user != _owner_chat_id():
+        await client.answer_callback_query(callback_id, text="owner only", show_alert=True)
+        response["callback_answered"] = True
+        response["funnel_decision"] = "forbidden"
+        return
+
+    try:
+        row = await resolve_decision(db, decision_id, action, actor=f"telegram:{from_user}")
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001 — report on the button, don't 500 the webhook
+        await db.rollback()
+        logger.warning("funnel decision callback failed: %s", _sanitize(str(exc)))
+        await client.answer_callback_query(callback_id, text=f"failed: {str(exc)[:120]}", show_alert=True)
+        response["callback_answered"] = True
+        response["funnel_decision"] = "error"
+        return
+
+    payload = decision_payload(row)
+    label = payload.get("target_ref") or payload.get("kind") or "decision"
+    text = f"Funnel decision {payload['status']}: {payload['kind']} — {label}"
+    try:
+        chat_id = callback.get("chat_id")
+        if chat_id:
+            await client.send_message(chat_id, text, reply_to_message_id=callback.get("message_id"))
+    except Exception as exc:  # noqa: BLE001 — the toast still confirms the tap
+        logger.warning("funnel decision confirm send failed: %s", _sanitize(str(exc)))
+    await client.answer_callback_query(callback_id, text=payload["status"])
+    response["callback_answered"] = True
+    response["funnel_decision"] = payload["status"]
+
+
 def _log_channel_post(
     db: AsyncSession,
     account: SocialAccount,
@@ -1864,11 +1920,24 @@ async def receive_webhook(
             response["channel_post"] = "error"
         return response
 
-    # ── callback_query: inline-keyboard button press — ack it ──
+    # ── callback_query: inline-keyboard button press ──
     callback = extract_callback_query(update)
     if callback:
+        client = _client_for(account)
+        data = str(callback.get("data") or "")
+        # Funnel decision buttons carry their own owner-gated ack path.
+        if data.startswith("fd:"):
+            try:
+                await _handle_funnel_decision_callback(db, account, client, callback, data, response)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "Telegram funnel callback failed account=%s: %s",
+                    _sanitize(str(account_id)),
+                    _sanitize(str(exc)),
+                )
+                response["callback_error"] = True
+            return response
         try:
-            client = _client_for(account)
             await client.answer_callback_query(str(callback["callback_id"]))
             meta = dict(account.meta_data or {})
             meta["last_callback"] = {
@@ -1882,7 +1951,6 @@ async def receive_webhook(
             response["callback_answered"] = True
 
             # LEAD_* button taps advance the lead-capture FSM for that DM.
-            data = str(callback.get("data") or "")
             if data.startswith("LEAD_") and callback.get("chat_id") and await _lead_enabled_and_active(account, callback["chat_id"], meta):
                 from app.models.lead import LeadSource
                 from app.services.lead_capture import snapshot_lead_session
