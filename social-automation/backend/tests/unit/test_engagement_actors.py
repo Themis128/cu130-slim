@@ -918,3 +918,129 @@ async def test_ig_is_permission_error_markers():
     assert ig_actor._is_permission_error(InstagramAPIError(400, "(#200) permissions error", "u"))
     assert not ig_actor._is_permission_error(InstagramAPIError(400, "media not found", "u"))
     assert not ig_actor._is_permission_error(InstagramAPIError(500, "permission", "u"))
+
+
+@pytest.mark.asyncio
+async def test_ig_fb_lane_client_filters_and_prefers_engagement_scope(monkeypatch):
+    """Real DB-resolution helper keeps only Facebook-login rows with tokens."""
+
+    class _Rows:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return SimpleNamespace(all=lambda: self._rows)
+
+    class _DBRows:
+        def __init__(self, rows):
+            self._rows = rows
+
+        async def execute(self, _stmt):
+            return _Rows(self._rows)
+
+    rows = [
+        SimpleNamespace(
+            meta_data={"login_type": "business_login"},
+            access_token_enc="enc-business",
+            account_id="business",
+            scopes=["instagram_manage_engagement"],
+        ),
+        SimpleNamespace(
+            meta_data={"login_type": "facebook"},
+            access_token_enc="enc-plain",
+            account_id="plain",
+            scopes=[],
+        ),
+        SimpleNamespace(
+            meta_data={"login_type": "facebook"},
+            access_token_enc="enc-engagement",
+            account_id="engagement",
+            scopes=["instagram_manage_engagement"],
+        ),
+    ]
+    import app.core.security as sec
+    import app.services.instagram_api as ig_api
+
+    monkeypatch.setattr(sec, "decrypt_token", lambda value: "decrypted-" + value)
+    captured = {}
+
+    class _Client:
+        def __init__(self, **kw):
+            captured.update(kw)
+
+    monkeypatch.setattr(ig_api, "InstagramAPIClient", _Client)
+
+    acct, client = await ig_actor._fb_lane_client(_DBRows(rows))
+
+    assert acct.account_id == "engagement"
+    assert isinstance(client, _Client)
+    assert captured == {
+        "access_token": "decrypted-enc-engagement",
+        "ig_user_id": "engagement",
+        "use_business_login_api": False,
+    }
+
+    business_only = [rows[0], SimpleNamespace(meta_data={"login_type": "facebook"}, access_token_enc="", account_id="empty", scopes=[])]
+    assert await ig_actor._fb_lane_client(_DBRows(business_only)) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_ig_resolve_graph_media_id_edges():
+    client = _FakeIGClient(
+        discovery={
+            "business_discovery": {
+                "media": {"data": [{"id": "999", "permalink": "https://www.instagram.com/p/NOMATCH/"}]}
+            }
+        }
+    )
+
+    cached = _action(target_post_id="ABCDE", target_author="author", meta_data={"graph_media_id": "12345"})
+    assert await ig_actor._resolve_graph_media_id(client, cached) == "12345"
+    assert client.discovery_calls == []
+
+    assert await ig_actor._resolve_graph_media_id(client, _action(target_post_id="", target_author="author", meta_data={})) is None
+    assert await ig_actor._resolve_graph_media_id(client, _action(target_post_id="ABCDE", target_author="", meta_data={})) is None
+
+    no_match = _action(target_post_id="ABCDE", target_author="author", meta_data={})
+    assert await ig_actor._resolve_graph_media_id(client, no_match) is None
+    assert client.discovery_calls == ["author"]
+
+
+@pytest.mark.asyncio
+async def test_ig_resolve_graph_media_id_discovery_failure():
+    class _FailingClient:
+        async def business_discovery(self, _username):
+            raise RuntimeError("discovery down")
+
+    action = _action(target_post_id="ABCDE", target_author="author", meta_data={})
+    assert await ig_actor._resolve_graph_media_id(_FailingClient(), action) is None
+
+
+@pytest.mark.asyncio
+async def test_ig_try_api_like_unresolved_media_returns_none(monkeypatch):
+    client = _FakeIGClient(discovery={"business_discovery": {"media": {"data": []}}})
+    _patch_lane(monkeypatch, client)
+
+    out = await ig_actor._try_api_like(_action(target_post_id="ABCDE", target_author="author", meta_data={}), None)
+
+    assert out is None
+    assert client.discovery_calls == ["author"]
+
+
+@pytest.mark.asyncio
+async def test_ig_try_api_like_transient_and_unexpected_errors(monkeypatch):
+    from app.services.instagram_api import InstagramAPIError
+
+    transient = _FakeIGClient(like_error=InstagramAPIError(500, "temporary upstream", "url"))
+    _patch_lane(monkeypatch, transient)
+    assert await ig_actor._try_api_like(_action(target_post_id="17895695668004550"), None) == {
+        "error": "api like failed (500)",
+        "skip": True,
+    }
+
+    unexpected = _FakeIGClient(like_error=RuntimeError("boom"))
+    _patch_lane(monkeypatch, unexpected)
+    assert await ig_actor._try_api_like(_action(target_post_id="17895695668004550"), None) == {
+        "error": "api like error: RuntimeError",
+        "skip": True,
+    }
