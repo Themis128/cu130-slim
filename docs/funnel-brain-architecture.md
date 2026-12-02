@@ -145,3 +145,8 @@ because two `nurture_wave` candidates would have produced real sends.
 Operational rule: `funnel_state_rc=0` plus a healthy projection does **not**
 mean the monetization loop is healthy if `mautic_rc!=0`. Treat each sync leg
 as its own service-level indicator.
+
+Resolution note: later on 2026-12-02 the Mautic config repair was executed
+with `mautic_doctor.py --fix-config`; API probes then returned 200 with the
+surviving contacts/segments. Final proof still belongs to the next hourly
+sync (`mautic_rc=0`), not the config probe alone.

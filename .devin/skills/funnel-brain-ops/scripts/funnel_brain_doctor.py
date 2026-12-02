@@ -20,6 +20,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime
@@ -34,21 +35,41 @@ FUNNEL_TASKS = {
 REQUIRED_CONTAINERS = ("social-api", "social-worker-default", "celery-beat", "social-postgres")
 
 
-def run(cmd: list[str], *, timeout: int = 20, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    try:
-        return subprocess.run(cmd, input=input_text, capture_output=True, text=True, timeout=timeout)
-    except Exception as exc:  # noqa: BLE001 — doctor reports, never raises
-        return subprocess.CompletedProcess(cmd, 999, "", str(exc))
+def run(
+    cmd: list[str],
+    *,
+    timeout: int = 20,
+    input_text: str | None = None,
+    attempts: int = 1,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command with small retry budget for Docker Desktop/WSL vsock flaps."""
+    last: subprocess.CompletedProcess[str] | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            cp = subprocess.run(cmd, input=input_text, capture_output=True, text=True, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 — doctor reports, never raises
+            cp = subprocess.CompletedProcess(cmd, 999, "", str(exc))
+        last = cp
+        # Retry only transport-style failure/empty-success anomalies. Non-zero
+        # output-bearing command failures are real evidence and returned at once.
+        if cp.returncode == 0 and (cp.stdout.strip() or cp.stderr.strip() or attempt == attempts - 1):
+            return cp
+        if cp.returncode not in (0, 999):
+            return cp
+        if attempt < attempts - 1:
+            time.sleep(0.7)
+    return last or subprocess.CompletedProcess(cmd, 999, "", "no attempt ran")
 
 
 def docker_py(container: str, code: str, *, timeout: int = 30) -> subprocess.CompletedProcess[str]:
-    return run(["docker", "exec", "-i", container, "python", "-"], input_text=code, timeout=timeout)
+    return run(["docker", "exec", "-i", container, "python", "-"], input_text=code, timeout=timeout, attempts=2)
 
 
 def psql(sql: str, *, timeout: int = 12) -> str:
     cp = run(
         ["docker", "exec", "social-postgres", "psql", "-U", "social_user", "-d", "social_automation", "-At", "-c", sql],
         timeout=timeout,
+        attempts=2,
     )
     if cp.returncode != 0:
         raise RuntimeError((cp.stderr or cp.stdout).strip()[:300])
@@ -108,7 +129,7 @@ class Doctor:
 
 
 def check_containers(d: Doctor) -> None:
-    cp = run(["docker", "ps", "-a", "--format", "{{.Names}}|{{.Status}}|{{.CreatedAt}}"], timeout=12)
+    cp = run(["docker", "ps", "-a", "--format", "{{.Names}}|{{.Status}}|{{.CreatedAt}}"], timeout=12, attempts=2)
     rows = {}
     for line in cp.stdout.splitlines():
         name, status, created = (line.split("|") + ["", ""])[:3]
