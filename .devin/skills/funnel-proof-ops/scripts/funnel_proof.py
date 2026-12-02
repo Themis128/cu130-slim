@@ -60,11 +60,30 @@ def add(rows: list[dict[str, Any]], name: str, status: str, summary: str, **evid
 
 
 def container_map() -> dict[str, str]:
-    cp = run(["docker", "ps", "-a", "--format", "{{.Names}}|{{.Status}}"], timeout=10)
+    """Inspect required containers directly.
+
+    ``docker ps`` occasionally returns an empty inventory during Docker
+    Desktop/WSL vsock flaps even while ``docker exec``/``inspect`` against the
+    same containers succeeds. Treat direct inspect as the source of truth so a
+    transport flap cannot fabricate a mass-missing-container incident.
+    """
     out: dict[str, str] = {}
-    for line in cp.stdout.splitlines():
-        name, status = (line.split("|") + [""])[:2]
-        out[name] = status
+    for name in CORE:
+        cp = run(
+            [
+                "docker",
+                "inspect",
+                name,
+                "--format",
+                "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+            ],
+            timeout=8,
+            attempts=2,
+        )
+        if cp.returncode == 0 and cp.stdout.strip():
+            state, health = (cp.stdout.strip().split("|") + ["none"])[:2]
+            suffix = f" ({health})" if health not in ("", "none") else ""
+            out[name] = f"Up{suffix}" if state == "running" else state
     return out
 
 
