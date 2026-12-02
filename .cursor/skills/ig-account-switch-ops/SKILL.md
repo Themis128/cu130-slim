@@ -162,3 +162,22 @@ gives no official API (follows, niche likes, real comments) — see
 invocation, minutes apart, single-digit daily totals, comments must
 reference the actual post content. Meta's spam policy applies to
 human-paced automation too.
+
+## HARD STOP — the post-captcha login abort (verified 2026-12)
+
+When a login is interrupted by the interactive reCAPTCHA, passing the
+checkbox does NOT complete the login: the flow lands on
+`instagram.com/?e=1348020` and/or the one-tap landing page offering only
+the previously-registered profile. The cloudless.gr authentication never
+finalizes — retried through the switcher-dialog form AND the full-page
+`Use another profile` form (note: Bloks inputs are `name=email`/`pass`,
+NOT `username`/`password` on the full-page variant). Three captcha passes,
+zero completed logins. This is deliberate platform resistance to the
+automated-login pattern — further attempts risk a soft block.
+
+**Do not loop this.** The correct resolution is the human gate: the user
+completes the cloudless.gr login once in noVNC (host port 6082). After a
+manual login the session persists normally and `ig_web_engage.py` acts
+can run. Alternative lane if ADB is healthy: the phone already holds live
+cloudless.gr sessions — prefer transplant/phone acts over fresh web
+logins entirely.
