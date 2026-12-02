@@ -5685,8 +5685,8 @@ Open items:
   volume. The live anonymous contents were copied into named volumes and the
   compose fix mounts `mautic_config`, `mautic_logs`, `mautic_media_files`, and
   `mautic_media_images` explicitly. Deployed locally; doctor now has a
-  `volume_persistence` check. Land the compose/tooling PR and keep watching
-  recreates.
+  `volume_persistence` check. PR #2978 is open with auto-merge armed; verify it
+  lands and keep watching recreates.
 - [ ] CRM data quality — the first green sync read 726 EspoCRM leads but only
   21 were syncable: 700 leads have no email address and 5 hit deliberate
   junk/internal filters. This is why Mautic shows 27 contacts, not evidence of

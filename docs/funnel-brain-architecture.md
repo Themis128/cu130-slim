@@ -147,6 +147,16 @@ mean the monetization loop is healthy if `mautic_rc!=0`. Treat each sync leg
 as its own service-level indicator.
 
 Resolution note: later on 2026-12-02 the Mautic config repair was executed
-with `mautic_doctor.py --fix-config`; API probes then returned 200 with the
-surviving contacts/segments. Final proof still belongs to the next hourly
-sync (`mautic_rc=0`), not the config probe alone.
+with `mautic_doctor.py --fix-config`; API probes returned 200, and the 20:20
+UTC hourly sync then proved all legs green (`mautic_rc=0`, `lake_rc=0`,
+`dbt_rc=0`, `funnel_state_rc=0`). The incident root cause was not Mautic
+itself but volume topology: docker-mautic declares config/logs/media as image
+volumes, so compose must mount explicit named volumes over those paths or a
+container recreate can silently replace `local.php` with the stock installer
+template. `mautic-doctor-ops` now includes a `volume_persistence` check for
+that regression class.
+
+A related data-quality boundary: the first green sync read 726 EspoCRM leads
+but only 21 were email-bearing and syncable; 700 leads have no email address.
+Mautic contact count is therefore a measure of the emailable CRM subset, not
+total funnel demand.
