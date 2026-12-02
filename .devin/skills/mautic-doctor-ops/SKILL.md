@@ -67,6 +67,13 @@ Root cause: `local.php` was only the 568-byte stock template dated Nov 27.
 The DB was not empty. This is why Mautic reported `configured: True` in env
 terms but `contacts: 0`/installer behavior in practice.
 
+Resolution executed later on 2026-12-02: `--fix-config` backed up the stock
+file as `local.php.pre-doctor-20261202T200853Z.bak`, wrote the minimal config,
+cleared cache as `www-data`, and the API probe changed from installer 302 to
+200 JSON (`contacts=6`, CRM Hot/Warm/Cold/Sync segments visible). The last
+worker-log `mautic_rc=1` immediately after repair was pre-repair evidence;
+the final validation gate is the next hourly sync.
+
 ## Repair decision tree
 
 ### A. Installer redirect + `tables >= 50` + contacts/segments exist
@@ -149,7 +156,7 @@ Run all three:
 ```bash
 python3 .devin/skills/mautic-doctor-ops/scripts/mautic_doctor.py
 python3 .devin/skills/funnel-brain-ops/scripts/funnel_brain_doctor.py --no-preview
-docker exec social-api python scripts/mautic_tool.py status
+docker exec social-api python -c "import asyncio,json; from app.services.mautic_client import funnel_state; print(json.dumps(asyncio.run(funnel_state()),default=str))"
 ```
 
 Pass criteria:
@@ -157,7 +164,7 @@ Pass criteria:
 - `api_probe` returns 200 JSON, not installer HTML.
 - `database_survival` still shows the same table/contact counts.
 - The next hourly `run_funnel_sync` reports `mautic_rc=0`.
-- `mautic_tool.py status` shows contacts/segments rather than an empty list.
+- `funnel_state()` shows contacts/segments rather than an empty list.
 - No cache/write 500s on POST upsert probes.
 
 ## Hard safety rules

@@ -5670,13 +5670,21 @@ Added/verified operator tooling for the funnel build:
   historical "sync saturated" note cannot be mistaken for current health.
 
 Open items:
-- [ ] decide: run `python3 .devin/skills/mautic-doctor-ops/scripts/mautic_doctor.py --fix-config`
-  to repair Mautic config. This is production-mutating and generates a new
-  Mautic `secret_key` because the original key was lost with the config
-  volume; DB data itself survives. Then validate next hourly `mautic_rc=0`.
+- [x] Mautic config repair — DONE 2026-12-02 ~20:08 UTC with
+  `mautic_doctor.py --fix-config`. Backup written inside the config volume as
+  `local.php.pre-doctor-20261202T200853Z.bak`; repaired config now carries
+  `site_url`/API/proxy/`secret_key`, cache clear succeeded as `www-data`, and
+  container-direct API probe returns 200 (`contacts=6`, segments CRM Hot/
+  Warm/Cold/Sync). The original secret key was unrecoverable, so a new one was
+  generated as documented. Remaining proof: next hourly sync must log
+  `mautic_rc=0` (the last logged rc=1 predates repair).
 - [ ] watch: verify `funnel-brain-daily` creates `funnel_decisions` rows
   after the next 06:45 Athens sweep; current zero count is expected only
   because deployment happened after the sweep.
-- [ ] PR #2971 (`feat/funnel-measure-learn`, Phase 5 score tiers/outcome
-  learning) is BLOCKED because required CI checks never fired on the branch;
-  investigate workflow triggering before relying on the Measure/Learn rows.
+- [ ] PR #2971 (`feat/funnel-measure-learn`) was conflicted/stale and its
+  required CI never fired; the PR sweep closed it and rebuilt the same 8-file
+  change as PR #2975 (`feat/funnel-measure-learn-rebuilt`) on latest master,
+  where CI is now running. Verify merge outcome before relying on the
+  Measure/Learn rows. Systemic note: server-side `gh pr update-branch` did
+  not fire workflows on #2970, so stale branches may need a user-credentialed
+  push/rebuild rather than empty server-side update commits.

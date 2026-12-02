@@ -26,6 +26,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,15 +42,34 @@ CONFIG_KEYS = (
 )
 
 
-def run(cmd: list[str], *, timeout: int = 20, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    try:
-        return subprocess.run(cmd, input=input_text, capture_output=True, text=True, timeout=timeout)
-    except Exception as exc:  # noqa: BLE001 — doctor reports, never raises
-        return subprocess.CompletedProcess(cmd, 999, "", str(exc))
+def run(
+    cmd: list[str],
+    *,
+    timeout: int = 20,
+    input_text: str | None = None,
+    attempts: int = 1,
+) -> subprocess.CompletedProcess[str]:
+    """Run a command with small retry budget for Docker Desktop/WSL vsock flaps."""
+    last: subprocess.CompletedProcess[str] | None = None
+    for attempt in range(max(1, attempts)):
+        try:
+            cp = subprocess.run(cmd, input=input_text, capture_output=True, text=True, timeout=timeout)
+        except Exception as exc:  # noqa: BLE001 — doctor reports, never raises
+            cp = subprocess.CompletedProcess(cmd, 999, "", str(exc))
+        last = cp
+        # Retry only transport-style failure/empty-success anomalies. Non-zero
+        # output-bearing command failures are real evidence and returned at once.
+        if cp.returncode == 0 and (cp.stdout.strip() or cp.stderr.strip() or attempt == attempts - 1):
+            return cp
+        if cp.returncode not in (0, 999):
+            return cp
+        if attempt < attempts - 1:
+            time.sleep(0.7)
+    return last or subprocess.CompletedProcess(cmd, 999, "", "no attempt ran")
 
 
 def docker_exec(container: str, *args: str, timeout: int = 15, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
-    return run(["docker", "exec", "-i", container, *args], timeout=timeout, input_text=input_text)
+    return run(["docker", "exec", "-i", container, *args], timeout=timeout, input_text=input_text, attempts=2)
 
 
 def parse_kv_lines(text: str) -> dict[str, str]:
@@ -81,7 +101,7 @@ class Doctor:
 
 
 def container_rows() -> dict[str, dict[str, str]]:
-    cp = run(["docker", "ps", "-a", "--format", "{{.Names}}|{{.Status}}"], timeout=12)
+    cp = run(["docker", "ps", "-a", "--format", "{{.Names}}|{{.Status}}"], timeout=12, attempts=2)
     rows: dict[str, dict[str, str]] = {}
     for line in cp.stdout.splitlines():
         name, status = (line.split("|") + [""])[:2]
