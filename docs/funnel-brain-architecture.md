@@ -159,4 +159,16 @@ that regression class.
 A related data-quality boundary: the first green sync read 726 EspoCRM leads
 but only 21 were email-bearing and syncable; 700 leads have no email address.
 Mautic contact count is therefore a measure of the emailable CRM subset, not
-total funnel demand.
+total funnel demand. `funnel-sync-ops/scripts/crm_email_quality.py` is the
+secret-safe aggregate audit for that boundary.
+
+The recovered `local.php` also lacked Mautic's native Symfony Mailer settings.
+That does not affect API contact/segment sync, but it would break any future
+Mautic-native campaign send. The compose stack now passes `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_USER`, and `SMTP_PASSWORD` into both `mautic` and
+`mautic-cron`, with `mail.cloudless.gr` mapped to the LAN mail host. The
+secret-safe `mautic-doctor-ops/scripts/mautic_mailer_tool.py` verified
+`mailer_dsn`/sender config, SMTP TCP, and TLS as OK without printing secret
+values. Its apply mode escapes `%` as `%%` inside the Symfony parameter DSN;
+writing a raw `rawurlencode` DSN directly makes cache clear interpret parts of
+the credential encoding as missing parameters.

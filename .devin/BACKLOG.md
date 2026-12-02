@@ -5668,6 +5668,16 @@ Added/verified operator tooling for the funnel build:
   call to redirect to `/installer` and `funnel_sync` to log `mautic_rc=1`.
 - `funnel-sync-ops` and `docs/funnel-brain-architecture.md` updated so the
   historical "sync saturated" note cannot be mistaken for current health.
+- `.devin/skills/mautic-doctor-ops/scripts/mautic_mailer_tool.py`: secret-safe
+  Mautic 5/6 Symfony Mailer doctor/repair. Live repair restored env-backed
+  `mailer_dsn`/sender keys after compose began passing SMTP env into
+  `mautic`/`mautic-cron`; TCP and TLS verify OK, no secrets printed, no test
+  mail sent. Important edge case: Symfony parameters need `%` escaped as `%%`
+  in the DSN.
+- `.devin/skills/funnel-sync-ops/scripts/crm_email_quality.py`: aggregate-only
+  EspoCRM email-quality audit explaining why green sync produced `synced=21`;
+  baseline `726` leads, `700` missing email (`96.4%`), `21` syncable, `5`
+  junk/internal. It never prints lead addresses.
 
 Open items:
 - [x] Mautic config repair — DONE 2026-12-02 ~20:08 UTC with
@@ -5690,7 +5700,8 @@ Open items:
 - [ ] CRM data quality — the first green sync read 726 EspoCRM leads but only
   21 were syncable: 700 leads have no email address and 5 hit deliberate
   junk/internal filters. This is why Mautic shows 27 contacts, not evidence of
-  a fresh contact-loss incident. Decide whether those 700 no-email leads are
+  a fresh contact-loss incident. `crm_email_quality.py` now verifies this as a
+  WARN-level data-quality boundary. Decide whether those 700 no-email leads are
   LinkedIn/import noise, need enrichment, or should be segmented out of funnel
   volume metrics.
 - [ ] watch: verify `funnel-brain-daily` creates `funnel_decisions` rows

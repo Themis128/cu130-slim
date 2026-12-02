@@ -46,6 +46,33 @@ Use `status/check/logs` for diagnosis. Treat `trigger` as a production sync
 run: it is not merely a read-only probe and may mutate Mautic/lake/projection
 state.
 
+## CRM email-quality audit
+
+When `mautic_sync` is green but the synced count looks small, do not guess
+whether Mautic lost contacts. Run the aggregate audit:
+
+```bash
+python3 .devin/skills/funnel-sync-ops/scripts/crm_email_quality.py
+python3 .devin/skills/funnel-sync-ops/scripts/crm_email_quality.py --json
+```
+
+The audit runs inside `social-api`, compares EspoCRM lead email coverage with
+the same junk/internal filter boundary used by `scripts/mautic_sync.py`, and
+prints aggregate counts only — never lead email addresses. Verified baseline
+on 2026-12-02:
+
+```text
+espocrm_leads=726 missing_email=700 (96.4%) syncable=21 junk_or_internal=5
+mautic_contacts=27
+missing_by_status=[new=698, in process=2]
+syncable_by_status=[new=21]
+```
+
+Interpretation: WARN here means CRM capture/enrichment quality is the growth
+constraint, not that the sync pipeline is broken. Decide whether the no-email
+lead population is import noise, needs enrichment, or should be excluded from
+funnel-volume reporting.
+
 ## If it fails
 
 - EspoCRM credentials/API → `espocrm-ops` / CRM tooling.
