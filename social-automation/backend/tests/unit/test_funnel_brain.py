@@ -22,6 +22,9 @@ from app.services.funnel_brain import (
     FunnelSnapshot,
     _decision_outcome,
     _decision_status,
+    _learned_noop,
+    _learned_noop_kind,
+    _outcome_effective,
     approval_markup,
     approval_ntfy_actions,
     decide,
@@ -126,6 +129,66 @@ class TestSuppression:
         out = decide(snap)
         sup = next(d for d in out if d.kind == "suppression_add")
         assert sup.reversible is True and sup.requires_approval is False
+
+
+class TestMeasureLearn:
+    """Phase 5: prior outcomes feed back into decide()."""
+
+    def test_nurture_wave_zero_effect_streak_escalates(self):
+        snap = _snap({"nurture_due": _cohort("nurture_due", 12)})
+        snap.decision_stats = {"nurture_wave:nurture_due": {"decisions": 3, "dispatches": 3, "effective": 0}}
+        out = decide(snap)
+        esc = next(d for d in out if d.kind == "escalate" and d.cohort == "nurture_due")
+        assert "learned" in esc.reason
+        assert all(not (d.kind == "nurture_wave" and d.cohort == "nurture_due") for d in out)
+
+    def test_nurture_wave_effective_history_keeps_dispatch(self):
+        snap = _snap({"nurture_due": _cohort("nurture_due", 12)})
+        snap.decision_stats = {"nurture_wave:nurture_due": {"decisions": 4, "dispatches": 3, "effective": 1}}
+        out = decide(snap)
+        assert any(d.kind == "nurture_wave" and d.cohort == "nurture_due" for d in out)
+
+    def test_nurture_wave_learning_aggregates_shared_executor_cohorts(self):
+        snap = _snap({"drip_due": _cohort("drip_due", 8)})
+        snap.decision_stats = {
+            "nurture_wave:nurture_due": {"decisions": 2, "dispatches": 2, "effective": 0},
+            "nurture_wave:drip_due": {"decisions": 1, "dispatches": 1, "effective": 0},
+        }
+        assert _learned_noop_kind(snap, "nurture_wave") is True
+        out = decide(snap)
+        assert any(d.kind == "escalate" and d.cohort == "drip_due" for d in out)
+        assert all(d.kind != "nurture_wave" for d in out)
+
+    def test_suppression_zero_effect_streak_escalates(self):
+        snap = _snap({"unsub_bounce_spike": _cohort("unsub_bounce_spike", 4)})
+        snap.decision_stats = {"suppression_add:unsub_bounce_spike": {"decisions": 3, "dispatches": 3, "effective": 0}}
+        out = decide(snap)
+        assert any(d.kind == "escalate" and d.cohort == "unsub_bounce_spike" for d in out)
+        assert all(d.kind != "suppression_add" for d in out)
+
+    def test_segment_sync_zero_effect_streak_escalates(self):
+        snap = _snap({"won_lifecycle": _cohort("won_lifecycle", 2)})
+        snap.decision_stats = {"segment_sync:won_lifecycle": {"decisions": 3, "dispatches": 3, "effective": 0}}
+        out = decide(snap)
+        assert any(d.kind == "escalate" and d.cohort == "won_lifecycle" for d in out)
+        assert all(d.kind != "segment_sync" for d in out)
+
+    def test_outcome_effective_by_kind(self):
+        assert _outcome_effective("nurture_wave", {"mode": "dispatch", "result": {"sent": 1}}) is True
+        assert _outcome_effective("nurture_wave", {"mode": "dispatch", "result": {"sent": 0}}) is False
+        assert _outcome_effective("suppression_add", {"mode": "dispatch", "result": {"added": 2}}) is True
+        assert _outcome_effective("segment_sync", {"mode": "dispatch", "result": {"rc": 0}}) is True
+        assert _outcome_effective("segment_sync", {"mode": "dispatch", "result": {"rc": 1}}) is False
+        assert _outcome_effective("human_gate", {"mode": "acknowledged"}) is True
+        assert _outcome_effective("nurture_wave", {"mode": "observe"}) is False
+        assert _outcome_effective("nurture_wave", {"mode": "dispatch", "error": "boom"}) is False
+
+    def test_learned_noop_needs_three_dispatches(self):
+        snap = _snap()
+        snap.decision_stats = {"nurture_wave:nurture_due": {"dispatches": 2, "effective": 0}}
+        assert _learned_noop(snap, "nurture_wave", "nurture_due") is False
+        snap.decision_stats["nurture_wave:nurture_due"]["dispatches"] = 3
+        assert _learned_noop(snap, "nurture_wave", "nurture_due") is True
 
 
 class TestDecisionShape:
