@@ -5739,3 +5739,54 @@ git/gh access — all mutations went through REST/git-API+GraphQL, and
 low-level `git/refs` updates do NOT fire PR sync events: a close/reopen
 is required for the PR head sha to refresh after an API-authored merge
 commit.
+
+## 2026-12-03 — Instagram business-growth orchestrator (Devin)
+
+Built and opened PR #2988 (`feat/ig-growth-orchestrator`) for the compliant
+`@cloudless.gr` IG growth loop:
+
+- new `instagram-growth-ops` skill plus
+  `instagram-engagement/scripts/ig_business_growth_session.py` wrapper;
+- backend `instagram_growth.py` + `scripts/ig_growth_orchestrator.py` seed
+  official-Graph hashtag/business-discovery media into the existing
+  `engagement_candidates` pipeline instead of bypassing scoring/caps/audit;
+- adopted the official `recently_searched_hashtags` budget endpoint and
+  exposed it as `scripts/instagram_tool.py hashtag-budget` before spending
+  the 30-unique-hashtags/7d `ig_hashtag_search` budget;
+- `source=ig-business-growth` candidates are treated as niche-prequalified
+  visibility touches: weak/thin captions can still earn conservative likes,
+  never ungrounded comments; sensitive kill-switch behavior is unchanged;
+- phone IG engager no longer auto-posts generic comments (`--comment-text`
+  is required when comments are requested), handles `Profile, updates`, and
+  keeps dry-run follow counting bounded;
+- Meta login-wall clicking now prefers the smallest exact `Continue`/`Next`
+  element-center target, but the Facebook sidecar re-auth flow is still not
+  verified past the profile-chooser wall.
+
+Verification: 117 focused backend tests passed
+(`test_instagram_growth.py`, `test_instagram_api.py`,
+`test_instagram_reauth_task.py`, `test_engagement_service.py`); ruff clean;
+`docker compose config --quiet` valid; `social-api` `/health` ok. The host
+wrapper dry run now emits parseable JSON and correctly blocks with the live
+DB state: only the `business_login` `@cloudless.gr` row exists and it is
+`revoked`, so there is no active Facebook-login row carrying
+`instagram_manage_engagement`.
+
+Phone-app proof already established separately: active identity was verified
+as `@cloudless.gr` (123 posts, 16 followers, 229 following), and one real
+controlled phone-app like on an `antagonistikotita` post flipped `Like` →
+`Liked` (2 → 3) with an audit row in `engagement_actions`.
+
+Open items:
+- [ ] Land PR #2988, deploy the backend image through the documented
+  `socialauto-standalone` build/deploy path, and restart the affected
+  workers (`engagement.py` is worker code).
+- [ ] Re-auth `@cloudless.gr` through Facebook-login onboarding with
+  `instagram_manage_engagement`; do not spam the sidecar login wall. If
+  resumed, debug trusted-click coordinates/viewport or use the phone app /
+  phone-Chrome lane per the user's mobile-first directive.
+- [ ] After re-auth, run `ig_business_growth_session.py` dry-run, inspect
+  relevance, then execute only a tiny session (few likes/follows) and verify
+  `engagement_candidates`/`engagement_actions` audit rows.
+- [ ] Follow/comment automation remains phone-only, low-volume, paced, and
+  content-referenced; generic praise comments are explicitly blocked.
