@@ -672,6 +672,69 @@ def test_fallback_delivered_shapes():
     assert NR._fallback_delivered({"sent": 1}, True) is False
     assert NR._fallback_delivered("opaque", True) is True
 
+
+# ── code-path report runners share the same send claims ─────────────
+
+
+@pytest.mark.asyncio
+async def test_strategy_report_deduped_send(monkeypatch):
+    """The fallback/concurrent code path must not re-email a team the
+    notebook lane (or a sibling run) already delivered today."""
+    import app.services.strategy_report as SR
+    from app.services import report_dedupe as RD
+
+    fake = _NullRedis()
+    monkeypatch.setattr(RD, "redis_client", lambda: fake)
+
+    report = SimpleNamespace(emailed=False, email_error=None)
+    team = SimpleNamespace(id=uuid.uuid4())
+    send = AsyncMock(side_effect=lambda r: SimpleNamespace(emailed=True, email_error=None))
+    monkeypatch.setattr(SR, "email_strategy_report", send)
+
+    first = await SR._email_strategy_report_deduped(report, team, "daily_strategy_brief")
+    assert first.emailed is True
+    second = await SR._email_strategy_report_deduped(report, team, "daily_strategy_brief")
+    assert second.email_error == "already delivered today"
+    send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_strategy_report_failed_send_releases_claim(monkeypatch):
+    import app.services.strategy_report as SR
+    from app.services import report_dedupe as RD
+
+    fake = _NullRedis()
+    monkeypatch.setattr(RD, "redis_client", lambda: fake)
+
+    report = SimpleNamespace(emailed=False, email_error=None)
+    team = SimpleNamespace(id=uuid.uuid4())
+    send = AsyncMock(side_effect=lambda r: SimpleNamespace(emailed=False, email_error="smtp down"))
+    monkeypatch.setattr(SR, "email_strategy_report", send)
+
+    await SR._email_strategy_report_deduped(report, team, "daily_strategy_brief")
+    # Claim was released — a retry run may send again.
+    claim_key = RD.team_claim_key(team.id)
+    assert RD._key("daily_strategy_brief", claim_key) not in fake.kv
+    await SR._email_strategy_report_deduped(report, team, "daily_strategy_brief")
+    assert send.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_strategy_report_dedupe_disabled_sends_every_time(monkeypatch):
+    """dedupe_report=None keeps the legacy always-send behaviour for
+    on-demand report sends."""
+    import app.services.strategy_report as SR
+
+    report = SimpleNamespace(emailed=False, email_error=None)
+    team = SimpleNamespace(id=uuid.uuid4())
+    send = AsyncMock(side_effect=lambda r: SimpleNamespace(emailed=True, email_error=None))
+    monkeypatch.setattr(SR, "email_strategy_report", send)
+
+    await SR._email_strategy_report_deduped(report, team, None)
+    await SR._email_strategy_report_deduped(report, team, None)
+    assert send.await_count == 2
+
+
 # ── report_dedupe internals + monetization dedupe gate ──────────────
 
 

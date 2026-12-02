@@ -1507,12 +1507,35 @@ async def email_strategy_report(report: StrategyReport) -> StrategyReport:
     return report
 
 
+async def _email_strategy_report_deduped(
+    report: StrategyReport, team: Team, dedupe_report: str | None
+) -> StrategyReport:
+    """Send gate shared with the notebook lane: ``dedupe_report`` names the
+    report (e.g. ``daily_strategy_brief``) so a code-path fallback or a
+    concurrent run can't re-email a team a sibling already delivered.
+    Fail-open on Redis errors — the run-level locks are the primary guard."""
+    if not dedupe_report:
+        return await email_strategy_report(report)
+    from app.services import report_dedupe as rd
+
+    r = rd.redis_client()
+    claim_key = rd.team_claim_key(team.id)
+    if not rd.claim_report_send(r, dedupe_report, claim_key):
+        report.email_error = "already delivered today"
+        return report
+    report = await email_strategy_report(report)
+    if not report.emailed:
+        rd.release_report_send(r, dedupe_report, claim_key)
+    return report
+
+
 async def run_strategy_report_for_all_teams(
     db: AsyncSession,
     *,
     insight_days: int = 30,
     send: bool = True,
     execute: bool = True,
+    dedupe_report: str | None = None,
 ) -> list[dict[str, Any]]:
     """Daily entry point: build → execute playbook (schedule tomorrow's
     posts) → email. The executor runs BEFORE the email so the brief shows
@@ -1548,7 +1571,7 @@ async def run_strategy_report_for_all_teams(
         if active and execute:
             await execute_report_actions(db, team, report)
         if active and send:
-            report = await email_strategy_report(report)
+            report = await _email_strategy_report_deduped(report, team, dedupe_report)
         elif not active:
             report.email_error = "skipped empty team"
         results.append(
