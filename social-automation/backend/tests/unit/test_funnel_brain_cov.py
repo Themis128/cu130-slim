@@ -175,6 +175,23 @@ class TestCollect:
         assert all(c.persons == 0 for c in snap.queues.values())
         assert snap.funnel_events_7d == {"persons_new": 0, "survey_responses": 0}
 
+    @pytest.mark.asyncio
+    async def test_score_counts_and_decision_stats(self):
+        results = _collect_results()
+        results += [
+            [("hot", 2), ("warm", 1)],
+            [
+                ("nurture_wave", "nurture_due", FunnelDecisionStatus.done, {"mode": "dispatch", "result": {"sent": 0}}),
+                ("nurture_wave", "nurture_due", FunnelDecisionStatus.done, {"mode": "dispatch", "result": {"sent": 2}}),
+                ("human_gate", "proposal_stuck", FunnelDecisionStatus.proposed, {"mode": "awaiting_approval"}),
+            ],
+        ]
+        snap = await fb.collect(_SeqDB(results), uuid.uuid4())
+        assert snap.score_counts == {"hot": 2, "warm": 1}
+        stats = snap.decision_stats["nurture_wave:nurture_due"]
+        assert stats == {"decisions": 2, "dispatches": 2, "effective": 1, "failed": 0, "awaiting": 0}
+        assert snap.decision_stats["human_gate:proposal_stuck"]["awaiting"] == 1
+
 
 class TestDispatchers:
     @pytest.mark.asyncio

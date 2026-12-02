@@ -5650,41 +5650,23 @@ Proposed funnel decisions are now actionable from all three alert surfaces:
 `watch:` first live sweep with buttons — tap Approve on a `nurture_enroll`
 proposal and confirm Lead rows appear + the row flips to `done`.
 
-## 2026-12-02 — funnel-brain ops doctors + Mautic config-volume incident
+## 2026-12-02 — funnel brain Phase 5: score + measure/learn (branch `feat/funnel-measure-learn`)
 
-Added/verified operator tooling for the funnel build:
+- `funnel_state` now writes deterministic `funnel_persons.score_tier`
+  (`hot` ≥65 / `warm` ≥35 / `cold`, same cut-offs as `crm_lifecycle`) from
+  stage + recency/touch/reachability/attribution signals; the hourly
+  `funnel-sync` rebuild upserts it.
+- `funnel_brain.collect()` rolls up the last 14d of `funnel_decisions`
+  into `decision_stats` per `kind:cohort` (decisions, dispatches,
+  effective, failed, awaiting) plus `score_counts` for the journal.
+- `decide()` now learns: after ≥3 dispatches with zero measured effect for
+  the same `kind:cohort`, the sweep emits `escalate` instead of
+  re-dispatching — covers `suppression_add` (no adds), `segment_sync`
+  (nonzero rc), and `nurture_wave` (no sends; aggregated across cohorts
+  because one sweep serves them all).
+- `_outcome_effective()` defines per-kind success (`sent>0`, `added>0`,
+  `rc==0`, `linked>0`, acknowledged human gates).
 
-- `.devin/skills/funnel-brain-ops/` + `scripts/funnel_brain_doctor.py`:
-  read-only MAPE-K/projection/beat/API/approval-lane doctor. Live baseline
-  verdict WARN: 785 projected persons, same-day snapshots, all funnel tasks
-  and beat entries registered, approval signing present, and a read-only
-  `collect()+decide()` preview produced 4 decisions (2 approval-gated).
-  Do not manually queue `run_funnel_brain` casually — preview included
-  `nurture_wave` candidates that could real-send if dispatched.
-- `.devin/skills/mautic-doctor-ops/` + `scripts/mautic_doctor.py`: detects
-  the live Mautic outage class. Verified DB survival (`126` tables, `6`
-  contacts, `4` segments) while `/var/www/html/config/local.php` is only the
-  stock template and missing `site_url`/API/proxy keys, causing every API
-  call to redirect to `/installer` and `funnel_sync` to log `mautic_rc=1`.
-- `funnel-sync-ops` and `docs/funnel-brain-architecture.md` updated so the
-  historical "sync saturated" note cannot be mistaken for current health.
-
-Open items:
-- [x] Mautic config repair — DONE 2026-12-02 ~20:08 UTC with
-  `mautic_doctor.py --fix-config`. Backup written inside the config volume as
-  `local.php.pre-doctor-20261202T200853Z.bak`; repaired config now carries
-  `site_url`/API/proxy/`secret_key`, cache clear succeeded as `www-data`, and
-  container-direct API probe returns 200 (`contacts=6`, segments CRM Hot/
-  Warm/Cold/Sync). The original secret key was unrecoverable, so a new one was
-  generated as documented. Remaining proof: next hourly sync must log
-  `mautic_rc=0` (the last logged rc=1 predates repair).
-- [ ] watch: verify `funnel-brain-daily` creates `funnel_decisions` rows
-  after the next 06:45 Athens sweep; current zero count is expected only
-  because deployment happened after the sweep.
-- [ ] PR #2971 (`feat/funnel-measure-learn`) was conflicted/stale and its
-  required CI never fired; the PR sweep closed it and rebuilt the same 8-file
-  change as PR #2975 (`feat/funnel-measure-learn-rebuilt`) on latest master,
-  where CI is now running. Verify merge outcome before relying on the
-  Measure/Learn rows. Systemic note: server-side `gh pr update-branch` did
-  not fire workflows on #2970, so stale branches may need a user-credentialed
-  push/rebuild rather than empty server-side update commits.
+`watch:` first `funnel-sync` after deploy should populate `score_tier` for
+all `funnel_persons`; first `funnel-brain-daily` should journal
+`Prior decisions (14d): x/y dispatches effective`.
