@@ -1,19 +1,22 @@
-"""Per-report send claims for ``notebook_reports``.
+"""Per-report send claims shared by the notebook and code-path report lanes.
 
-The task-level ``nbreport:running``/``done`` locks serialize whole runs, but
-a stolen lock (dead-owner takeover) or an ``acks_late`` redelivery can still
-produce two live runners emailing the same per-team manifests. These claims
-key on ``(notebook, Athens day, team)`` so a sibling run's delivery counts
-as ours — claimed before send, released only when the send itself fails.
+The task-level ``nbreport:running``/``done`` locks serialize whole
+``run_notebook_report`` executions, but the code-path fallback
+(``run_strategy_report_for_all_teams`` / ``run_monetization_report_for_all_teams``)
+emails every active team with no dedupe of its own — repeated task
+invocations (watcher resend, dedupe requeues, acks_late redelivery, dead-owner
+lock steal) each delivered the full set. These claims key on
+``(report, Athens day, team)`` so whichever lane delivers first wins and a
+sibling run's delivery counts as ours — claimed before send, released only
+when the send itself fails.
 
-The caller passes the same Redis client as the run-level lock so tests and
-the fail-closed send path share one connection. Fail-open on Redis errors:
-the run-level lock is the primary guard and a missed report is worse than
-the rare double-send this covers.
+Fail-open on Redis errors: the run-level locks are the primary guard and a
+missed report is worse than the rare double-send this covers.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -32,8 +35,6 @@ def _day() -> str:
 def team_claim_key(team_id: object) -> str:
     """Stable per-team claim key — shared by the notebook manifest lane and
     the code-path report runners so either lane's delivery blocks the other."""
-    import hashlib
-
     return hashlib.sha1(str(team_id).encode()).hexdigest()[:16]
 
 
@@ -50,26 +51,26 @@ def redis_client() -> object | None:
         return None
 
 
-def _key(notebook: str, team_key: str) -> str:
-    return f"nbreport:sent:{notebook}:{_day()}:{team_key}"
+def _key(report: str, team_key: str) -> str:
+    return f"nbreport:sent:{report}:{_day()}:{team_key}"
 
 
-def claim_report_send(r: object | None, notebook: str, team_key: str, *, owner: str = "") -> bool:
+def claim_report_send(r: object | None, report: str, team_key: str, *, owner: str = "") -> bool:
     """Atomically claim this report's send slot. False = already delivered."""
     if r is None:
         return True
     try:
-        return bool(r.set(_key(notebook, team_key), owner or "1", nx=True, ex=_CLAIM_TTL))  # type: ignore[attr-defined]
+        return bool(r.set(_key(report, team_key), owner or "1", nx=True, ex=_CLAIM_TTL))  # type: ignore[attr-defined]
     except Exception:  # noqa: BLE001
         logger.warning("report send claim failed — allowing send", exc_info=True)
         return True
 
 
-def release_report_send(r: object | None, notebook: str, team_key: str) -> None:
+def release_report_send(r: object | None, report: str, team_key: str) -> None:
     """Drop the claim after a failed send so a later run can retry it."""
     if r is None:
         return
     try:
-        r.delete(_key(notebook, team_key))  # type: ignore[attr-defined]
+        r.delete(_key(report, team_key))  # type: ignore[attr-defined]
     except Exception:  # noqa: BLE001
         logger.warning("report send claim release failed", exc_info=True)

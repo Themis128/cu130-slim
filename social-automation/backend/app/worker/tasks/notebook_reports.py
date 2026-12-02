@@ -9,7 +9,6 @@ brief is never silently skipped.
 
 from __future__ import annotations
 
-import hashlib
 import logging
 from pathlib import Path
 from typing import Any
@@ -155,7 +154,7 @@ def run_notebook_report(
     from zoneinfo import ZoneInfo
 
     from app.services.notebook_runner import run_report_notebook
-    from app.services.report_dedupe import claim_report_send, release_report_send
+    from app.services.report_dedupe import claim_report_send, release_report_send, team_claim_key
 
     task_id = self.request.id or f"eager-{uuid4()}"
     r = _report_lock()
@@ -222,7 +221,7 @@ def run_notebook_report(
                 # email every team. Keyed on (notebook, Athens day, team) so
                 # a sibling run's delivery counts as ours.
                 ident = rep.get("team_id") or rep.get("team_name") or rep.get("subject") or ""
-                team_key = hashlib.sha1(ident.encode()).hexdigest()[:16] if ident else ""
+                team_key = team_claim_key(ident) if ident else ""
                 if team_key and not claim_report_send(r, notebook, team_key, owner=task_id):
                     emailed += 1  # already delivered by a concurrent run
                     continue
