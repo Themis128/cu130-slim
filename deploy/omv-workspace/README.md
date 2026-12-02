@@ -125,12 +125,18 @@ log 365 days — keeps SSD growth bounded.
   groups via `initgroups()` and run with `Groups: 33` only; `group_add:
   100` is kept for `occ`/exec paths. System subtrees (`k3s-data`,
   `Backups`, `workspace`, `compose-files`, `tempo-data`) are root-owned
-  and intentionally not group-writable. Six of them (`omv-ai-cluster`,
-  `k3s-data`, `workspace`, `compose-files`, `tempo-data`, `lost+found`)
-  are additionally masked by empty tmpfs overlays inside all three
+  and intentionally not group-writable. All non-user trees under
+  `/omv-storage` (`omv-ai-cluster`, `k3s-data`, `workspace`,
+  `compose-files`, `tempo-data`, `Backups`, `NAS-Backup`, `SSH`,
+  `home-migration`, `google-archive`, `homeassistant`, `mnt`, `tmp`,
+  `pipx`, `temp-linter-configs`, `rpi-nextcloud`, `mcp-main1`, `model`,
+  `lost+found`) are masked by empty tmpfs overlays inside all three
   Nextcloud containers, so DAV never lists or writes them — this also
   silences the `Following symlinks is not allowed` level-3 spam from
-  containerd's symlink-heavy snapshot tree. Caveat: `files:scan` hit the
+  containerd's symlink-heavy snapshot tree. Every mask uses long-syntax
+  `type: tmpfs` with `mode: 0o755` — plain short-syntax entries inherit
+  the underlying dir's `2770 root:root`, which caused EACCES → PROPFIND
+  503 storms on 2026-11-12. Caveat: `files:scan` hit the
   Postgres 65535-parameter ceiling trying to bulk-purge the ~364k stale
   `oc_filecache` rows those trees had accumulated; the rows were deleted
   with a chunked SQL `DELETE` instead (the documented fallback when the
