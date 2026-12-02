@@ -30,6 +30,7 @@ FUNNEL_TASKS = {
     "app.worker.tasks.funnel_sync.run_funnel_sync",
     "app.worker.tasks.funnel_score.run_funnel_score",
     "app.worker.tasks.funnel_brain.run_funnel_brain",
+    "app.worker.tasks.funnel_brain_proof.run_funnel_brain_proof_watch",
     "app.worker.tasks.funnel_audit.run_funnel_audit",
 }
 REQUIRED_CONTAINERS = ("social-api", "social-worker-default", "celery-beat", "social-postgres")

@@ -63,6 +63,10 @@ It never mutates PRs. Use `pr-sweep-ops` after this if the verdict is actionable
 
 Do not say "all OK" unless `funnel_proof.py` is `ok` **and** `pr_proof.py` has no actionable risk. If funnel proof is `proof-pending`, say exactly which proof is pending. If either tool reports `active-incident` or `actionable-failure`, inspect the detailed doctor/job log before making changes.
 
+## Post-sweep watcher
+
+`funnel-brain-proof-watch` runs daily at 07:20 Europe/Athens, after the 06:45 brain sweep margin. It is deliberately read-only: it counts today's `funnel_decisions`, writes an `audit_logs` artifact, and alerts `#ops` if the sweep is silent. It never re-queues `run_funnel_brain`, because dispatch can send real nurture mail.
+
 ## Safety
 
 - Read-only. Does not queue Celery tasks, send mail, mutate Mautic/CRM, update PR branches, or print secrets.

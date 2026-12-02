@@ -128,6 +128,7 @@ celery_app = Celery(
         "app.worker.tasks.funnel_score",
         "app.worker.tasks.funnel_audit",
         "app.worker.tasks.funnel_brain",
+        "app.worker.tasks.funnel_brain_proof",
         "app.worker.tasks.sidecar_landscape",
         "app.worker.tasks.gate_sweep",
         "app.worker.tasks.publish_retry",
@@ -461,6 +462,7 @@ celery_app.conf.update(
         "app.worker.tasks.funnel_score.run_funnel_score": {"queue": "default"},
         "app.worker.tasks.funnel_audit.run_funnel_audit": {"queue": "default"},
         "app.worker.tasks.funnel_brain.run_funnel_brain": {"queue": "default"},
+        "app.worker.tasks.funnel_brain_proof.run_funnel_brain_proof_watch": {"queue": "default"},
         "app.worker.tasks.sidecar_landscape.run_sidecar_landscape_audit": {"queue": "default"},
         "app.worker.tasks.auto_gates.engagement_autoapprove": {"queue": "default"},
         "app.worker.tasks.engagement.dispatch_engagements": {"queue": "default"},
@@ -544,6 +546,16 @@ celery_app.conf.update(
             "schedule": crontab(
                 hour=settings.FUNNEL_BRAIN_HOUR,
                 minute=settings.FUNNEL_BRAIN_MINUTE,
+            ),
+        },
+        # Read-only proof watcher — silence after the decision sweep is itself
+        # an ops exception. It never re-queues the brain because dispatch may
+        # send real nurture mail.
+        "funnel-brain-proof-watch": {
+            "task": "app.worker.tasks.funnel_brain_proof.run_funnel_brain_proof_watch",
+            "schedule": crontab(
+                hour=settings.FUNNEL_BRAIN_PROOF_HOUR,
+                minute=settings.FUNNEL_BRAIN_PROOF_MINUTE,
             ),
         },
         # Weekly funnel stage audit (Tolstova & Silakova) — weakest-link
