@@ -1904,7 +1904,11 @@ async def oauth_callback(
                 account_id = fb_info["id"]
                 username = fb_info.get("name")
                 display_name = fb_info.get("name", "")
-                avatar_url = fb_info.get("picture", {}).get("data", {}).get("url")
+                picture = fb_info.get("picture")
+                if isinstance(picture, dict):
+                    avatar_url = picture.get("data", {}).get("url")
+                else:
+                    avatar_url = picture if isinstance(picture, str) else None
                 access_token = long_lived_token
             scopes = [
                 "instagram_basic",
