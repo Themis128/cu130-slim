@@ -5798,10 +5798,13 @@ system-user parameters, verifies actual grants through `debug_token`, reads
 stores `login_type=unified_login` / `token_kind=business_integration_system_
 user`. Legacy Facebook/Instagram OAuth callbacks now also use `debug_token`
 when available and mark fallback scope storage as unverified rather than
-pretending requested scopes were granted. Focused gate: 279 backend tests
+pretending requested scopes were granted. `scripts/instagram_reauth.py`
+prefers Unified Login when `INSTAGRAM_CONFIG_ID` is present, carries the
+target username as `preferred_username`, and now invokes the correct
+`/oauth/facebook/callback` path instead of the wrong Instagram callback. Focused gate: 282 backend tests
 passed (`test_auth_api.py`, `test_instagram_growth.py`,
 `test_instagram_api.py`, `test_instagram_reauth_task.py`,
-`test_engagement_service.py`); ruff clean; compose config valid; `/health` ok.
+`test_instagram_reauth_script.py`, `test_engagement_service.py`); ruff clean; compose config valid; `/health` ok.
 
 Open items:
 - [ ] Land PR #2988, deploy the backend image through the documented

@@ -56,8 +56,10 @@ Callback behavior is deliberately different from legacy onboarding:
 6. store `login_type=unified_login` and
    `token_kind=business_integration_system_user`
 
-The legacy `instagram_reauth.py` driver below still targets
-`instagram-onboarding`; do not assume it exercises Unified Login.
+`instagram_reauth.py` now prefers Unified Login automatically when
+`INSTAGRAM_CONFIG_ID` is present in the API container; otherwise it falls
+back to legacy `instagram-onboarding`. Both lanes invoke the Facebook
+callback path because the signed state carries the original Instagram lane.
 
 ## 2. The proven automated path (instagram_reauth.py)
 
