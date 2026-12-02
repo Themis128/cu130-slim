@@ -5711,10 +5711,11 @@ Open items:
   after the next 06:45 Athens sweep; current zero count is expected only
   because deployment happened after the sweep.
 - [ ] Measure/Learn Phase 5 is still unlanded. PR #2971 was stale/conflicted;
-  rebuild PR #2975 was closed unmerged after the `test` check failed; the
-  current clean rebuild is PR #2977 (`feat/funnel-measure-learn-rebuilt-rebuilt`),
-  open with auto-merge armed and checks pending at last inspection. Verify its
-  merge outcome before relying on score-tier/outcome-learning rows.
-- [ ] PR sweep watch: at 20:30 UTC #2973 had actionable `integration-test` and
-  `test` failures and #2972 had an actionable `test` failure. These are report
-  dedupe fixes outside the Mautic incident but need log review/agent fixing.
+  rebuild PR #2975 was closed unmerged after the `test` check failed; #2977
+  then became DIRTY after the Mautic merge and the standard PR sweep rebuilt it
+  as PR #2981 (`feat/funnel-measure-learn-rebuilt-rebuilt-rebuilt`), open with
+  auto-merge armed and checks pending. Verify its merge outcome before relying
+  on score-tier/outcome-learning rows.
+- [ ] PR sweep watch: the 22:58 UTC sweep found no actionable failures. #2972,
+  #2973, #2979, #2980, and #2981 are open with auto-merge armed and mostly
+  pending checks; re-run the sweep if any red checks become actionable.
