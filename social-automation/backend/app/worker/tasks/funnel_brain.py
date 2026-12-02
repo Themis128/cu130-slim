@@ -1,11 +1,11 @@
-"""funnel-brain — daily funnel decision sweep (Phase 3: reversible dispatch).
+"""funnel-brain — daily funnel decision sweep (Phase 5: score + measure/learn).
 
-Collects funnel_persons stage counts + actionable cohorts, runs the pure
-decide() rule engine, dispatches reversible kinds through existing gated
-executors (nurture_sweep, email_suppressions, mautic_sync), writes
-funnel_decisions rows and journals the plan to company_brain. Human-gate
-and escalate decisions stay proposed until the Phase 4 approval lane.
-Set FUNNEL_BRAIN_DISPATCH_ENABLED=false for observe mode.
+Collects funnel_persons stage counts, score tiers + actionable cohorts,
+runs the pure decide() rule engine, dispatches reversible kinds through
+existing gated executors (nurture_sweep, email_suppressions, mautic_sync),
+writes funnel_decisions rows and journals the plan to company_brain.
+Human-gate and escalate decisions stay proposed until the Phase 4 approval
+lane. Set FUNNEL_BRAIN_DISPATCH_ENABLED=false for observe mode.
 """
 
 from __future__ import annotations
