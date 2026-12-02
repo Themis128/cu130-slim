@@ -5777,6 +5777,17 @@ as `@cloudless.gr` (123 posts, 16 followers, 229 following), and one real
 controlled phone-app like on an `antagonistikotita` post flipped `Like` →
 `Liked` (2 → 3) with an audit row in `engagement_actions`.
 
+Continuation proof on 2026-12-03 ~01:20 Athens: `ig_acct_drive.py account`
+was fixed to navigate through the real bottom-right `Profile` node instead of
+the bottom-left Home coordinates (the old path could mistake a feed author
+for the active account). Active identity re-verified as `cloudless.gr`. The
+u2 driver wedged before connect, so the pure-adb lane was exercised directly:
+one controlled organic-feed like on `rvlawboutique.22`'s Greek remote-work
+reel flipped `Like` → `Liked` and 6 → 7 likes. Audit row inserted:
+`f9b860ab-ee3c-4333-bc2a-c2c4b3171fa4` (`phone-app-adb`, surrogate
+`phone-ui:*` target id). New `ig_phone_adb_like.py` codifies that fallback;
+the growth wrapper uses it automatically for like-only phone sessions.
+
 Open items:
 - [ ] Land PR #2988, deploy the backend image through the documented
   `socialauto-standalone` build/deploy path, and restart the affected

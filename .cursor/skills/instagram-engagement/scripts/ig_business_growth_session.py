@@ -24,6 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[4]
 ACCT_DRIVER = ROOT / ".cursor/skills/ig-account-switch-ops/scripts/ig_acct_drive.py"
 PHONE_ENGAGE = ROOT / ".cursor/skills/instagram-engagement/scripts/ig_phone_engage.py"
+PHONE_ADB_LIKE = ROOT / ".cursor/skills/instagram-engagement/scripts/ig_phone_adb_like.py"
 BACKEND_CMD = ["python3", "/app/scripts/ig_growth_orchestrator.py"]
 
 
@@ -72,21 +73,12 @@ def phone_acts(args: argparse.Namespace) -> dict:
     identity = verify_identity()
     if not identity["ok"]:
         return {"blocked": "active IG identity is not verified as cloudless.gr", "identity": identity}
-    cmd = [
-        sys.executable,
-        str(PHONE_ENGAGE),
-        "--follow-backs",
-        str(args.follow_backs),
-        "--follows",
-        str(args.follows),
-        "--likes",
-        str(args.likes),
-        "--comments",
-        str(args.comments),
-        "--max-seconds",
-        str(args.max_seconds),
-    ]
-    if args.comment_text:
+    like_only = args.likes and not (args.follow_backs or args.follows or args.comments)
+    driver = PHONE_ADB_LIKE if like_only else PHONE_ENGAGE
+    cmd = [sys.executable, str(driver), "--serial", args.serial, "--likes", str(args.likes), "--max-seconds", str(args.max_seconds)]
+    if not like_only:
+        cmd += ["--follow-backs", str(args.follow_backs), "--follows", str(args.follows), "--comments", str(args.comments)]
+    if args.comment_text and not like_only:
         cmd += ["--comment-text", args.comment_text]
     proc = run(cmd, timeout=args.max_seconds + 180)
     return {"returncode": proc.returncode, "stdout": proc.stdout[-2500:], "stderr": proc.stderr[-1200:]}
@@ -105,6 +97,7 @@ def main() -> int:
     ap.add_argument("--comments", type=int, default=0)
     ap.add_argument("--comment-text", default="")
     ap.add_argument("--max-seconds", type=int, default=600)
+    ap.add_argument("--serial", default="100.84.31.85:42289")
     ap.add_argument("--skip-backend", action="store_true")
     args = ap.parse_args()
 

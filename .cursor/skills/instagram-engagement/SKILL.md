@@ -137,6 +137,14 @@ unilateral — no approval on public accounts), invite-to-like cards.
 - Targets: niche-hashtag recent posts, adjacent-account posts,
   suggested rows — never random Explore content.
 
+## Pure-adb like fallback
+
+`scripts/ig_phone_adb_like.py` is the u2-independent controlled-like lane:
+raw `uiautomator dump` parses exact `row_feed_button_like` nodes, skips
+unidentifiable/ad surfaces, taps through `adb shell input tap`, and verifies
+`Like` → `Liked`. The growth wrapper uses this lane automatically for
+like-only phone sessions because the u2 agent can wedge before connect.
+
 ## u2 notes
 
 - Rapid sequential `u2.connect()` crashes the on-device agent

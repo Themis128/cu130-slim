@@ -78,6 +78,7 @@ browser-mass-engagement projects remain out of bounds for `@cloudless.gr`.
 - `social-automation/backend/app/services/instagram_api.py` —
   `get_recently_searched_hashtags`
 - `.cursor/skills/instagram-engagement/scripts/ig_business_growth_session.py`
+- `.cursor/skills/instagram-engagement/scripts/ig_phone_adb_like.py` — pure-adb fallback when u2 wedges
 - tests: `tests/unit/test_instagram_growth.py`, `test_instagram_api.py`
 
 ## Safe operating envelope
