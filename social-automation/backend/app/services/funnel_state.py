@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select
@@ -92,6 +92,51 @@ def _is_reserved_or_test(email: str | None, name: str | None = None, meta: dict 
     return "e2e" in blob or "example.invalid" in blob or "test" in (name or "").lower()[:12]
 
 
+def _meta_step_done(meta: dict[str, Any], key: str) -> int:
+    try:
+        return int(meta.get(key) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _next_nurture_due(lead: Lead) -> datetime | None:
+    """Next scheduled nurture/quiet touch for a local lead.
+
+    Mirrors ``nurture_sequence``'s day-offset cadence — the nurture ladder
+    counts from ``created_at``, the quiet lane from ``quiet_lead_at`` — so
+    the brain's ``nurture_due`` cohort only holds leads the sweep can
+    actually mail. ``None`` when the lead is not in a mailable sequence or
+    has finished it.
+    """
+    from app.services.nurture_sequence import NURTURE_FORMS, QUIET_AUTO_FORMS, QUIET_STEPS, STEPS
+
+    meta = lead.meta_data or {}
+    if meta.get("unsubscribed") or meta.get("nurture_opted_out"):
+        return None
+    form = meta.get("form")
+    quiet = bool(meta.get("quiet_lead")) or form in QUIET_AUTO_FORMS
+    if quiet:
+        base_raw = meta.get("quiet_lead_at")
+        steps, done_key = QUIET_STEPS, "quiet_step"
+    elif form in NURTURE_FORMS:
+        base_raw = getattr(lead, "created_at", None)
+        steps, done_key = STEPS, "nurture_step"
+    else:
+        return None
+    done = _meta_step_done(meta, done_key)
+    base = _parse_dt(base_raw) or _parse_dt(getattr(lead, "created_at", None)) or _now()
+    for idx, step in enumerate(steps, start=1):
+        if idx <= done:
+            continue
+        due = base + timedelta(days=int(step["day"]))
+        return due if due.tzinfo else due.replace(tzinfo=UTC)
+    if not quiet:
+        # Nurture ladder finished — the sweep rolls the lead into the quiet
+        # lane on its next pass, so it is effectively due right now.
+        return _now()
+    return None
+
+
 class _Person:
     """Mutable accumulator while merging source records."""
 
@@ -127,6 +172,7 @@ class _Person:
         self.espo_source: str | None = None
         self.linkedin_handle: str | None = None
         self.is_test = False
+        self.nurture_next_due: datetime | None = None
         self.meta: dict[str, Any] = {}
         self._touches: list[tuple[datetime, str]] = []
 
@@ -416,6 +462,9 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
             p.suppressed = True
         if _is_reserved_or_test(email, lead.name, meta):
             p.is_test = True
+        due = _next_nurture_due(lead)
+        if due is not None:
+            p.nurture_next_due = p.nurture_next_due or due
         _bump_stage(p, FunnelStage.lead_new)
 
     # email_recipients → nurture/touch signals keyed by email (and lead_id)
@@ -572,7 +621,7 @@ def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
         "first_seen_at": _parse_dt(p.first_seen_at) or _now(),
         "nurture_lane": ("survey" if "survey" in lanes else "drip" if "drip" in lanes else "none"),
         "nurture_step": min(p.sent_count, 2**31 - 1),
-        "nurture_next_due": None,
+        "nurture_next_due": p.nurture_next_due,
         "nurture_done": stage in (FunnelStage.won, FunnelStage.lost),
         "is_test": p.is_test,
         "is_owner": bool(p.email and p.email.lower() in _owner_emails()),
@@ -594,12 +643,26 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
         _apply_espo(people, espo_leads, espo_opps, espo_contacts)
         _apply_postgres(people, pg)
 
+        # Prior stage per person — stage_entered_at only moves when the
+        # derived stage actually transitions, so "silent since stage X"
+        # cohorts measure real dwell time.
+        prior = {
+            key: (stage, entered)
+            for key, stage, entered in (
+                await db.execute(
+                    select(FunnelPerson.person_key, FunnelPerson.stage, FunnelPerson.stage_entered_at).where(FunnelPerson.team_id == tid)
+                )
+            ).all()
+        }
+
         rows = [_finalize(p, tid) for p in people.values()]
         now = _now()
         for r in rows:
             r["created_at"] = now
             r["updated_at"] = now
-            r["stage_entered_at"] = now
+            prev = prior.get(r["person_key"])
+            prev_stage = getattr(prev[0], "value", prev[0]) if prev else None
+            r["stage_entered_at"] = prev[1] if prev and prev_stage == r["stage"] and prev[1] else now
 
         if rows:
             stmt = pg_insert(FunnelPerson).values(rows)
@@ -636,6 +699,7 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
                     "nurture_done": stmt.excluded.nurture_done,
                     "is_test": stmt.excluded.is_test,
                     "is_owner": stmt.excluded.is_owner,
+                    "stage_entered_at": stmt.excluded.stage_entered_at,
                     "meta_data": stmt.excluded.meta_data,
                     "updated_at": now,
                 },
@@ -662,34 +726,27 @@ async def write_stage_snapshot(db: Any, team_id: Any, day: date) -> dict[str, An
     stage_counts = dict((await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))).all())
     stage_counts = {getattr(s, "value", s): c for s, c in stage_counts.items()}
 
-    prev_rows = (
+    latest_day = (
         await db.execute(
-            select(FunnelStageSnapshot.stage, FunnelStageSnapshot.persons)
-            .where(FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day)
-            .order_by(FunnelStageSnapshot.snapshot_date.desc())
-            .limit(len(_STAGE_ORDER) * 30)
+            select(func.max(FunnelStageSnapshot.snapshot_date)).where(
+                FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day
+            )
         )
-    ).all()
+    ).scalar()
     # latest snapshot date's counts
     prev: dict[str, int] = {}
-    if prev_rows:
-        latest_day = (
-            await db.execute(
-                select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day)
-            )
-        ).scalar()
-        if latest_day:
-            prev = {
-                getattr(s, "value", s): c
-                for s, c in (
-                    await db.execute(
-                        select(FunnelStageSnapshot.stage, FunnelStageSnapshot.persons).where(
-                            FunnelStageSnapshot.team_id == team_id,
-                            FunnelStageSnapshot.snapshot_date == latest_day,
-                        )
+    if latest_day:
+        prev = {
+            getattr(s, "value", s): c
+            for s, c in (
+                await db.execute(
+                    select(FunnelStageSnapshot.stage, FunnelStageSnapshot.persons).where(
+                        FunnelStageSnapshot.team_id == team_id,
+                        FunnelStageSnapshot.snapshot_date == latest_day,
                     )
-                ).all()
-            }
+                )
+            ).all()
+        }
 
     # Exclusive stages make raw stage-to-stage ratios meaningless (a person at
     # audit_done is not also counted at engaged). Conversion is therefore

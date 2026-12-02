@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 
 from app.core.config import settings
 from app.models.agency import AgencyAudit, AgencyAuditStatus, AgencyProposal, AgencyProposalStatus
@@ -114,31 +114,45 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         for s, c in (await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))).all()
     }
 
-    latest_snap = (
-        (
+    latest_day = (
+        await db.execute(select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id))
+    ).scalar()
+    stage_conv: dict[str, float] = {}
+    if latest_day:
+        conv_rows = (
             await db.execute(
-                select(FunnelStageSnapshot).where(FunnelStageSnapshot.team_id == team_id).order_by(FunnelStageSnapshot.snapshot_date.desc()).limit(9)
+                select(FunnelStageSnapshot.stage, FunnelStageSnapshot.conv_from_prev).where(
+                    FunnelStageSnapshot.team_id == team_id,
+                    FunnelStageSnapshot.snapshot_date == latest_day,
+                )
             )
-        )
-        .scalars()
-        .all()
-    )
-    stage_conv = {(r.stage.value if hasattr(r.stage, "value") else str(r.stage)): float(r.conv_from_prev) for r in latest_snap if r.conv_from_prev is not None}
+        ).all()
+        stage_conv = {(s.value if hasattr(s, "value") else str(s)): float(c) for s, c in conv_rows if c is not None}
 
     queues: dict[str, FunnelCohort] = {}
 
     async def _persons_cohort(key: str, *where: Any, order_col: Any = FunnelPerson.first_seen_at) -> FunnelCohort:
         base = select(FunnelPerson).where(FunnelPerson.team_id == team_id, *where)
         total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar() or 0
+        reachable = (
+            await db.execute(
+                select(func.count())
+                .select_from(FunnelPerson)
+                .where(
+                    FunnelPerson.team_id == team_id,
+                    *where,
+                    or_(FunnelPerson.has_email.is_(True), FunnelPerson.linkedin_reachable.is_(True)),
+                )
+            )
+        ).scalar() or 0
         rows = (await db.execute(base.order_by(order_col.asc()).limit(SAMPLE_CAP))).scalars().all()
         oldest = _days_old(rows[0].first_seen_at) if rows else 0.0
-        reachable = sum(1 for r in rows if r.has_email or r.linkedin_reachable)
         return FunnelCohort(
             key=key,
             persons=int(total),
             sample_ids=[str(r.id) for r in rows[:SAMPLE_CAP]],
             oldest_waiting_days=oldest,
-            est_reachable=reachable,
+            est_reachable=int(reachable),
         )
 
     mailable = [
@@ -149,10 +163,24 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         FunnelPerson.is_owner.is_(False),
     ]
 
+    # "Due" means the projected cadence says a touch is scheduled for today
+    # or earlier — nurture_next_due comes from the lead's nurture/quiet
+    # step stamps, so EspoCRM-only persons (no local Lead) never qualify.
+    due_now = [
+        FunnelPerson.nurture_next_due.isnot(None),
+        FunnelPerson.nurture_next_due <= now,
+    ]
+    consent_clean = [
+        FunnelPerson.do_not_contact.is_(False),
+        FunnelPerson.is_test.is_(False),
+        FunnelPerson.is_owner.is_(False),
+    ]
+
     queues["nurture_due"] = await _persons_cohort(
         "nurture_due",
         FunnelPerson.stage == FunnelStage.lead_nurtured,
         *mailable,
+        *due_now,
     )
     # Coverage gap: nurtured persons with no local Lead row can never be
     # reached by nurture_sweep — surfaced as a human-gated enrollment.
@@ -166,6 +194,7 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         "drip_due",
         FunnelPerson.stage == FunnelStage.lead_new,
         *mailable,
+        *due_now,
     )
     queues["linkedin_only"] = await _persons_cohort(
         "linkedin_only",
@@ -173,17 +202,18 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         FunnelPerson.has_email.is_(False),
         FunnelPerson.linkedin_reachable.is_(True),
         FunnelPerson.first_seen_at < now - timedelta(days=14),
-        FunnelPerson.is_test.is_(False),
+        *consent_clean,
     )
     queues["booking_silent"] = await _persons_cohort(
         "booking_silent",
         FunnelPerson.stage.in_([FunnelStage.audit_done, FunnelStage.proposal_sent]),
         FunnelPerson.stage_entered_at < now - timedelta(days=7),
-        FunnelPerson.is_test.is_(False),
+        *consent_clean,
     )
     queues["won_lifecycle"] = await _persons_cohort(
         "won_lifecycle",
         FunnelPerson.stage == FunnelStage.won,
+        *consent_clean,
     )
 
     # Operational queues (not person-stage cohorts).
