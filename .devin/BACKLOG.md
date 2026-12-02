@@ -5689,14 +5689,17 @@ Open items:
   at 20:31 UTC: the 20:20 hourly sync completed `mautic_rc=0`, `lake_rc=0`,
   `dbt_rc=0`, `funnel_state_rc=0`; Mautic API total is now `contacts=27` and
   doctor verdict is OK.
-- [ ] Mautic durable-volume fix — root cause verified: docker-mautic creates
+- [x] Mautic durable-volume fix — root cause verified: docker-mautic creates
   anonymous image volumes over `/var/www/html/config`, `/var/www/html/var/logs`,
   and `docroot/media/{files,images}` when compose mounts only the parent html
   volume. The live anonymous contents were copied into named volumes and the
   compose fix mounts `mautic_config`, `mautic_logs`, `mautic_media_files`, and
   `mautic_media_images` explicitly. Deployed locally; doctor now has a
-  `volume_persistence` check. PR #2978 is open with auto-merge armed; verify it
-  lands and keep watching recreates.
+  `volume_persistence` check. PR #2978 merged at 2026-12-02 20:53 UTC.
+- [ ] Mautic mailer/CRM-quality tooling PR — follow-up PR #2980
+  (`fix/mautic-mailer-crm-quality`) is open with auto-merge armed. It carries
+  the SMTP env passthrough, secret-safe mailer doctor/repair, CRM email-quality
+  audit, and docs/backlog updates. Verify checks land it.
 - [ ] CRM data quality — the first green sync read 726 EspoCRM leads but only
   21 were syncable: 700 leads have no email address and 5 hit deliberate
   junk/internal filters. This is why Mautic shows 27 contacts, not evidence of
