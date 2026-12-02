@@ -3,8 +3,8 @@
 Canonical orchestration skill for growing `@cloudless.gr` on Instagram. It
 combines the compliant lanes instead of pretending one API can do everything:
 
-1. **Official Graph discovery** — Facebook-login IG token reads hashtag and
-   Business/Creator media, then seeds `engagement_candidates`.
+1. **Official Graph discovery** — a Facebook-login or Unified Login IG token
+   reads hashtag and Business/Creator media, then seeds `engagement_candidates`.
 2. **Existing SocialAuto pipeline** — scoring, quality gates, caps, human
    approval, audit rows, and dispatch stay in `engagement.py`; do not bypass.
 3. **Official likes only** — automatic IG API acts are limited to the Like
@@ -17,6 +17,26 @@ combines the compliant lanes instead of pretending one API can do everything:
 `queue_engagement treats `source=ig-business-growth` as a niche-prequalified
 visibility touch: thin captions still land only as conservative likes, never
 ungrounded comments. Sensitive-content kill-switch rules still apply.
+
+## Auth lane — Instagram API with Unified Login
+
+Use Unified Login when the Meta app dashboard exposes **API setup with Unified
+login**. Configure `INSTAGRAM_CONFIG_ID`; optionally set numeric
+`INSTAGRAM_FALLBACK_ACCOUNT_IDS` for same-portfolio cases where Meta returns
+an empty `assigned_instagram_accounts` edge. Mint the consent URL with:
+
+```bash
+scripts/mint_authorize.sh instagram-unified [container]
+# or GET /api/v1/auth/oauth/instagram-unified/authorize?team_id=<uuid>&preferred_username=cloudless.gr
+```
+
+The callback still lands on the Facebook callback URL. Backend behavior:
+config_id login with `prompt=login` → exact code exchange → `debug_token`
+scope verification → `/me?fields=client_business_id` →
+`/me/assigned_instagram_accounts` → stores `login_type=unified_login`,
+`token_kind=business_integration_system_user`, actual scopes, expiry, and
+client business id. `instagram_manage_engagement` is never invented; if it is
+absent, the row stays truthful and the growth orchestrator will not select it.
 
 ## Tools
 
@@ -73,6 +93,7 @@ browser-mass-engagement projects remain out of bounds for `@cloudless.gr`.
 ## Files
 
 - `social-automation/backend/app/services/instagram_growth.py`
+- `social-automation/backend/app/services/instagram_unified_login.py` — config_id/system-user auth helper
 - `social-automation/backend/scripts/ig_growth_orchestrator.py`
 - `social-automation/backend/scripts/instagram_tool.py hashtag-budget`
 - `social-automation/backend/app/services/instagram_api.py` —

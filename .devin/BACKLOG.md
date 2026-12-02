@@ -5788,11 +5788,36 @@ reel flipped `Like` → `Liked` and 6 → 7 likes. Audit row inserted:
 `phone-ui:*` target id). New `ig_phone_adb_like.py` codifies that fallback;
 the growth wrapper uses it automatically for like-only phone sessions.
 
+Unified Login implementation added to the same PR on 2026-12-03:
+`app/services/instagram_unified_login.py` plus `/oauth/instagram-unified/
+authorize`. The lane builds the Meta `config_id` dialog with `prompt=login`
+and `override_default_response_type=true`, exchanges the code with exact
+system-user parameters, verifies actual grants through `debug_token`, reads
+`client_business_id`, discovers accounts through
+`me/assigned_instagram_accounts` (with configured numeric fallback IDs), and
+stores `login_type=unified_login` / `token_kind=business_integration_system_
+user`. Legacy Facebook/Instagram OAuth callbacks now also use `debug_token`
+when available and mark fallback scope storage as unverified rather than
+pretending requested scopes were granted. Focused gate: 279 backend tests
+passed (`test_auth_api.py`, `test_instagram_growth.py`,
+`test_instagram_api.py`, `test_instagram_reauth_task.py`,
+`test_engagement_service.py`); ruff clean; compose config valid; `/health` ok.
+
 Open items:
 - [ ] Land PR #2988, deploy the backend image through the documented
   `socialauto-standalone` build/deploy path, and restart the affected
   workers (`engagement.py` is worker code).
-- [ ] Re-auth `@cloudless.gr` through Facebook-login onboarding with
+- [ ] Meta dashboard: create/select an Instagram Login Compatible Facebook
+  Login for Business configuration, include `instagram_manage_engagement`
+  if the dashboard offers it, set the exact production redirect URL, copy
+  the resulting `config_id` into `INSTAGRAM_CONFIG_ID` (and optionally
+  `INSTAGRAM_FALLBACK_ACCOUNT_IDS` for same-portfolio discovery), then run
+  `/oauth/instagram-unified/authorize` on a trusted phone/browser session.
+- [ ] Live-verify whether the Unified Login system-user token can call the
+  official Like Media endpoint. Meta's likes reference still says Facebook
+  Login only; if it fails, keep legacy Facebook-login onboarding as the
+  likes lane and use Unified Login only for the surfaces it proves to support.
+- [ ] Fallback re-auth: complete legacy Facebook-login onboarding with
   `instagram_manage_engagement`; do not spam the sidecar login wall. If
   resumed, debug trusted-click coordinates/viewport or use the phone app /
   phone-Chrome lane per the user's mobile-first directive.

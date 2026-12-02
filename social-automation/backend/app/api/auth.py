@@ -1538,6 +1538,7 @@ async def oauth_callback(
                         settings=settings,
                         access_token=access_token,
                         system_user=user_info,
+                        preferred_username=state_data.get("u"),
                     )
                 except UnifiedLoginError as exc:
                     raise HTTPException(status_code=400, detail=f"Instagram Unified Login failed: {exc}") from exc
@@ -2242,6 +2243,7 @@ async def whatsapp_authorize(
 async def instagram_unified_authorize(
     team_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
+    preferred_username: str | None = None,
 ):
     """Initiate Instagram API with Unified Login.
 
@@ -2257,7 +2259,10 @@ async def instagram_unified_authorize(
 
     from app.core.security import sign_oauth_state
 
-    state_b64 = sign_oauth_state({"t": str(team_id), "p": "instagram-unified"})
+    state_payload = {"t": str(team_id), "p": "instagram-unified"}
+    if preferred_username:
+        state_payload["u"] = preferred_username.lstrip("@")
+    state_b64 = sign_oauth_state(state_payload)
     try:
         return {"authorization_url": build_ig_unified_authorization_url(settings, state=state_b64)}
     except UnifiedLoginError as exc:
