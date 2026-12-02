@@ -150,7 +150,7 @@ echo "backup=$backup"
 echo "applied=1"
 '''
     script = script.replace("__STAMP__", stamp)
-    cp = docker_exec("mautic", "sh", "-s", input_text=script, timeout=50)
+    cp = docker_exec("mautic", "sh", "-s", input_text=script, timeout=90)
     if cp.returncode != 0:
         return False, (cp.stderr or cp.stdout)[-400:]
     return True, cp.stdout.strip()
