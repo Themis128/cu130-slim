@@ -70,9 +70,26 @@ terms but `contacts: 0`/installer behavior in practice.
 Resolution executed later on 2026-12-02: `--fix-config` backed up the stock
 file as `local.php.pre-doctor-20261202T200853Z.bak`, wrote the minimal config,
 cleared cache as `www-data`, and the API probe changed from installer 302 to
-200 JSON (`contacts=6`, CRM Hot/Warm/Cold/Sync segments visible). The last
-worker-log `mautic_rc=1` immediately after repair was pre-repair evidence;
-the final validation gate is the next hourly sync.
+200 JSON. The 20:20 UTC hourly funnel-sync then completed all four legs green
+(`mautic_rc=0`, `lake_rc=0`, `dbt_rc=0`, `funnel_state_rc=0`) and synced 21
+email-bearing EspoCRM leads into Mautic (`contacts=27`; CRM Warm=21,
+CRM Sync=25, with 6 pre-existing contacts still present).
+
+The incident root cause was durable-config loss, not application failure:
+docker-mautic declares `/var/www/html/config`, `/var/www/html/var/logs`, and
+`docroot/media/{files,images}` as image volumes, while compose previously
+mounted only `mautic_data:/var/www/html`. Recreates therefore attached fresh
+anonymous volumes over those paths. The follow-up fix copies the live anonymous
+volumes into named volumes and mounts them explicitly in `docker-compose.yml`
+as `mautic_config`, `mautic_logs`, `mautic_media_files`, and
+`mautic_media_images`; the doctor's `volume_persistence` check now fails if
+those paths ever regress to anonymous volumes.
+
+Contact-count interpretation: the first post-repair sync read 726 EspoCRM
+leads but skipped 705 because 700 have no email address and 5 match deliberate
+junk/internal filters. Only 21 were syncable. Thus `contacts=27` is evidence
+of successful repopulation of the email-bearing subset, not proof that the
+CRM has 27 total leads.
 
 ## Repair decision tree
 
@@ -163,6 +180,8 @@ Pass criteria:
 
 - `api_probe` returns 200 JSON, not installer HTML.
 - `database_survival` still shows the same table/contact counts.
+- `volume_persistence` is ok: config/logs/media resolve to explicit named
+  volumes, never 64-hex anonymous volume names.
 - The next hourly `run_funnel_sync` reports `mautic_rc=0`.
 - `funnel_state()` shows contacts/segments rather than an empty list.
 - No cache/write 500s on POST upsert probes.

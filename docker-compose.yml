@@ -2823,6 +2823,10 @@ services:
       - 127.0.0.1:8021:80
     volumes:
       - mautic_data:/var/www/html
+      - mautic_config:/var/www/html/config
+      - mautic_logs:/var/www/html/var/logs
+      - mautic_media_files:/var/www/html/docroot/media/files
+      - mautic_media_images:/var/www/html/docroot/media/images
     depends_on:
       mautic-db:
         condition: service_healthy
@@ -2853,6 +2857,10 @@ services:
       - db
     volumes:
       - mautic_data:/var/www/html
+      - mautic_config:/var/www/html/config
+      - mautic_logs:/var/www/html/var/logs
+      - mautic_media_files:/var/www/html/docroot/media/files
+      - mautic_media_images:/var/www/html/docroot/media/images
     depends_on:
       - mautic
     environment:
@@ -3032,6 +3040,10 @@ volumes:
   nextcloud_mcp_data: null
   mautic_db_data: null
   mautic_data: null
+  mautic_config: null
+  mautic_logs: null
+  mautic_media_files: null
+  mautic_media_images: null
 
 # Explicit network topology (restored 2026-09-06 to match runtime state).
 # Names are pinned so compose adopts the existing networks instead of
