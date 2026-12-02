@@ -319,7 +319,10 @@ def follow_pass(d, target: int, dry: bool) -> int:
             if dry:
                 print(f"[dry] would tap Follow at {cx},{cy}")
                 done += 1
+                tapped.append((cx, cy))
                 tapped_this_screen = True
+                if done >= target:
+                    break
                 continue
             d.click(cx, cy)
             time.sleep(random.uniform(2.5, 5.0))
@@ -353,7 +356,7 @@ def goto_followers_list(d) -> bool:
     rows live here)."""
     # profile tab
     h = d.dump_hierarchy()
-    m = re.search(r'content-desc="(?:Your profile|Profile)"[^>]*'
+    m = re.search(r'content-desc="(?:Your profile|Profile)[^"]*"[^>]*'
                   r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', h)
     if not m:
         return False
@@ -381,7 +384,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", default=ADB_SERIAL_DEFAULT)
     ap.add_argument("--likes", type=int, default=3)
-    ap.add_argument("--comments", type=int, default=1)
+    ap.add_argument("--comments", type=int, default=0)
     ap.add_argument("--follows", type=int, default=0,
                     help="tap Follow buttons on the current surface "
                          "(suggested rows / lists)")
@@ -389,9 +392,11 @@ def main() -> int:
                     help="profile -> followers list -> tap Follow back")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--max-seconds", type=int, default=600)
-    ap.add_argument("--comment-text",
-                    default="Solid breakdown. Keep sharing good work")
+    ap.add_argument("--comment-text", default="")
     args = ap.parse_args()
+    if args.comments > 0 and not args.comment_text.strip():
+        print("--comment-text is required when --comments > 0 (no generic praise)", file=sys.stderr)
+        return 2
 
     preflight_u2_agent(args.serial)
     d = connect(args.serial)
@@ -465,7 +470,8 @@ def main() -> int:
                     break
                 stuck_scrolls = 0
 
-    print(json.dumps({"likes": likes, "comments": comments,
+    print(json.dumps({"mode": "dry" if args.dry else "execute",
+                      "likes": likes, "comments": comments,
                       "follows": follows, "follow_backs": follow_backs,
                       "posts_seen": seen_posts}))
     return 0

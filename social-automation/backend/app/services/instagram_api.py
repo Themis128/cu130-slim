@@ -481,6 +481,21 @@ class InstagramAPIClient:
             self._raise_for_status(resp, url)
             return resp.json()
 
+    async def get_recently_searched_hashtags(self, *, limit: int = 30) -> list[dict[str, Any]]:
+        """Official ``/{ig-user-id}/recently_searched_hashtags``.
+
+        Meta allows 30 unique hashtag queries per rolling 7 days. The edge
+        returns only hashtag ids, but its row count is the authoritative
+        budget pre-check before spending additional ``ig_hashtag_search``
+        queries. Facebook-Login lane only.
+        """
+        url = f"{self.base_url}/{self.ig_user_id}/recently_searched_hashtags"
+        params = self._params({"limit": str(min(max(limit, 1), 30))})
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.get(url, params=params)
+            self._raise_for_status(resp, url)
+            return (resp.json() or {}).get("data") or []
+
     async def get_hashtag_top_media(self, hashtag_id: str, *, limit: int = 25) -> list[dict[str, Any]]:
         """Top media for a hashtag id (official ``/{id}/top_media``)."""
         hashtag_id = _validate_id(hashtag_id, "hashtag_id")

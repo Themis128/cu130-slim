@@ -37,6 +37,14 @@ professional conversion in `ig-account-switch-ops`; app settings in
 
 ## Scripts
 
+- `scripts/ig_business_growth_session.py [--execute] [--hashtags …]
+  [--accounts …] [--follow-backs N] [--follows N]` — thin growth-session
+  orchestrator. Backend half seeds niche candidates through the official
+  Graph read surfaces into `engagement_candidates` (the existing pipeline
+  scores, caps, drafts, human-gates, API-likes, and audits them). Phone half
+  is opt-in only, verifies the active identity as `cloudless.gr`, then calls
+  `ig_phone_engage.py` for bounded follows/follow-backs/likes/comments.
+  Dry-run is the default; never use it for direct posting.
 - `scripts/ig_phone_engage.py [--serial 100.84.31.85:35129]
   [--likes N] [--comments N] [--follows N] [--follow-backs N]
   [--dry] [--max-seconds 600]` — uiautomator2 driver, mirror of
@@ -167,3 +175,16 @@ sheet shows the new comment topmost with timestamp "1s" — that IS the verifica
 4. First genuine comment on rvlawboutique.22 post — content-referenced, posted.
 
 Cadence note: the full session ran ~20 min for 4 acts — this is the correct pace.
+## Verified 2026-12-03 — growth-session proof
+
+- Active IG identity verified on the Galaxy S22+ as `cloudless.gr`: 123 posts,
+  16 followers, 229 following. Followers list inspection showed the visible
+  followers already `Following`, so no follow-back act was needed.
+- One controlled phone-app like completed as `cloudless.gr` on an
+  `antagonistikotita` Greek business-program post; UI verification flipped
+  `Like` → `Liked` and count 2 → 3. Audit row inserted in
+  `engagement_actions` (`phone-app-adb`, surrogate `phone-ui:*` target id
+  because the phone UI exposes no Graph media id).
+- Live UI fix: the profile tab can be labelled `Profile, updates`, not just
+  `Profile`; `ig_phone_engage.py` now accepts the suffix. Dry-run follow
+  counting was also corrected to respect the requested target.

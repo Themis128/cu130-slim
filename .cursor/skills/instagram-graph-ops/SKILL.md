@@ -21,6 +21,7 @@ docker exec social-api python3 /app/scripts/instagram_tool.py demographics --bre
 docker exec social-api python3 /app/scripts/instagram_tool.py engaged --breakdown age
 docker exec social-api python3 /app/scripts/instagram_tool.py media --limit 15
 docker exec social-api python3 /app/scripts/instagram_tool.py hashtag automation
+docker exec social-api python3 /app/scripts/instagram_tool.py hashtag-budget
 docker exec social-api python3 /app/scripts/instagram_tool.py discover <username>
 ```
 
@@ -29,6 +30,7 @@ docker exec social-api python3 /app/scripts/instagram_tool.py discover <username
 ## Client additions (v26)
 
 - `search_hashtag(q)` / `get_hashtag_top_media` / `get_hashtag_recent_media`
+- `get_recently_searched_hashtags` — official 30-unique-hashtags/7d budget pre-check
 - `business_discovery(username)` — public metrics + recent media of any
   Business/Creator account
 - `get_follower_demographics(breakdown=age|country|city|gender)` and

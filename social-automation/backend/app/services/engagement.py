@@ -482,7 +482,7 @@ async def queue_engagement(candidate: EngagementCandidate, db) -> dict:
     # Warmup candidates exist to be seen by a named prospect, not to
     # endorse content — a weak or thin post still earns a like, never a
     # comment (nothing good to ground a draft on).
-    is_warmup = (candidate.meta_data or {}).get("source") == "prospect-warmup"
+    is_warmup = (candidate.meta_data or {}).get("source") in {"prospect-warmup", "ig-business-growth"}
     force_like_reason = ""
     if has_text:
         q_ok, q_seo = post_quality_gate(candidate.post_text, candidate.platform)

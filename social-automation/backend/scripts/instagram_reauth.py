@@ -448,8 +448,12 @@ _CLICK_TXT_JS = """
 ((want) => {
   const els = [...document.querySelectorAll(
       'div[role=button],button,a,label,span')];
-  const b = els.find(x => (x.innerText||'').trim().split('\\n')[0]
-                     .toLowerCase() === want.toLowerCase());
+  const b = els.filter(x => (x.innerText||'').trim().split('\\n')[0]
+                     .toLowerCase() === want.toLowerCase())
+    .sort((a, z) => {
+      const ra = a.getBoundingClientRect(), rz = z.getBoundingClientRect();
+      return (ra.width * ra.height) - (rz.width * rz.height);
+    })[0];
   if (!b) return 'nf';
   let el = b;
   for (let i = 0; i < 6; i++) {
@@ -481,12 +485,19 @@ _CLICK_POS_JS = """
 ((want) => {
   const els = [...document.querySelectorAll(
       'div[role=button],button,a,label,span,li')];
-  const b = els.find(x => {
+  const matches = els.filter(x => {
     const r = x.getBoundingClientRect();
     return r.width > 0 && r.height > 0 &&
            (x.innerText||'').trim().split('\\n')[0].toLowerCase()
              === want.toLowerCase();
+  }).sort((a, b) => {
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    return (ra.width * ra.height) - (rb.width * rb.height);
   });
+  // Prefer the innermost/smallest exact match. Facebook's picker outer
+  // containers also start with "Continue" but their centre is outside the
+  // real button, so clicking them never submits.
+  const b = matches[0];
   if (!b) return 'null';
   let el = b;
   for (let i = 0; i < 6; i++) {
@@ -910,9 +921,14 @@ def main() -> int:
         snap = _page_snapshot()
         gate = snap.get("gate")
         if gate == "login_wall":
-            act = _eval_str(_LOGIN_WALL_CONTINUE_JS, timeout=30)
-            if act.startswith("clicked"):
-                print(f"login wall: continued as profile ({act})")
+            # Synthetic DOM clicks do not fire this React submit path (the
+            # button visibly exists yet location never changes). Use the
+            # trusted /debug/click lane through element-center coordinates.
+            act = _click_first_line("Continue")
+            if act != "ok":
+                act = _click_first_line("Next")
+            if act == "ok":
+                print("login wall: continued as profile (trusted click)")
                 time.sleep(4)
                 continue
         if gate and not ig_page_active:

@@ -20,6 +20,7 @@ Commands:
     engaged         engaged_audience_demographics breakdown
     media           recent media with like/comment counts
     hashtag <q>     ig_hashtag_search + top_media for a hashtag
+    hashtag-budget  recently_searched_hashtags count (30/7d budget)
     discover <user> business_discovery — public metrics of another account
 
 Options: -a/--account ACCOUNT_UUID (defaults to first instagram account).
@@ -189,6 +190,17 @@ async def cmd_hashtag(account_id: str | None, query: str) -> None:
         print(f"  top  likes={m.get('like_count', '-')} comments={m.get('comments_count', '-')}  {cap}")
 
 
+async def cmd_hashtag_budget(account_id: str | None) -> None:
+    account = await _pick(account_id)
+    client = _client_for(account)
+    try:
+        rows = await client.get_recently_searched_hashtags(limit=30)
+    except Exception as exc:
+        _graph_only_note(exc)
+        return
+    print(json.dumps({"used_7d": len(rows), "limit": 30, "remaining_conservative": max(0, 30 - len(rows)), "ids": rows}, indent=2))
+
+
 async def cmd_discover(account_id: str | None, username: str) -> None:
     account = await _pick(account_id)
     try:
@@ -207,6 +219,7 @@ def main() -> None:
     ap.add_argument("-a", "--account", default=None, help="account UUID (prefix ok)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("accounts")
+    sub.add_parser("hashtag-budget")
     sub.add_parser("me")
     sub.add_parser("quota")
     p_ins = sub.add_parser("insights")
@@ -226,6 +239,7 @@ def main() -> None:
 
     coro = {
         "accounts": cmd_accounts,
+        "hashtag-budget": lambda: cmd_hashtag_budget(args.account),
         "me": lambda: cmd_me(args.account),
         "quota": lambda: cmd_quota(args.account),
         "insights": lambda: cmd_insights(args.account, args.days, args.metric),
