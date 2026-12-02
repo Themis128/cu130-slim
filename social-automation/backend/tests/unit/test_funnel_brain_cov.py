@@ -408,3 +408,52 @@ class TestTextBuilders:
         decisions = [BrainDecision(kind="human_gate", cohort="proposal_stuck", reason="2 stuck")]
         text = _approval_text(decisions, _NOW.date())
         assert "need your call" in text and "proposals stuck in draft" in text
+
+class TestOutcomeEffective:
+    def test_non_dict_outcome_is_never_effective(self):
+        assert fb._outcome_effective("nurture_wave", None) is False  # noqa: SLF001
+        assert fb._outcome_effective("nurture_wave", "sent") is False  # noqa: SLF001
+
+    def test_nurture_enroll_requires_a_linked_lead(self):
+        assert fb._outcome_effective("nurture_enroll", {"mode": "dispatch", "result": {"linked": 2}}) is True  # noqa: SLF001
+        assert fb._outcome_effective("nurture_enroll", {"mode": "dispatch", "result": {"linked": 0}}) is False  # noqa: SLF001
+
+    def test_unknown_dispatch_kind_falls_back_to_result_truthiness(self):
+        assert fb._outcome_effective("future_kind", {"mode": "dispatch", "result": {"x": 1}}) is True  # noqa: SLF001
+        assert fb._outcome_effective("future_kind", {"mode": "dispatch", "result": {}}) is False  # noqa: SLF001
+
+
+class TestDecisionStatsExtras:
+    @pytest.mark.asyncio
+    async def test_failed_and_awaiting_rows_are_counted(self):
+        results = _collect_results()
+        results += [
+            [("hot", 1)],
+            [
+                ("nurture_wave", "nurture_due", FunnelDecisionStatus.failed, None),
+                ("segment_sync", "-", FunnelDecisionStatus.done, {"mode": "dispatch", "error": "rc=1"}),
+                ("human_gate", "proposal_stuck", FunnelDecisionStatus.proposed, None),
+            ],
+        ]
+        snap = await fb.collect(_SeqDB(results), uuid.uuid4())
+        assert snap.decision_stats["nurture_wave:nurture_due"]["failed"] == 1
+        assert snap.decision_stats["segment_sync:-"]["failed"] == 1
+        assert snap.decision_stats["human_gate:proposal_stuck"]["awaiting"] == 1
+
+    def test_decision_stats_kind_aggregates_only_matching_prefix(self):
+        snap = _run_snap()
+        snap.decision_stats = {
+            "nurture_wave:nurture_due": {"decisions": 2, "dispatches": 2, "effective": 1, "failed": 0, "awaiting": 0},
+            "nurture_wave:drip_due": {"decisions": 1, "dispatches": 1, "effective": 0, "failed": 1, "awaiting": 0},
+            "human_gate:proposal_stuck": {"decisions": 3, "dispatches": 0, "effective": 0, "failed": 0, "awaiting": 3},
+        }
+        total = fb._decision_stats_kind(snap, "nurture_wave")  # noqa: SLF001
+        assert total == {"decisions": 3, "dispatches": 3, "effective": 1, "failed": 1, "awaiting": 0}
+
+    def test_plan_text_renders_score_tiers_and_prior_dispatches(self):
+        snap = _run_snap()
+        snap.score_counts = {"hot": 2, "warm": 3}
+        snap.decision_stats = {"nurture_wave:nurture_due": {"dispatches": 4, "effective": 1}}
+        text = _plan_text(snap, [], True)
+        assert "Score tiers: hot=2, warm=3" in text
+        assert "Prior decisions (14d): 1/4 dispatches effective" in text
