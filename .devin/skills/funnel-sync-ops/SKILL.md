@@ -1,37 +1,86 @@
 # funnel-sync-ops
 
-Operate the SocialAuto monetization backbone — the hourly `run_funnel_sync` beat (EspoCRM→Mautic contacts + MinIO funnel-zone export). The sync itself is healthy and saturated; the real levers are upstream lead-gen and segmentation.
+Operate the SocialAuto monetization backbone — the hourly `run_funnel_sync`
+beat (EspoCRM→Mautic contacts + MinIO/datalake funnel export + funnel-state
+projection). **Do not assume health from memory**: verify the latest per-leg
+return codes (`mautic_rc`, `lake_rc`, `funnel_state_rc`). Historical saturation
+notes are not current operational truth.
 
 ## Architecture — the monetization loop
 
+```text
+Lead sources                       CRM / automation loop                         Monetization + learning
+LinkedIn → cloudless.gr/contact ─┐ EspoCRM leads/deals ──→ Mautic segments ────→ nurture/email campaigns
+Survey responses ───────────────┤        │                     │
+X → social.cloudless.gr/pricing ┘        └→ funnel-state/lake ─┴→ reports + funnel brain
 ```
-Lead sources (upstream)          CRM loop                    Monetization
-LinkedIn cloudless.gr/contact →  EspoCRM (202 leads)  →  Mautic segment crm-sync (197)
-Survey responses             →                          →  email campaigns
-X social.cloudless.gr/pricing →  (Polar billing)      →  funnel-zone → MinIO lake
+
+`run_funnel_sync` (hourly, `default` queue) is multi-leg. A zero result for one
+leg does not imply the others are healthy. Read the return codes separately:
+
+- `mautic_rc` — EspoCRM/Postgres lead tier sync into Mautic.
+- `lake_rc` — funnel-zone export into the lake.
+- `funnel_state_rc` — projection into `funnel_persons` / snapshots.
+
+## Verify first
+
+Run the doctors — they separate projection health from Mautic failure:
+
+```bash
+python3 .devin/skills/funnel-brain-ops/scripts/funnel_brain_doctor.py --no-preview
+python3 .devin/skills/mautic-doctor-ops/scripts/mautic_doctor.py
 ```
 
-- `run_funnel_sync` (hourly, `default` queue) = `mautic_sync.py --apply` + `lake_export.py --apply`
-- Verified 2026-10-31: 202 EspoCRM leads, 3 new synced, 197 already in `crm-sync` — **the sync is saturated, not broken**.
+`celery_app.tasks` does not show `include` modules — false negative. Always
+check the live worker:
 
-## The bottleneck is NOT the sync
-
-The loop's healthy — 97% of leads already flow into Mautic. The funnel grows by:
-1. **Lead-gen volume** — more inbound at `cloudless.gr/contact` (LinkedIn CTA) + survey responses + `/pricing` Polar.
-2. **Segmentation** — split `crm-sync` into scored segments (hot/cold, by-source) so campaigns target hot leads, not one flat list.
-3. **Campaign execution** — synced contacts ≠ sent emails; confirm the Mautic campaign fires, not just enrollment.
-
-## Verify
-
-`celery_app.tasks` does NOT show `include` modules — false negative. Always check the live worker:
 ```bash
 docker exec social-worker-default celery -A app.worker.celery_app inspect registered | grep funnel
 ```
 
-## Tool — scripts/funnel_sync_tool.py (inside social-worker-default)
+## Tool — `scripts/funnel_sync_tool.py` (inside `social-worker-default`)
 
 `status` | `trigger` | `check` | `logs`
 
+Use `status/check/logs` for diagnosis. Treat `trigger` as a production sync
+run: it is not merely a read-only probe and may mutate Mautic/lake/projection
+state.
+
 ## If it fails
 
-- EspoCRM creds → `espocrm-ops`/`crm-ops`; Mautic down → `mautic`+`mautic-db`; MinIO → `minio`; beat → `celery inspect active` on celery-beat.
+- EspoCRM credentials/API → `espocrm-ops` / CRM tooling.
+- Mautic installer redirect, missing `site_url`, recreated config volume →
+  `mautic-doctor-ops`.
+- General Mautic API shape/basic-auth/container-direct path → `mautic-ops`.
+- MinIO/lake export → inspect the lake/MinIO leg independently.
+- Beat/queue delivery → `celery inspect active` and `celery-delivery-ops`.
+
+## 2026-12-02 incident correction
+
+The older note "sync is saturated, not broken" was a historical 2026-10-31
+observation, not a current invariant. Live verification on 2026-12-02 showed:
+
+```text
+lake_rc=0
+funnel_state_rc=0
+mautic_rc=1
+```
+
+Root cause: Mautic's config volume contained only the stock 568-byte
+`local.php` template. The database survived (`126` tables, `6` contacts, `4`
+segments), but missing `site_url` made every API call redirect to `/installer`.
+The funnel-state projection and lake export were therefore healthy while the
+CRM→Mautic leg was down. Later on 2026-12-02 the config-only repair was
+executed; API health returned 200, with final proof deferred to the next
+hourly `mautic_rc=0`.
+
+## Growth levers once the sync is green
+
+Only after all three legs are green should optimization shift upstream:
+
+1. Lead-gen volume — inbound at `cloudless.gr/contact`, survey responses,
+   `/pricing` Polar conversions.
+2. Segmentation — hot/warm/cold and by-source segments rather than one flat
+   list.
+3. Campaign execution — verify actual Mautic campaign sends/outcomes, not just
+   segment membership.

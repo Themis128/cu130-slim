@@ -1,6 +1,10 @@
 services:
   nextcloud-db:
     image: postgres:16-alpine
+    command: >
+      postgres -c shared_buffers=512MB -c effective_cache_size=4GB
+      -c work_mem=16MB -c maintenance_work_mem=128MB -c wal_buffers=16MB
+      -c random_page_cost=1.1 -c effective_io_concurrency=200
     container_name: nextcloud-db
     restart: unless-stopped
     environment:
@@ -59,31 +63,6 @@ services:
       - TZ=Europe/Athens
     tmpfs:
       - /var/cache/fontconfig
-      # Mask system trees inside /omv-storage so Nextcloud never lists or
-      # writes them: containerd/k3s runtime data (symlink spam → DAV 500s),
-      # compose env files (secrets), and the workspace dir that contains
-      # Nextcloud's own html/data (self-reference), plus backup trees
-      # (Backups/NAS-Backup/home-migration/google-archive), credential dirs
-      # (SSH, homeassistant, mcp-main1), and host tooling dirs that have no
-      # place in Files.
-      - /omv-storage/omv-ai-cluster
-      - /omv-storage/k3s-data
-      - /omv-storage/workspace
-      - /omv-storage/compose-files
-      - /omv-storage/tempo-data
-      - /omv-storage/Backups
-      - /omv-storage/NAS-Backup
-      - /omv-storage/SSH
-      - /omv-storage/home-migration
-      - /omv-storage/google-archive
-      - /omv-storage/homeassistant
-      - /omv-storage/mnt
-      - /omv-storage/tmp
-      - /omv-storage/pipx
-      - /omv-storage/temp-linter-configs
-      - /omv-storage/rpi-nextcloud
-      - /omv-storage/mcp-main1
-      - /omv-storage/model
     # gid 100 = host "users" group — grants www-data read/write of the
     # OMV SSD tree bound at /omv-storage (replaces the flaky self-SFTP
     # external-storage mount). NOTE: Apache workers drop supplementary
@@ -96,12 +75,122 @@ services:
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7/workspace/nextcloud-html:/var/www/html
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7/workspace/nextcloud-data:/var/www/html/data
       - ./php-conf.d/zz-jit-off.ini:/usr/local/etc/php/conf.d/zz-jit-off.ini:ro
+      - ./apache-conf/zz-proxy.conf:/etc/apache2/conf-enabled/zz-proxy.conf:ro
+      - ./apache-conf/substitute.load:/etc/apache2/mods-enabled/substitute.load:ro
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7:/omv-storage
       # lost+found mask needs an explicit mode — plain `tmpfs:` entries
       # inherit the underlying dir's 2770 root:root, which scans log as
       # Permission denied. mode 0755 = readable-but-empty.
       - type: tmpfs
         target: /omv-storage/lost+found
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/omv-ai-cluster
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/k3s-data
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/workspace
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/compose-files
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/tempo-data
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/Backups
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/NAS-Backup
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/SSH
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/home-migration
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/google-archive
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/homeassistant
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/mnt
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/tmp
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/pipx
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/temp-linter-configs
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/rpi-nextcloud
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/mcp-main1
+        tmpfs:
+          mode: 0o755
+      # tmpfs mask: mode 0755 so DAV listings succeed (root-owned
+      # 2770 masks caused EACCES -> PROPFIND 503 storm, 2026-11-12).
+      - type: tmpfs
+        target: /omv-storage/model
         tmpfs:
           mode: 0o755
     ports:
@@ -133,6 +222,7 @@ services:
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7/workspace/nextcloud-html:/var/www/html
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7/workspace/nextcloud-data:/var/www/html/data
       - ./php-conf.d/zz-jit-off.ini:/usr/local/etc/php/conf.d/zz-jit-off.ini:ro
+      - ./apache-conf/zz-proxy.conf:/etc/apache2/conf-enabled/zz-proxy.conf:ro
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7:/omv-storage
       - type: tmpfs
         target: /omv-storage/lost+found
@@ -158,6 +248,7 @@ services:
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7/workspace/nextcloud-html:/var/www/html
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7/workspace/nextcloud-data:/var/www/html/data
       - ./php-conf.d/zz-jit-off.ini:/usr/local/etc/php/conf.d/zz-jit-off.ini:ro
+      - ./apache-conf/zz-proxy.conf:/etc/apache2/conf-enabled/zz-proxy.conf:ro
       - /srv/dev-disk-by-uuid-fa6231ab-eae7-40ea-a4b6-400f767a89d7:/omv-storage
     user: www-data
     entrypoint: php
@@ -185,7 +276,7 @@ services:
     dns: [1.1.1.1, 8.8.8.8]
 
   talk-hpb:
-    image: nextcloud/aio-talk:20261014_095932
+    image: nextcloud/aio-talk:20261109_101109
     container_name: nextcloud-talk-hpb
     restart: unless-stopped
     init: true
@@ -204,7 +295,7 @@ services:
     dns: [1.1.1.1, 8.8.8.8]
 
   talk-recording:
-    image: nextcloud/aio-talk-recording:latest
+    image: nextcloud/aio-talk-recording:20261109_101109
     container_name: nextcloud-talk-recording
     restart: unless-stopped
     init: true
