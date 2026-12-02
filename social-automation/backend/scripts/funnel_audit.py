@@ -139,29 +139,37 @@ async def _projection_funnel() -> dict | None:
             if not total:
                 return None
             row = (
-                await db.execute(
-                    text(
-                        "SELECT "
-                        " count(*) FILTER (WHERE espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL) AS leads,"
-                        " count(*) FILTER (WHERE (espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL)"
-                        "   AND stage::text IN ('lead_nurtured','engaged','audit_done','proposal_sent','consult_booked','won')) AS nurtured,"
-                        " count(*) FILTER (WHERE espo_opp_id IS NOT NULL AND stage::text NOT IN ('won','lost')) AS opps,"
-                        " count(*) FILTER (WHERE stage::text = 'won') AS won,"
-                        " count(*) FILTER (WHERE stage::text = 'lost' AND (espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL)) AS dead,"
-                        " count(*) FILTER (WHERE is_test) AS tests"
-                        " FROM funnel_persons"
+                (
+                    await db.execute(
+                        text(
+                            "SELECT "
+                            " count(*) FILTER (WHERE espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL) AS leads,"
+                            " count(*) FILTER (WHERE (espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL)"
+                            "   AND stage::text IN ('lead_nurtured','engaged','audit_done','proposal_sent','consult_booked','won')) AS nurtured,"
+                            " count(*) FILTER (WHERE espo_opp_id IS NOT NULL AND stage::text NOT IN ('won','lost')) AS opps,"
+                            " count(*) FILTER (WHERE stage::text = 'won') AS won,"
+                            " count(*) FILTER (WHERE stage::text = 'lost' AND (espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL)) AS dead,"
+                            " count(*) FILTER (WHERE is_test) AS tests"
+                            " FROM funnel_persons"
+                        )
                     )
                 )
-            ).mappings().one()
+                .mappings()
+                .one()
+            )
             sources_rows = (
-                await db.execute(
-                    text(
-                        "SELECT coalesce(source,'(none)') AS src, count(*) AS n FROM funnel_persons"
-                        " WHERE espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL"
-                        " GROUP BY 1"
+                (
+                    await db.execute(
+                        text(
+                            "SELECT coalesce(source,'(none)') AS src, count(*) AS n FROM funnel_persons"
+                            " WHERE espo_lead_id IS NOT NULL OR local_lead_id IS NOT NULL"
+                            " GROUP BY 1"
+                        )
                     )
                 )
-            ).mappings().all()
+                .mappings()
+                .all()
+            )
             return {
                 "leads": row["leads"],
                 "nurtured": row["nurtured"],

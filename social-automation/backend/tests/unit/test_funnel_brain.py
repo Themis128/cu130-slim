@@ -237,10 +237,7 @@ class TestPhase4ApprovalLane:
         assert all(a["action"] == "http" and a["method"] == "POST" for a in actions)
 
     def test_approval_ntfy_actions_respect_three_action_cap(self):
-        rows = [
-            FunnelDecision(id=uuid.uuid4(), kind="human_gate", target_ref=f"c{i}")
-            for i in range(3)
-        ]
+        rows = [FunnelDecision(id=uuid.uuid4(), kind="human_gate", target_ref=f"c{i}") for i in range(3)]
         actions = approval_ntfy_actions(rows)
         assert len(actions) == 2  # one approve/reject pair — ntfy allows max 3
         assert actions[0]["label"].startswith("Approve")

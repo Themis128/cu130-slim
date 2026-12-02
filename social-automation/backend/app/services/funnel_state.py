@@ -246,9 +246,7 @@ async def _collect_postgres(db: Any, team_id: Any) -> dict[str, Any]:
     """All Postgres-side funnel signals for one team."""
     out: dict[str, Any] = {}
 
-    out["local_leads"] = (
-        await db.execute(select(Lead).where(Lead.team_id == team_id))
-    ).scalars().all()
+    out["local_leads"] = (await db.execute(select(Lead).where(Lead.team_id == team_id))).scalars().all()
 
     rows = (
         await db.execute(
@@ -266,32 +264,19 @@ async def _collect_postgres(db: Any, team_id: Any) -> dict[str, Any]:
     out["recipients"] = rows
 
     out["suppressions"] = {
-        _norm_email(r[0])
-        for r in (await db.execute(select(EmailSuppression.email).where(EmailSuppression.team_id == team_id))).all()
-        if _norm_email(r[0])
+        _norm_email(r[0]) for r in (await db.execute(select(EmailSuppression.email).where(EmailSuppression.team_id == team_id))).all() if _norm_email(r[0])
     }
 
     out["surveys"] = (
-        await db.execute(
-            select(SurveyResponse.recipient_id, SurveyResponse.lead_id, SurveyResponse.submitted_at)
-            .where(SurveyResponse.team_id == team_id)
-        )
+        await db.execute(select(SurveyResponse.recipient_id, SurveyResponse.lead_id, SurveyResponse.submitted_at).where(SurveyResponse.team_id == team_id))
     ).all()
 
-    out["audits"] = (
-        await db.execute(select(AgencyAudit).where(AgencyAudit.team_id == team_id))
-    ).scalars().all()
-    out["proposals"] = (
-        await db.execute(select(AgencyProposal).where(AgencyProposal.team_id == team_id))
-    ).scalars().all()
-    out["projects"] = (
-        await db.execute(select(AgencyProject).where(AgencyProject.team_id == team_id))
-    ).scalars().all()
+    out["audits"] = (await db.execute(select(AgencyAudit).where(AgencyAudit.team_id == team_id))).scalars().all()
+    out["proposals"] = (await db.execute(select(AgencyProposal).where(AgencyProposal.team_id == team_id))).scalars().all()
+    out["projects"] = (await db.execute(select(AgencyProject).where(AgencyProject.team_id == team_id))).scalars().all()
 
     # recipient_id → email for survey linkage
-    out["recipient_emails"] = dict(
-        (await db.execute(select(EmailRecipient.id, EmailRecipient.email).where(EmailRecipient.team_id == team_id))).all()
-    )
+    out["recipient_emails"] = dict((await db.execute(select(EmailRecipient.id, EmailRecipient.email).where(EmailRecipient.team_id == team_id))).all())
     return out
 
 
@@ -300,14 +285,7 @@ async def _primary_team_id(db: Any) -> Any:
     project under the team with the most local leads (fallback: first team)."""
     from app.models.user import Team
 
-    row = (
-        await db.execute(
-            select(Lead.team_id, func.count().label("n"))
-            .group_by(Lead.team_id)
-            .order_by(func.count().desc())
-            .limit(1)
-        )
-    ).first()
+    row = (await db.execute(select(Lead.team_id, func.count().label("n")).group_by(Lead.team_id).order_by(func.count().desc()).limit(1))).first()
     if row:
         return row[0]
     return (await db.execute(select(Team.id).order_by(Team.created_at).limit(1))).scalar()
@@ -551,11 +529,7 @@ def _owner_emails() -> set[str]:
     try:
         from app.core.config import settings
 
-        return {
-            e.strip().lower()
-            for e in (getattr(settings, "SOCIAL_ADMIN_EMAIL", ""), getattr(settings, "SMTP_USER", ""))
-            if e and "@" in e
-        }
+        return {e.strip().lower() for e in (getattr(settings, "SOCIAL_ADMIN_EMAIL", ""), getattr(settings, "SMTP_USER", "")) if e and "@" in e}
     except Exception:  # noqa: BLE001 — never break the rebuild on config
         return set()
 
@@ -685,13 +659,7 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
 
 async def write_stage_snapshot(db: Any, team_id: Any, day: date) -> dict[str, Any]:
     """Materialize today's per-stage headcounts + conversion vs prior day."""
-    stage_counts = dict(
-        (await db.execute(
-            select(FunnelPerson.stage, func.count())
-            .where(FunnelPerson.team_id == team_id)
-            .group_by(FunnelPerson.stage)
-        )).all()
-    )
+    stage_counts = dict((await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))).all())
     stage_counts = {getattr(s, "value", s): c for s, c in stage_counts.items()}
 
     prev_rows = (
@@ -707,9 +675,7 @@ async def write_stage_snapshot(db: Any, team_id: Any, day: date) -> dict[str, An
     if prev_rows:
         latest_day = (
             await db.execute(
-                select(func.max(FunnelStageSnapshot.snapshot_date)).where(
-                    FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day
-                )
+                select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day)
             )
         ).scalar()
         if latest_day:

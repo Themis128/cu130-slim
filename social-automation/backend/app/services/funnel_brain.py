@@ -59,6 +59,7 @@ MAX_EST_SENDS = 80
 SAMPLE_CAP = 50
 ENROLL_CAP = 100  # max Lead rows one enrollment dispatch may create
 
+
 @dataclass
 class FunnelCohort:
     key: str
@@ -110,37 +111,26 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
 
     stage_counts: dict[str, int] = {
         (s.value if hasattr(s, "value") else str(s)): c
-        for s, c in (
-            await db.execute(
-                select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage)
-            )
-        ).all()
+        for s, c in (await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))).all()
     }
 
     latest_snap = (
-        await db.execute(
-            select(FunnelStageSnapshot)
-            .where(FunnelStageSnapshot.team_id == team_id)
-            .order_by(FunnelStageSnapshot.snapshot_date.desc())
-            .limit(9)
+        (
+            await db.execute(
+                select(FunnelStageSnapshot).where(FunnelStageSnapshot.team_id == team_id).order_by(FunnelStageSnapshot.snapshot_date.desc()).limit(9)
+            )
         )
-    ).scalars().all()
-    stage_conv = {
-        (r.stage.value if hasattr(r.stage, "value") else str(r.stage)): float(r.conv_from_prev)
-        for r in latest_snap
-        if r.conv_from_prev is not None
-    }
+        .scalars()
+        .all()
+    )
+    stage_conv = {(r.stage.value if hasattr(r.stage, "value") else str(r.stage)): float(r.conv_from_prev) for r in latest_snap if r.conv_from_prev is not None}
 
     queues: dict[str, FunnelCohort] = {}
 
     async def _persons_cohort(key: str, *where: Any, order_col: Any = FunnelPerson.first_seen_at) -> FunnelCohort:
         base = select(FunnelPerson).where(FunnelPerson.team_id == team_id, *where)
         total = (await db.execute(select(func.count()).select_from(base.subquery()))).scalar() or 0
-        rows = (
-            await db.execute(
-                base.order_by(order_col.asc()).limit(SAMPLE_CAP)
-            )
-        ).scalars().all()
+        rows = (await db.execute(base.order_by(order_col.asc()).limit(SAMPLE_CAP))).scalars().all()
         oldest = _days_old(rows[0].first_seen_at) if rows else 0.0
         reachable = sum(1 for r in rows if r.has_email or r.linkedin_reachable)
         return FunnelCohort(
@@ -250,20 +240,22 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
     ).scalar()
     pending_any = (
         await db.execute(
-            select(func.count()).select_from(EmailRecipient).where(
+            select(func.count())
+            .select_from(EmailRecipient)
+            .where(
                 EmailRecipient.team_id == team_id,
                 EmailRecipient.status == RecipientStatus.pending,
             )
         )
     ).scalar() or 0
     if pending_any and (last_send is None or _days_old(last_send) > 2):
-        queues["send_silence"] = FunnelCohort(
-            key="send_silence", persons=int(pending_any), oldest_waiting_days=_days_old(last_send)
-        )
+        queues["send_silence"] = FunnelCohort(key="send_silence", persons=int(pending_any), oldest_waiting_days=_days_old(last_send))
 
     bounced = (
         await db.execute(
-            select(func.count()).select_from(FunnelPerson).where(
+            select(func.count())
+            .select_from(FunnelPerson)
+            .where(
                 FunnelPerson.team_id == team_id,
                 FunnelPerson.email_status == FunnelEmailStatus.bounced,
             )
@@ -275,11 +267,7 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
     week_ago = now - timedelta(days=7)
     events_7d = {
         "persons_new": (
-            await db.execute(
-                select(func.count()).select_from(FunnelPerson).where(
-                    FunnelPerson.team_id == team_id, FunnelPerson.first_seen_at >= week_ago
-                )
-            )
+            await db.execute(select(func.count()).select_from(FunnelPerson).where(FunnelPerson.team_id == team_id, FunnelPerson.first_seen_at >= week_ago))
         ).scalar()
         or 0,
         "survey_responses": (
@@ -512,7 +500,9 @@ async def _dispatch_suppressions(db: Any, team_id: Any) -> dict[str, Any]:
                     FunnelPerson.email.isnot(None),
                 )
             )
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
         if e and e.strip()
     }
     if not emails:
@@ -526,7 +516,9 @@ async def _dispatch_suppressions(db: Any, team_id: Any) -> dict[str, Any]:
                     func.lower(EmailSuppression.email).in_(emails),
                 )
             )
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
     }
     new = sorted(emails - existing)
     for email in new:
@@ -557,23 +549,27 @@ async def _dispatch_nurture_enroll(db: Any, team_id: Any) -> dict[str, Any]:
     from app.services.leads import create_lead
 
     persons = (
-        await db.execute(
-            select(FunnelPerson)
-            .where(
-                FunnelPerson.team_id == team_id,
-                FunnelPerson.stage == FunnelStage.lead_nurtured,
-                FunnelPerson.has_email.is_(True),
-                FunnelPerson.marketing_ok.is_(True),
-                FunnelPerson.do_not_contact.is_(False),
-                FunnelPerson.is_test.is_(False),
-                FunnelPerson.is_owner.is_(False),
-                FunnelPerson.email.isnot(None),
-                FunnelPerson.local_lead_id.is_(None),
+        (
+            await db.execute(
+                select(FunnelPerson)
+                .where(
+                    FunnelPerson.team_id == team_id,
+                    FunnelPerson.stage == FunnelStage.lead_nurtured,
+                    FunnelPerson.has_email.is_(True),
+                    FunnelPerson.marketing_ok.is_(True),
+                    FunnelPerson.do_not_contact.is_(False),
+                    FunnelPerson.is_test.is_(False),
+                    FunnelPerson.is_owner.is_(False),
+                    FunnelPerson.email.isnot(None),
+                    FunnelPerson.local_lead_id.is_(None),
+                )
+                .order_by(FunnelPerson.first_seen_at.asc())
+                .limit(ENROLL_CAP)
             )
-            .order_by(FunnelPerson.first_seen_at.asc())
-            .limit(ENROLL_CAP)
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     linked = skipped = 0
     for p in persons:
@@ -618,7 +614,9 @@ async def _dispatch_segment_sync(db: Any, team_id: Any) -> dict[str, Any]:
     import asyncio
 
     proc = await asyncio.create_subprocess_exec(
-        "python", "scripts/mautic_sync.py", "--apply",
+        "python",
+        "scripts/mautic_sync.py",
+        "--apply",
         cwd="/app",
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
@@ -844,11 +842,7 @@ def _plan_text(snap: FunnelSnapshot, decisions: list[BrainDecision], dispatch_en
         lines.append(f"  {i}. [{d.kind}] {d.cohort or '-'} p{d.priority} est_sends={d.est_sends} — {d.reason}")
     lines.append("")
     mode = "dispatch" if dispatch_enabled else "observe"
-    action = (
-        "reversible decisions executed via existing gated paths"
-        if dispatch_enabled
-        else "logged only (FUNNEL_BRAIN_DISPATCH_ENABLED=false)"
-    )
+    action = "reversible decisions executed via existing gated paths" if dispatch_enabled else "logged only (FUNNEL_BRAIN_DISPATCH_ENABLED=false)"
     lines.append(f"Mode: {mode} — {action}; human gates stay proposed.")
     return "\n".join(lines)
 
@@ -948,10 +942,7 @@ def _summary_text(
         if kind == "nurture_wave":
             sent = res.get("sent", 0)
             scanned = res.get("scanned", 0)
-            lines.append(
-                f"Nurture sweep: checked {scanned}, sent {sent}"
-                + (" — nothing was due today" if not sent else "")
-            )
+            lines.append(f"Nurture sweep: checked {scanned}, sent {sent}" + (" — nothing was due today" if not sent else ""))
         elif kind == "suppression_add":
             lines.append(f"Suppressions: added {res.get('added', 0)} bounced address(es)")
         elif kind == "segment_sync":
@@ -979,11 +970,7 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
     existing = {
         (kind, ref)
         for kind, ref in (
-            await db.execute(
-                select(FunnelDecision.kind, FunnelDecision.target_ref).where(
-                    FunnelDecision.team_id == team_id, FunnelDecision.sweep_day == today
-                )
-            )
+            await db.execute(select(FunnelDecision.kind, FunnelDecision.target_ref).where(FunnelDecision.team_id == team_id, FunnelDecision.sweep_day == today))
         ).all()
     }
 
@@ -1047,14 +1034,18 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
     # re-derives the pending set, so stale proposals expire instead of
     # piling up as unactioned duplicates.
     stale_proposed = (
-        await db.execute(
-            select(FunnelDecision).where(
-                FunnelDecision.team_id == team_id,
-                FunnelDecision.sweep_day < today,
-                FunnelDecision.status == FunnelDecisionStatus.proposed,
+        (
+            await db.execute(
+                select(FunnelDecision).where(
+                    FunnelDecision.team_id == team_id,
+                    FunnelDecision.sweep_day < today,
+                    FunnelDecision.status == FunnelDecisionStatus.proposed,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     for old in stale_proposed:
         old.status = FunnelDecisionStatus.expired
         old.resolved_at = _now()

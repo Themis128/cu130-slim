@@ -714,9 +714,7 @@ async def send_telegram_alert_tracked(
     import hashlib
 
     DEDUP_WINDOW_S = 6 * 3600
-    fp = hashlib.sha256(
-        f"{severity}|{text}|{bool(reply_markup)}|{len(ntfy_actions or [])}".encode()
-    ).hexdigest()[:16]
+    fp = hashlib.sha256(f"{severity}|{text}|{bool(reply_markup)}|{len(ntfy_actions or [])}".encode()).hexdigest()[:16]
 
     # ntfy fanout first — dedup guards telegram spam, never the information
     # flow into the incident archive
