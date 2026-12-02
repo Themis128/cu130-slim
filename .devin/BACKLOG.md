@@ -5649,3 +5649,34 @@ Proposed funnel decisions are now actionable from all three alert surfaces:
 
 `watch:` first live sweep with buttons — tap Approve on a `nurture_enroll`
 proposal and confirm Lead rows appear + the row flips to `done`.
+
+## 2026-12-02 — funnel-brain ops doctors + Mautic config-volume incident
+
+Added/verified operator tooling for the funnel build:
+
+- `.devin/skills/funnel-brain-ops/` + `scripts/funnel_brain_doctor.py`:
+  read-only MAPE-K/projection/beat/API/approval-lane doctor. Live baseline
+  verdict WARN: 785 projected persons, same-day snapshots, all funnel tasks
+  and beat entries registered, approval signing present, and a read-only
+  `collect()+decide()` preview produced 4 decisions (2 approval-gated).
+  Do not manually queue `run_funnel_brain` casually — preview included
+  `nurture_wave` candidates that could real-send if dispatched.
+- `.devin/skills/mautic-doctor-ops/` + `scripts/mautic_doctor.py`: detects
+  the live Mautic outage class. Verified DB survival (`126` tables, `6`
+  contacts, `4` segments) while `/var/www/html/config/local.php` is only the
+  stock template and missing `site_url`/API/proxy keys, causing every API
+  call to redirect to `/installer` and `funnel_sync` to log `mautic_rc=1`.
+- `funnel-sync-ops` and `docs/funnel-brain-architecture.md` updated so the
+  historical "sync saturated" note cannot be mistaken for current health.
+
+Open items:
+- [ ] decide: run `python3 .devin/skills/mautic-doctor-ops/scripts/mautic_doctor.py --fix-config`
+  to repair Mautic config. This is production-mutating and generates a new
+  Mautic `secret_key` because the original key was lost with the config
+  volume; DB data itself survives. Then validate next hourly `mautic_rc=0`.
+- [ ] watch: verify `funnel-brain-daily` creates `funnel_decisions` rows
+  after the next 06:45 Athens sweep; current zero count is expected only
+  because deployment happened after the sweep.
+- [ ] PR #2971 (`feat/funnel-measure-learn`, Phase 5 score tiers/outcome
+  learning) is BLOCKED because required CI checks never fired on the branch;
+  investigate workflow triggering before relying on the Measure/Learn rows.
