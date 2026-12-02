@@ -597,6 +597,8 @@ class Settings(BaseSettings):
     # the same morning's journal context.
     FUNNEL_BRAIN_HOUR: int = 6  # Europe/Athens via Celery timezone
     FUNNEL_BRAIN_MINUTE: int = 45  # Europe/Athens via Celery timezone
+    FUNNEL_BRAIN_PROOF_HOUR: int = 7  # post-sweep proof margin, Europe/Athens
+    FUNNEL_BRAIN_PROOF_MINUTE: int = 20
     # Phase 3 kill-switch: false drops the sweep back to observe mode
     # (decisions logged, nothing dispatched).
     FUNNEL_BRAIN_DISPATCH_ENABLED: bool = True

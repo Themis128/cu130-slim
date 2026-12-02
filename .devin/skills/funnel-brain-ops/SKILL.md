@@ -86,6 +86,11 @@ by the actual hourly/daily cadence. Tune them after several days of data.
 restarted after that time, zero rows on day one are expected. Verify after the
 next sweep. Do not manually queue the task just to make the row count move.
 
+The durable silence detector is `funnel-brain-proof-watch` at **07:20 Athens**.
+It counts today's `funnel_decisions`, writes its own `audit_logs` artifact, and
+alerts `#ops` when the sweep produced no usable rows. It is read-only and never
+re-queues the brain.
+
 ### `mautic_rc=1` means the funnel brain is not the primary failure
 
 The hourly sync is multi-leg. In the verified 2026-12-02 incident,

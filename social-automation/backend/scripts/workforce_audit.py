@@ -841,6 +841,26 @@ WORKFORCE = [
         ],
     ),
     Worker(
+        "funnel-brain-proof-watch",
+        "app.worker.tasks.funnel_brain_proof.run_funnel_brain_proof_watch",
+        "default",
+        DAY,
+        goal="Prove the 06:45 funnel-brain sweep left decision artifacts; alert when silence would otherwise hide a missed beat",
+        guardrails=(
+            "read-only on funnel state — never re-queues run_funnel_brain because dispatch can send real nurture mail",
+            "counts decision rows only; no personal data or secret material in alerts",
+            "writes its own audit_logs artifact so the watcher itself is observable",
+        ),
+        autonomy="auto",
+        fallback="artifact/alert failures are logged and swallowed; the next daily run retries",
+        evidence=[
+            (
+                "last brain proof verdict",
+                "SELECT max(created_at) FROM audit_logs WHERE action='funnel-brain-proof-watch' AND resource_type='sweep'",
+            )
+        ],
+    ),
+    Worker(
         "funnel-audit",
         "app.worker.tasks.funnel_audit.run_funnel_audit",
         "default",

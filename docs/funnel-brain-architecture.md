@@ -100,6 +100,11 @@ approve → dispatch or `done`/`acknowledged` for `human_gate`.
 - `funnel-score` — hourly `:15`.
 - `funnel-brain-daily` — `FUNNEL_BRAIN_HOUR:FUNNEL_BRAIN_MINUTE` (06:45
   Athens default), after `central-brain-daily` (06:30).
+- `funnel-brain-proof-watch` — `FUNNEL_BRAIN_PROOF_HOUR:FUNNEL_BRAIN_PROOF_MINUTE`
+  (07:20 Athens default). Read-only silence detector: counts today's
+  `funnel_decisions`, writes an `audit_logs` artifact, and alerts `#ops` when
+  the sweep is missing. It never re-queues the brain because dispatch can send
+  real nurture mail.
 - `funnel-audit` — Wed 08:00, weakest-link report to Slack.
 - Channel: Slack `Cloudless Funnel` ("Funnel channel online" post on first
   run) + ntfy pushes for approval requests.
@@ -110,7 +115,8 @@ approve → dispatch or `done`/`acknowledged` for `human_gate`.
   The brain is absent from older images — check `funnel_brain.py` exists
   in the running container before assuming sweeps run.
 - Verify a sweep: `funnel_decisions` rows for today's `sweep_day`,
-  `company_brain` journal entries, Slack channel post.
+  `company_brain` journal entries, Slack/Telegram funnel-channel posts, plus
+  the proof watcher's `audit_logs` row (`action='funnel-brain-proof-watch'`).
 - Battle-tested 2026-12-01 against live DB (observe-safe): collect →
   decide → dedupe → dispatchers → token sign/verify → resolve — all green.
 - Known-live proposed decisions at merge time: `proposal_stuck`
