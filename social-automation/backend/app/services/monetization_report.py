@@ -575,6 +575,26 @@ async def email_monetization_report(report: MonetizationReport) -> MonetizationR
     return report
 
 
+async def _email_monetization_report_deduped(
+    report: MonetizationReport, team: Team, dedupe_report: str | None
+) -> MonetizationReport:
+    """Send gate shared with the notebook lane — see
+    ``strategy_report._email_strategy_report_deduped``."""
+    if not dedupe_report:
+        return await email_monetization_report(report)
+    from app.services import report_dedupe as rd
+
+    r = rd.redis_client()
+    claim_key = rd.team_claim_key(team.id)
+    if not rd.claim_report_send(r, dedupe_report, claim_key):
+        report.email_error = "already delivered today"
+        return report
+    report = await email_monetization_report(report)
+    if not report.emailed:
+        rd.release_report_send(r, dedupe_report, claim_key)
+    return report
+
+
 async def execute_report_actions(db: AsyncSession, team: Team, report: MonetizationReport) -> list[dict[str, Any]]:
     """Schedule a report's actions through the executor.
 
@@ -604,6 +624,7 @@ async def run_monetization_report_for_all_teams(
     insight_days: int = 30,
     send: bool = True,
     execute: bool = True,
+    dedupe_report: str | None = None,
 ) -> list[dict[str, Any]]:
     """Daily entry point: build → execute actions (schedule posts) → email.
 
@@ -634,7 +655,7 @@ async def run_monetization_report_for_all_teams(
         if execute:
             await execute_report_actions(db, team, report)
         if send:
-            report = await email_monetization_report(report)
+            report = await _email_monetization_report_deduped(report, team, dedupe_report)
         results.append(
             {
                 "team_name": report.team_name,

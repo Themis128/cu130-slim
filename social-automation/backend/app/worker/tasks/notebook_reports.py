@@ -67,6 +67,7 @@ async def _fallback_monetization(parameters: dict[str, Any], *, send: bool) -> A
             insight_days=parameters.get("insight_days", 30),
             send=send,
             execute=parameters.get("execute", True),
+            dedupe_report="monetization_daily",
         )
 
 
