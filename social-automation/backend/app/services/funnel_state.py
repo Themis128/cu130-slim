@@ -26,6 +26,7 @@ from app.models.email_campaign import EmailCampaign, EmailRecipient, EmailSuppre
 from app.models.funnel_state import (
     FunnelEmailStatus,
     FunnelPerson,
+    FunnelScoreTier,
     FunnelStage,
     FunnelStageSnapshot,
 )
@@ -583,6 +584,57 @@ def _owner_emails() -> set[str]:
         return set()
 
 
+_STAGE_SCORE = {
+    FunnelStage.audience: 0,
+    FunnelStage.lead_new: 15,
+    FunnelStage.lead_nurtured: 30,
+    FunnelStage.engaged: 50,
+    FunnelStage.audit_done: 60,
+    FunnelStage.proposal_sent: 70,
+    FunnelStage.consult_booked: 80,
+    FunnelStage.won: 90,
+    FunnelStage.lost: 0,
+}
+
+
+def _score_tier(p: _Person, stage: FunnelStage, *, is_owner: bool = False) -> FunnelScoreTier:
+    """Deterministic hot/warm/cold band for the funnel projection.
+
+    Mirrors the CRM lifecycle cut-offs (hot >=65, warm >=35) using only
+    signals already accumulated on the person — no LLM, no external lookup.
+    """
+    if p.is_test or is_owner or stage == FunnelStage.lost:
+        return FunnelScoreTier.cold
+
+    score = _STAGE_SCORE.get(stage, 0)
+    if p.last_inbound_at:
+        inbound = p.last_inbound_at if p.last_inbound_at.tzinfo else p.last_inbound_at.replace(tzinfo=UTC)
+        age_days = max(0.0, (_now() - inbound).total_seconds() / 86400)
+        if age_days <= 30:
+            score += 20
+        elif age_days <= 90:
+            score += 10
+    if p.touch_count >= 3:
+        score += 10
+    elif p.touch_count:
+        score += 5
+    if p.email:
+        score += 5
+    if p.linkedin_handle or (not p.email and p.espo_lead_id):
+        score += 5
+    if p.source or p.utm_source or p.utm_campaign:
+        score += 5
+    if p.survey_count:
+        score += 5
+
+    score = min(score, 100)
+    if score >= 65:
+        return FunnelScoreTier.hot
+    if score >= 35:
+        return FunnelScoreTier.warm
+    return FunnelScoreTier.cold
+
+
 def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
     stage = _derive_stage(p)
     email_status = _email_status(p)
@@ -592,6 +644,7 @@ def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
     else:
         marketing_ok = True
     do_not_contact = bool(p.suppressed) or (email_status == FunnelEmailStatus.unsub)
+    is_owner = bool(p.email and p.email.lower() in _owner_emails())
     return {
         "team_id": team_id,
         "person_key": p.person_key,
@@ -623,8 +676,9 @@ def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
         "nurture_step": min(p.sent_count, 2**31 - 1),
         "nurture_next_due": p.nurture_next_due,
         "nurture_done": stage in (FunnelStage.won, FunnelStage.lost),
+        "score_tier": _score_tier(p, stage, is_owner=is_owner).value,
         "is_test": p.is_test,
-        "is_owner": bool(p.email and p.email.lower() in _owner_emails()),
+        "is_owner": is_owner,
         "meta_data": {k: (sorted(v) if isinstance(v, set) else v) for k, v in p.meta.items()},
     }
 
@@ -697,6 +751,7 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
                     "nurture_step": stmt.excluded.nurture_step,
                     "nurture_next_due": stmt.excluded.nurture_next_due,
                     "nurture_done": stmt.excluded.nurture_done,
+                    "score_tier": stmt.excluded.score_tier,
                     "is_test": stmt.excluded.is_test,
                     "is_owner": stmt.excluded.is_owner,
                     "stage_entered_at": stmt.excluded.stage_entered_at,

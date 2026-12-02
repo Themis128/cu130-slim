@@ -70,9 +70,26 @@ terms but `contacts: 0`/installer behavior in practice.
 Resolution executed later on 2026-12-02: `--fix-config` backed up the stock
 file as `local.php.pre-doctor-20261202T200853Z.bak`, wrote the minimal config,
 cleared cache as `www-data`, and the API probe changed from installer 302 to
-200 JSON (`contacts=6`, CRM Hot/Warm/Cold/Sync segments visible). The last
-worker-log `mautic_rc=1` immediately after repair was pre-repair evidence;
-the final validation gate is the next hourly sync.
+200 JSON. The 20:20 UTC hourly funnel-sync then completed all four legs green
+(`mautic_rc=0`, `lake_rc=0`, `dbt_rc=0`, `funnel_state_rc=0`) and synced 21
+email-bearing EspoCRM leads into Mautic (`contacts=27`; CRM Warm=21,
+CRM Sync=25, with 6 pre-existing contacts still present).
+
+The incident root cause was durable-config loss, not application failure:
+docker-mautic declares `/var/www/html/config`, `/var/www/html/var/logs`, and
+`docroot/media/{files,images}` as image volumes, while compose previously
+mounted only `mautic_data:/var/www/html`. Recreates therefore attached fresh
+anonymous volumes over those paths. The follow-up fix copies the live anonymous
+volumes into named volumes and mounts them explicitly in `docker-compose.yml`
+as `mautic_config`, `mautic_logs`, `mautic_media_files`, and
+`mautic_media_images`; the doctor's `volume_persistence` check now fails if
+those paths ever regress to anonymous volumes.
+
+Contact-count interpretation: the first post-repair sync read 726 EspoCRM
+leads but skipped 705 because 700 have no email address and 5 match deliberate
+junk/internal filters. Only 21 were syncable. Thus `contacts=27` is evidence
+of successful repopulation of the email-bearing subset, not proof that the
+CRM has 27 total leads.
 
 ## Repair decision tree
 
@@ -146,15 +163,55 @@ current SocialAuto use case (contacts + tier segments through the API), but do
 not assume Mautic-side campaign mail settings survived; verify mailer/from
 configuration before relying on native Mautic campaign sends.
 
+## Native mailer tool
+
+Mautic 5/6 uses Symfony Mailer and one `mailer_dsn` key. Diagnose or repair
+that surface with:
+
+```bash
+python3 .devin/skills/mautic-doctor-ops/scripts/mautic_mailer_tool.py
+python3 .devin/skills/mautic-doctor-ops/scripts/mautic_mailer_tool.py --apply
+```
+
+Default mode is read-only and secret-safe: it reports only whether SMTP env
+vars are set, TCP/TLS reachability, and whether config keys exist. `--apply`
+backs up `local.php`, rewrites only `mailer_dsn`, `mailer_from_email`, and
+`mailer_from_name` as env-backed PHP expressions, clears cache as `www-data`,
+and never sends test mail.
+
+Verified production state after the 2026-12-02 repair:
+
+```text
+mautic mailer verdict: OK
+config_mailer_dsn=set
+config_mailer_from_email=set
+config_env_backed=yes
+env_SMTP_HOST/PORT/USER/PASSWORD=set
+tcp=ok
+tls_verify=ok
+```
+
+Important Symfony parameter edge case: rawurlencode produces `%` escapes in
+the DSN, but `%` is also Symfony's parameter delimiter. Mautic's own migration
+therefore writes `%` as `%%` in config parameters. The tool wraps the DSN in
+`str_replace('%', '%%', sprintf(...))`; without that, cache clear fails with
+a non-existent parameter error derived from the percent-encoded credentials.
+Do not hand-write the unescaped form.
+
+Compose carries `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, and `SMTP_PASSWORD`
+into both `mautic` and `mautic-cron`, and maps `mail.cloudless.gr` to the LAN
+mail host because the public host does not expose a working `:587` path.
+
 The doctor therefore requires explicit `--fix-config`; it does not mutate in
 default mode.
 
 ## After repair — validation contract
 
-Run all three:
+Run all four:
 
 ```bash
 python3 .devin/skills/mautic-doctor-ops/scripts/mautic_doctor.py
+python3 .devin/skills/mautic-doctor-ops/scripts/mautic_mailer_tool.py
 python3 .devin/skills/funnel-brain-ops/scripts/funnel_brain_doctor.py --no-preview
 docker exec social-api python -c "import asyncio,json; from app.services.mautic_client import funnel_state; print(json.dumps(asyncio.run(funnel_state()),default=str))"
 ```
@@ -163,6 +220,10 @@ Pass criteria:
 
 - `api_probe` returns 200 JSON, not installer HTML.
 - `database_survival` still shows the same table/contact counts.
+- `volume_persistence` is ok: config/logs/media resolve to explicit named
+  volumes, never 64-hex anonymous volume names.
+- `mautic_mailer_tool.py` is ok before relying on Mautic-native sends:
+  env-backed `mailer_dsn`/sender keys present, SMTP TCP and TLS verified.
 - The next hourly `run_funnel_sync` reports `mautic_rc=0`.
 - `funnel_state()` shows contacts/segments rather than an empty list.
 - No cache/write 500s on POST upsert probes.

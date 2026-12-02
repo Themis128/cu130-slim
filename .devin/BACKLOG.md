@@ -5668,23 +5668,54 @@ Added/verified operator tooling for the funnel build:
   call to redirect to `/installer` and `funnel_sync` to log `mautic_rc=1`.
 - `funnel-sync-ops` and `docs/funnel-brain-architecture.md` updated so the
   historical "sync saturated" note cannot be mistaken for current health.
+- `.devin/skills/mautic-doctor-ops/scripts/mautic_mailer_tool.py`: secret-safe
+  Mautic 5/6 Symfony Mailer doctor/repair. Live repair restored env-backed
+  `mailer_dsn`/sender keys after compose began passing SMTP env into
+  `mautic`/`mautic-cron`; TCP and TLS verify OK, no secrets printed, no test
+  mail sent. Important edge case: Symfony parameters need `%` escaped as `%%`
+  in the DSN.
+- `.devin/skills/funnel-sync-ops/scripts/crm_email_quality.py`: aggregate-only
+  EspoCRM email-quality audit explaining why green sync produced `synced=21`;
+  baseline `726` leads, `700` missing email (`96.4%`), `21` syncable, `5`
+  junk/internal. It never prints lead addresses.
 
 Open items:
 - [x] Mautic config repair — DONE 2026-12-02 ~20:08 UTC with
   `mautic_doctor.py --fix-config`. Backup written inside the config volume as
   `local.php.pre-doctor-20261202T200853Z.bak`; repaired config now carries
   `site_url`/API/proxy/`secret_key`, cache clear succeeded as `www-data`, and
-  container-direct API probe returns 200 (`contacts=6`, segments CRM Hot/
-  Warm/Cold/Sync). The original secret key was unrecoverable, so a new one was
-  generated as documented. Remaining proof: next hourly sync must log
-  `mautic_rc=0` (the last logged rc=1 predates repair).
+  container-direct API probe returns 200. The original secret key was
+  unrecoverable, so a new one was generated as documented. Final proof landed
+  at 20:31 UTC: the 20:20 hourly sync completed `mautic_rc=0`, `lake_rc=0`,
+  `dbt_rc=0`, `funnel_state_rc=0`; Mautic API total is now `contacts=27` and
+  doctor verdict is OK.
+- [x] Mautic durable-volume fix — root cause verified: docker-mautic creates
+  anonymous image volumes over `/var/www/html/config`, `/var/www/html/var/logs`,
+  and `docroot/media/{files,images}` when compose mounts only the parent html
+  volume. The live anonymous contents were copied into named volumes and the
+  compose fix mounts `mautic_config`, `mautic_logs`, `mautic_media_files`, and
+  `mautic_media_images` explicitly. Deployed locally; doctor now has a
+  `volume_persistence` check. PR #2978 merged at 2026-12-02 20:53 UTC.
+- [ ] Mautic mailer/CRM-quality tooling PR — follow-up PR #2980
+  (`fix/mautic-mailer-crm-quality`) is open with auto-merge armed. It carries
+  the SMTP env passthrough, secret-safe mailer doctor/repair, CRM email-quality
+  audit, and docs/backlog updates. Verify checks land it.
+- [ ] CRM data quality — the first green sync read 726 EspoCRM leads but only
+  21 were syncable: 700 leads have no email address and 5 hit deliberate
+  junk/internal filters. This is why Mautic shows 27 contacts, not evidence of
+  a fresh contact-loss incident. `crm_email_quality.py` now verifies this as a
+  WARN-level data-quality boundary. Decide whether those 700 no-email leads are
+  LinkedIn/import noise, need enrichment, or should be segmented out of funnel
+  volume metrics.
 - [ ] watch: verify `funnel-brain-daily` creates `funnel_decisions` rows
   after the next 06:45 Athens sweep; current zero count is expected only
   because deployment happened after the sweep.
-- [ ] PR #2971 (`feat/funnel-measure-learn`) was conflicted/stale and its
-  required CI never fired; the PR sweep closed it and rebuilt the same 8-file
-  change as PR #2975 (`feat/funnel-measure-learn-rebuilt`) on latest master,
-  where CI is now running. Verify merge outcome before relying on the
-  Measure/Learn rows. Systemic note: server-side `gh pr update-branch` did
-  not fire workflows on #2970, so stale branches may need a user-credentialed
-  push/rebuild rather than empty server-side update commits.
+- [ ] Measure/Learn Phase 5 is still unlanded. PR #2971 was stale/conflicted;
+  rebuild PR #2975 was closed unmerged after the `test` check failed; #2977
+  then became DIRTY after the Mautic merge and the standard PR sweep rebuilt it
+  as PR #2981 (`feat/funnel-measure-learn-rebuilt-rebuilt-rebuilt`), open with
+  auto-merge armed and checks pending. Verify its merge outcome before relying
+  on score-tier/outcome-learning rows.
+- [ ] PR sweep watch: the 22:58 UTC sweep found no actionable failures. #2972,
+  #2973, #2979, #2980, and #2981 are open with auto-merge armed and mostly
+  pending checks; re-run the sweep if any red checks become actionable.

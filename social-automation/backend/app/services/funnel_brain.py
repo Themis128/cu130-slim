@@ -1,6 +1,11 @@
-"""funnel_brain — daily funnel decision sweep (Phase 3: reversible dispatch).
+"""funnel_brain — daily funnel decision sweep (Phase 5: score + measure/learn).
 
 SENSE → PLAN → JOURNAL → DISPATCH (reversible kinds) → MEASURE/LEARN.
+
+Phase 5 closes the loop: ``funnel_state`` projects deterministic
+``score_tier`` bands, ``collect()`` rolls up the last 14d of decision
+outcomes, and ``decide()`` escalates instead of re-dispatching kinds that
+have repeatedly produced zero measured effect.
 
 Phase 3 arms the reversible decisions: ``nurture_wave`` runs the existing
 ``nurture_sweep`` (its own step cadence + unsub gates decide who actually
@@ -77,6 +82,8 @@ class FunnelSnapshot:
     stage_conv: dict[str, float]
     queues: dict[str, FunnelCohort]
     funnel_events_7d: dict[str, int]
+    score_counts: dict[str, int] = field(default_factory=dict)
+    decision_stats: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 @dataclass
@@ -103,6 +110,58 @@ def _days_old(ts: datetime | None) -> float:
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=UTC)
     return max(0.0, (_now() - ts).total_seconds() / 86400)
+
+
+def _outcome_effective(kind: str, outcome: dict[str, Any] | None) -> bool:
+    """Did this decision's recorded outcome do the thing it was for?"""
+    if not isinstance(outcome, dict):
+        return False
+    mode = outcome.get("mode")
+    if outcome.get("error"):
+        return False
+    if mode == "acknowledged":
+        return True
+    if mode != "dispatch":
+        return False
+    result = outcome.get("result") or {}
+    if kind == "nurture_wave":
+        return int(result.get("sent") or 0) > 0
+    if kind == "suppression_add":
+        return int(result.get("added") or 0) > 0
+    if kind == "segment_sync":
+        return result.get("rc") == 0
+    if kind == "nurture_enroll":
+        return int(result.get("linked") or 0) > 0
+    return bool(result)
+
+
+async def _collect_decision_stats(db: Any, team_id: Any, now: datetime) -> dict[str, dict[str, int]]:
+    """MEASURE — roll up the last 14d of decision outcomes per kind/cohort."""
+    since = (now - timedelta(days=14)).date()
+    rows = (
+        await db.execute(
+            select(FunnelDecision.kind, FunnelDecision.target_ref, FunnelDecision.status, FunnelDecision.outcome).where(
+                FunnelDecision.team_id == team_id,
+                FunnelDecision.sweep_day >= since,
+            )
+        )
+    ).all()
+    stats: dict[str, dict[str, int]] = {}
+    for kind, ref, status, outcome in rows:
+        key = f"{kind}:{ref or '-'}"
+        st = stats.setdefault(key, {"decisions": 0, "dispatches": 0, "effective": 0, "failed": 0, "awaiting": 0})
+        st["decisions"] += 1
+        status_v = status.value if hasattr(status, "value") else str(status)
+        outcome = outcome or {}
+        if status_v == "failed" or outcome.get("error"):
+            st["failed"] += 1
+        if status_v == "proposed":
+            st["awaiting"] += 1
+        if outcome.get("mode") == "dispatch":
+            st["dispatches"] += 1
+        if _outcome_effective(kind, outcome):
+            st["effective"] += 1
+    return stats
 
 
 async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
@@ -309,6 +368,16 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         or 0,
     }
 
+    score_rows = (
+        await db.execute(
+            select(FunnelPerson.score_tier, func.count())
+            .where(FunnelPerson.team_id == team_id, FunnelPerson.score_tier.isnot(None))
+            .group_by(FunnelPerson.score_tier)
+        )
+    ).all()
+    score_counts = {(s.value if hasattr(s, "value") else str(s)): int(c) for s, c in score_rows}
+    decision_stats = await _collect_decision_stats(db, team_id, now)
+
     return FunnelSnapshot(
         team_id=team_id,
         generated_at=now,
@@ -316,7 +385,36 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         stage_conv=stage_conv,
         queues=queues,
         funnel_events_7d=events_7d,
+        score_counts=score_counts,
+        decision_stats=decision_stats,
     )
+
+
+def _decision_stat(snap: FunnelSnapshot, kind: str, cohort: str) -> dict[str, int]:
+    return snap.decision_stats.get(f"{kind}:{cohort or '-'}", {})
+
+
+def _learned_noop(snap: FunnelSnapshot, kind: str, cohort: str, *, min_dispatches: int = 3) -> bool:
+    """LEARN — repeated dispatches with zero measured effect stop auto-running."""
+    st = _decision_stat(snap, kind, cohort)
+    return st.get("dispatches", 0) >= min_dispatches and st.get("effective", 0) == 0
+
+
+def _decision_stats_kind(snap: FunnelSnapshot, kind: str) -> dict[str, int]:
+    """Sum decision_stats across every cohort for kinds with a shared executor."""
+    total = {"decisions": 0, "dispatches": 0, "effective": 0, "failed": 0, "awaiting": 0}
+    prefix = f"{kind}:"
+    for key, st in snap.decision_stats.items():
+        if not key.startswith(prefix):
+            continue
+        for k in total:
+            total[k] += st.get(k, 0)
+    return total
+
+
+def _learned_noop_kind(snap: FunnelSnapshot, kind: str, *, min_dispatches: int = 3) -> bool:
+    st = _decision_stats_kind(snap, kind)
+    return st.get("dispatches", 0) >= min_dispatches and st.get("effective", 0) == 0
 
 
 def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
@@ -365,17 +463,37 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
             )
         )
     if "unsub_bounce_spike" in q:
-        add(
-            BrainDecision(
-                kind="suppression_add",
-                cohort="unsub_bounce_spike",
-                instruction="Add hard-bounced addresses to email_suppressions and review the last campaign's list source.",
-                target_count=q["unsub_bounce_spike"].persons,
-                priority=85,
-                reason=f"{q['unsub_bounce_spike'].persons} persons with bounced email status",
-                reversible=True,
+        st = _decision_stat(snap, "suppression_add", "unsub_bounce_spike")
+        if _learned_noop(snap, "suppression_add", "unsub_bounce_spike"):
+            add(
+                BrainDecision(
+                    kind="escalate",
+                    cohort="unsub_bounce_spike",
+                    instruction=(
+                        "Bounce suppressions have run repeatedly with no new addresses added "
+                        "while bounced persons remain — check email_status projection vs suppression writes."
+                    ),
+                    target_count=q["unsub_bounce_spike"].persons,
+                    priority=84,
+                    reason=(
+                        f"learned: {st.get('dispatches', 0)} suppression_add dispatches, 0 effective; "
+                        f"{q['unsub_bounce_spike'].persons} bounced persons remain"
+                    ),
+                    reversible=False,
+                )
             )
-        )
+        else:
+            add(
+                BrainDecision(
+                    kind="suppression_add",
+                    cohort="unsub_bounce_spike",
+                    instruction="Add hard-bounced addresses to email_suppressions and review the last campaign's list source.",
+                    target_count=q["unsub_bounce_spike"].persons,
+                    priority=85,
+                    reason=f"{q['unsub_bounce_spike'].persons} persons with bounced email status",
+                    reversible=True,
+                )
+            )
 
     # 2. Stuck human gates — never auto-approved (Code of Honor).
     if "proposal_stuck" in q:
@@ -409,6 +527,23 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
     for key, label in (("nurture_due", "nurture"), ("drip_due", "first-touch drip"), ("booking_silent", "post-audit/consult silence follow-up")):
         c = q.get(key)
         if not c or not c.persons:
+            continue
+        st = _decision_stats_kind(snap, "nurture_wave")
+        if _learned_noop_kind(snap, "nurture_wave"):
+            add(
+                BrainDecision(
+                    kind="escalate",
+                    cohort=key,
+                    instruction=(
+                        f"The {label} sweep has run {st.get('dispatches', 0)} times with no measurable sends "
+                        f"while {c.persons} persons remain due — check nurture_next_due projection and lead cadence stamps."
+                    ),
+                    target_count=c.persons,
+                    priority=70,
+                    reason=f"learned: {st.get('dispatches', 0)} nurture_wave dispatches, 0 effective; {c.persons} still due",
+                    reversible=False,
+                )
+            )
             continue
         est = min(c.persons, MAX_EST_SENDS - sends_used)
         if est <= 0:
@@ -451,17 +586,37 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
 
     # 4. Lifecycle sync for won clients.
     if "won_lifecycle" in q and q["won_lifecycle"].persons:
-        add(
-            BrainDecision(
-                kind="segment_sync",
-                cohort="won_lifecycle",
-                instruction="Refresh lifecycle segments for won clients (kickoff/delight ladder inputs).",
-                target_ids=q["won_lifecycle"].sample_ids,
-                priority=55,
-                reason=f"{q['won_lifecycle'].persons} persons at won stage",
-                reversible=True,
+        st = _decision_stat(snap, "segment_sync", "won_lifecycle")
+        if _learned_noop(snap, "segment_sync", "won_lifecycle"):
+            add(
+                BrainDecision(
+                    kind="escalate",
+                    cohort="won_lifecycle",
+                    instruction=(
+                        "CRM segment sync has run repeatedly without a clean rc while won clients remain — "
+                        "check mautic_sync logs before the lifecycle ladder drifts."
+                    ),
+                    target_count=q["won_lifecycle"].persons,
+                    priority=54,
+                    reason=(
+                        f"learned: {st.get('dispatches', 0)} segment_sync dispatches, 0 effective; "
+                        f"{q['won_lifecycle'].persons} won persons"
+                    ),
+                    reversible=False,
+                )
             )
-        )
+        else:
+            add(
+                BrainDecision(
+                    kind="segment_sync",
+                    cohort="won_lifecycle",
+                    instruction="Refresh lifecycle segments for won clients (kickoff/delight ladder inputs).",
+                    target_ids=q["won_lifecycle"].sample_ids,
+                    priority=55,
+                    reason=f"{q['won_lifecycle'].persons} persons at won stage",
+                    reversible=True,
+                )
+            )
 
     # 5. Growth — LinkedIn-only leads need the human-paced DM lane.
     if "linkedin_only" in q and q["linkedin_only"].persons:
@@ -865,6 +1020,14 @@ def _plan_text(snap: FunnelSnapshot, decisions: list[BrainDecision], dispatch_en
         "Stages: " + ", ".join(f"{k}={v}" for k, v in sorted(snap.stage_counts.items(), key=lambda kv: -kv[1])),
         "",
         "Cohorts: " + (", ".join(f"{k}={v.persons}" for k, v in snap.queues.items()) or "none"),
+    ]
+    if snap.score_counts:
+        lines.append("Score tiers: " + ", ".join(f"{k}={v}" for k, v in sorted(snap.score_counts.items())))
+    prior_dispatches = sum(st.get("dispatches", 0) for st in snap.decision_stats.values())
+    prior_effective = sum(st.get("effective", 0) for st in snap.decision_stats.values())
+    if prior_dispatches:
+        lines.append(f"Prior decisions (14d): {prior_effective}/{prior_dispatches} dispatches effective")
+    lines += [
         "",
         "Decisions:",
     ]
@@ -1125,6 +1288,7 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
         "team_id": str(team_id),
         "status": "ok",
         "persons": sum(snap.stage_counts.values()),
+        "score_tiers": snap.score_counts,
         "queues": {k: v.persons for k, v in snap.queues.items()},
         "decisions": len(decisions),
         "written": written,
