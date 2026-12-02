@@ -30,7 +30,7 @@ python3 .devin/skills/funnel-proof-ops/scripts/funnel_proof.py --json
 
 Checks:
 
-1. Core containers: `social-api`, `social-worker-default`, `celery-beat`, `social-postgres`, `mautic`, `mautic-cron`.
+1. Core containers: `social-api`, `social-worker-default`, `celery-beat`, `social-postgres`, `mautic`, `mautic-cron`. Container state uses direct `docker inspect` because `docker ps` can transiently return an empty inventory during Docker Desktop/WSL vsock flaps.
 2. Projection artifacts: `funnel_persons` count/freshness, today's stage snapshot rows, decision counts.
 3. Mautic API shape through the `social-api` container: 200 JSON vs installer redirect/failure.
 4. Recent worker evidence for sync/score/brain task completion.
