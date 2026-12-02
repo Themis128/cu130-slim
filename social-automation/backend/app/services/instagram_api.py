@@ -650,6 +650,61 @@ class InstagramAPIClient:
             self._raise_for_status(resp, url)
             return True
 
+    # ── Like Media and Comments API (2026-04-22) ─────────────────────────
+    # Official engagement lane: POST/DELETE /{ig-user-id}/likes with exactly
+    # one of media_id / comment_id. Requires the ``instagram_manage_engagement``
+    # permission and the Facebook-Login lane (graph.facebook.com) — the
+    # Instagram-Login (graph.instagram.com) host has no likes endpoint.
+    # Stories and private-account media are not supported. Meta lockout:
+    # >50 calls per 5s burst = 1h lockout; the engagement queue's per-day
+    # caps keep volume orders of magnitude below that.
+
+    async def like(
+        self,
+        *,
+        media_id: str | None = None,
+        comment_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Like a feed post, Reel, carousel, comment, or reply.
+
+        Exactly one of ``media_id`` or ``comment_id`` is required.
+        Requires ``instagram_manage_engagement`` (Facebook Login lane).
+        """
+        data = self._like_payload(media_id=media_id, comment_id=comment_id)
+        url = f"{self.base_url}/{self.ig_user_id}/likes"
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(url, data=self._params(data))
+            self._raise_for_status(resp, url)
+            return resp.json()
+
+    async def unlike(
+        self,
+        *,
+        media_id: str | None = None,
+        comment_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Unlike a previously liked media object or comment."""
+        data = self._like_payload(media_id=media_id, comment_id=comment_id)
+        url = f"{self.base_url}/{self.ig_user_id}/likes"
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            # httpx delete() carries no body — Graph accepts the params in
+            # the query string for DELETE exactly like the media DELETEs.
+            resp = await client.delete(url, params=self._params(data))
+            self._raise_for_status(resp, url)
+            return resp.json()
+
+    @staticmethod
+    def _like_payload(
+        *,
+        media_id: str | None,
+        comment_id: str | None,
+    ) -> dict[str, str]:
+        if bool(media_id) == bool(comment_id):
+            raise ValueError("exactly one of media_id or comment_id is required")
+        if media_id:
+            return {"media_id": _validate_id(media_id, "media_id")}
+        return {"comment_id": _validate_id(comment_id or "", "comment_id")}
+
     # ── Feature 3: Auto-poll container status ────────────────────────────
 
     async def wait_for_container_ready(

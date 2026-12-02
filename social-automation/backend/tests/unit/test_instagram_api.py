@@ -1057,3 +1057,73 @@ async def test_send_dm_template_without_components(client):
     sent = fake.calls[0]["json"]["message"]["attachment"]["payload"]
     assert "components" not in sent
     assert sent["language"] == {"code": "en"}
+
+
+# ── Like Media and Comments API ────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_like_media_posts_to_likes_edge(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"success": True}))
+    with patch("app.services.instagram_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        result = await client.like(media_id="17895695668004550")
+
+    assert result == {"success": True}
+    call = fake.calls[0]
+    assert call["method"] == "POST"
+    assert call["url"].endswith("/987654321/likes")
+    assert call["data"]["media_id"] == "17895695668004550"
+    assert "comment_id" not in call["data"]
+    assert call["data"]["access_token"] == "tok-123"
+
+
+@pytest.mark.asyncio
+async def test_like_comment_uses_comment_id(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"success": True}))
+    with patch("app.services.instagram_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        await client.like(comment_id="17846319838228163")
+
+    call = fake.calls[0]
+    assert call["data"]["comment_id"] == "17846319838228163"
+    assert "media_id" not in call["data"]
+
+
+@pytest.mark.asyncio
+async def test_unlike_media_uses_delete(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"success": True}))
+    with patch("app.services.instagram_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        await client.unlike(media_id="17895695668004550")
+
+    call = fake.calls[0]
+    assert call["method"] == "DELETE"
+    assert call["url"].endswith("/987654321/likes")
+    assert call["params"]["media_id"] == "17895695668004550"
+
+
+@pytest.mark.asyncio
+async def test_like_requires_exactly_one_target(client):
+    with pytest.raises(ValueError):
+        await client.like()
+    with pytest.raises(ValueError):
+        await client.like(media_id="123456", comment_id="123456")
+    with pytest.raises(ValueError):
+        await client.unlike()
+
+
+@pytest.mark.asyncio
+async def test_like_rejects_non_numeric_id(client):
+    with pytest.raises(ValueError):
+        await client.like(media_id="Cx8ab_-12")
+
+
+@pytest.mark.asyncio
+async def test_like_error_raises_instagram_api_error(client):
+    fake = _FakeAsyncClient(_FakeResponse(403, '{"error":{"message":"Requires instagram_manage_engagement"}}'))
+    with patch("app.services.instagram_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        with pytest.raises(api.InstagramAPIError) as excinfo:
+            await client.like(media_id="17895695668004550")
+    assert excinfo.value.status_code == 403
