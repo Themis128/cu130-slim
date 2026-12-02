@@ -5719,3 +5719,23 @@ Open items:
 - [ ] PR sweep watch: the 22:58 UTC sweep found no actionable failures. #2972,
   #2973, #2979, #2980, and #2981 are open with auto-merge armed and mostly
   pending checks; re-run the sweep if any red checks become actionable.
+
+## 2026-12-02 — PR sweep session note (Devin)
+
+Landed three PRs after real fixes: #2972 (notebook-report send dedupe —
+added the missing `dedupe_report` signature on
+`run_monetization_report_for_all_teams` to clear a mypy call-arg, plus
+unit tests covering `report_dedupe` internals and the monetization dedupe
+gate), #2973 (report-send dedupe — fixed a stale
+`_fallback_monetization` assertion, same coverage additions, conflicts
+resolved against merged #2972 via an API merge commit), and #2981
+(funnel Phase 5 score tiers + outcome learning — added unit tests for
+the diff-cover gaps in `_score_tier`, `_outcome_effective`,
+`_collect_decision_stats`, `_decision_stats_kind`, `_plan_text`).
+#2975/#2977 were superseded by rebuilds (#2981 carried the tests
+forward); #2980 closed unmerged. #2979 (instagram likes API lane) is the
+only open PR, auto-merge armed. Ops note: this session had no local
+git/gh access — all mutations went through REST/git-API+GraphQL, and
+low-level `git/refs` updates do NOT fire PR sync events: a close/reopen
+is required for the PR head sha to refresh after an API-authored merge
+commit.
