@@ -61,15 +61,21 @@ X-Forwarded-Proto, `mautic_post()`, `upsert_contact()`, `create_segment()`,
 `leads` hot (interest=audit / thread / 7d) → hot tier. Junk filter skips
 example/test/.local emails.
 
-## Tool
+## Tools
 
-`scripts/mautic_tool.py` — run inside social-api:
-`status | segments | contacts [limit] | create-segment NAME ALIAS |
- upsert EMAIL FIRST LAST COMPANY | add-to-segment SEGMENT_ID EMAIL |
- campaigns | emails | send EMAIL_ID CONTACT_EMAIL`
+- Incident doctor (preferred first check): `.devin/skills/mautic-doctor-ops/scripts/mautic_doctor.py` from the repo host.
+- Quick live health probe inside social-api:
+
+```bash
+docker exec social-api python -c "import asyncio,json; from app.services.mautic_client import funnel_state; print(json.dumps(asyncio.run(funnel_state()),default=str))"
+```
+
+- Sync script: `/app/scripts/mautic_sync.py` inside workers (normally run by `funnel-sync`; do not treat `--apply` as read-only).
+
+Note: older versions of this skill referenced `scripts/mautic_tool.py`; that file is not present in the current backend image, so use the doctor/client probe above instead.
 
 ## Gotchas
 
 - Never call `https://mautic.cloudless.gr/api/*` from code — SSO redirects.
-- `funnel_state()` (`--status`) is the quick health check: contacts+segments count.
+- `funnel_state()` is the quick health check: contacts+segments count.
 - Mautic must be `healthy` before API calls; `cache:clear` after any local.php edit.

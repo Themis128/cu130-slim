@@ -8,7 +8,7 @@ will depend on.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.models.funnel_state import FunnelScoreTier, FunnelStage
 from app.services.funnel_state import (
@@ -155,6 +155,37 @@ class TestScoreTier:
         p = _person(email="a@b.c", sent_count=1)
         row = _finalize(p, uuid.uuid4())
         assert row["score_tier"] == FunnelScoreTier.warm.value
+
+    def test_stale_inbound_gets_smaller_recency_boost(self):
+        # 31-90d inbound is +10 (not +20): engaged 50 + 10 = 60 → warm
+        p = _person(last_inbound_at=datetime.now(UTC) - timedelta(days=60))
+        assert _score_tier(p, FunnelStage.engaged) == FunnelScoreTier.warm
+
+    def test_fresh_inbound_gets_full_recency_boost(self):
+        # <=30d inbound is +20: engaged 50 + 20 = 70 → hot
+        p = _person(last_inbound_at=datetime.now(UTC) - timedelta(days=10))
+        assert _score_tier(p, FunnelStage.engaged) == FunnelScoreTier.hot
+
+    def test_three_or_more_touches_gets_bigger_boost(self):
+        # touch>=3 is +10: engaged 50 + 10 + email 5 = 65 → hot
+        many = _person(email="a@b.c", sent_count=3)
+        # touch 1-2 is +5: engaged 50 + 5 + email 5 = 60 → warm
+        few = _person(email="a@b.c", sent_count=1)
+        assert _score_tier(many, FunnelStage.engaged) == FunnelScoreTier.hot
+        assert _score_tier(few, FunnelStage.engaged) == FunnelScoreTier.warm
+
+    def test_linkedin_or_espo_identity_boosts_score(self):
+        # +5 alternate-channel identity: lead_nurtured 30 + 5 = 35 → warm
+        li = _person(linkedin_handle="li:x")
+        espo = _person(espo_lead_id="L1")
+        assert _score_tier(li, FunnelStage.lead_nurtured) == FunnelScoreTier.warm
+        assert _score_tier(espo, FunnelStage.lead_nurtured) == FunnelScoreTier.warm
+        assert _score_tier(_person(), FunnelStage.lead_nurtured) == FunnelScoreTier.cold
+
+    def test_survey_response_boosts_score(self):
+        # survey counts as a touch AND +5: engaged 50 + 5 + email 5 + 5 = 65 → hot
+        p = _person(email="a@b.c", survey_count=1)
+        assert _score_tier(p, FunnelStage.engaged) == FunnelScoreTier.hot
 
 
 class TestEmailStatus:

@@ -70,7 +70,9 @@ Root cause: Mautic's config volume contained only the stock 568-byte
 `local.php` template. The database survived (`126` tables, `6` contacts, `4`
 segments), but missing `site_url` made every API call redirect to `/installer`.
 The funnel-state projection and lake export were therefore healthy while the
-CRM→Mautic leg was down.
+CRM→Mautic leg was down. Later on 2026-12-02 the config-only repair was
+executed; API health returned 200, with final proof deferred to the next
+hourly `mautic_rc=0`.
 
 ## Growth levers once the sync is green
 
