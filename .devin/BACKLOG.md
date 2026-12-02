@@ -5649,3 +5649,24 @@ Proposed funnel decisions are now actionable from all three alert surfaces:
 
 `watch:` first live sweep with buttons — tap Approve on a `nurture_enroll`
 proposal and confirm Lead rows appear + the row flips to `done`.
+
+## 2026-12-02 — funnel brain Phase 5: score + measure/learn (branch `feat/funnel-measure-learn`)
+
+- `funnel_state` now writes deterministic `funnel_persons.score_tier`
+  (`hot` ≥65 / `warm` ≥35 / `cold`, same cut-offs as `crm_lifecycle`) from
+  stage + recency/touch/reachability/attribution signals; the hourly
+  `funnel-sync` rebuild upserts it.
+- `funnel_brain.collect()` rolls up the last 14d of `funnel_decisions`
+  into `decision_stats` per `kind:cohort` (decisions, dispatches,
+  effective, failed, awaiting) plus `score_counts` for the journal.
+- `decide()` now learns: after ≥3 dispatches with zero measured effect for
+  the same `kind:cohort`, the sweep emits `escalate` instead of
+  re-dispatching — covers `suppression_add` (no adds), `segment_sync`
+  (nonzero rc), and `nurture_wave` (no sends; aggregated across cohorts
+  because one sweep serves them all).
+- `_outcome_effective()` defines per-kind success (`sent>0`, `added>0`,
+  `rc==0`, `linked>0`, acknowledged human gates).
+
+`watch:` first `funnel-sync` after deploy should populate `score_tier` for
+all `funnel_persons`; first `funnel-brain-daily` should journal
+`Prior decisions (14d): x/y dispatches effective`.

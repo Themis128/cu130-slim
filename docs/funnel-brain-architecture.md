@@ -16,6 +16,8 @@ The brain is a **MAPE-K autonomic loop** (IBM, 2003) wrapped around a
 | Analyze | `funnel_brain.collect()` — cohort queries over the projection |
 | Plan | `funnel_brain.decide()` — pure rule engine, caps, dedupe |
 | Execute | `_dispatch_*` — reversible kinds only, routed through existing gated executors |
+| Measure | `funnel_brain.collect()` rolls up 14d `funnel_decisions` outcomes into `decision_stats`; `funnel_persons.score_tier` bands the projection |
+| Learn | `decide()` escalates a cohort instead of re-dispatching a kind after ≥3 dispatches with zero measured effect |
 | Knowledge | `company_brain.remember()` journal + `funnel_decisions` rows + stage snapshots |
 
 Governance follows the **agentic-BPM** contract (Vu et al., arXiv:2504.03693;
@@ -29,7 +31,7 @@ EspoCRM / Postgres / Polar stay authoritative; these tables only project.
 
 - `funnel_persons` — one row per resolved human per team.
   `person_key` dedupe: email > espo_lead > handle. Columns: `stage`
-  (highest-wins), `lane`, `score_band`, `email_status`, `is_test`,
+  (highest-wins), `lane`, `score_tier`, `email_status`, `is_test`,
   `is_owner`, `do_not_contact`, `local_lead_id`, `nurture_next_due`,
   `last_inbound_at`, `espo_lead_id`, …
 - `funnel_stage_snapshots` — daily headcount per stage (unique
@@ -93,6 +95,25 @@ Reversible kinds auto-dispatch through existing gated executors
 
 `resolve_decision()` refuses already-resolved rows; reject → `rejected`,
 approve → dispatch or `done`/`acknowledged` for `human_gate`.
+
+## Score + measure/learn (Phase 5)
+
+- `funnel_state._score_tier()` assigns every projected person a
+  deterministic `hot`/`warm`/`cold` band (stage base + recency, touch,
+  reachability and attribution signals; hot ≥65, warm ≥35 — same cut-offs
+  as `crm_lifecycle`). `funnel-sync` upserts it hourly.
+- `funnel_brain.collect()` adds `score_counts` and `decision_stats`: a
+  14-day rollup per `kind:cohort` of decisions, dispatches, effective
+  outcomes, failures and awaiting-approval rows.
+- `_outcome_effective()` defines "effective" per kind — e.g. `nurture_wave`
+  needs `sent > 0`, `suppression_add` needs `added > 0`, `segment_sync`
+  needs `rc == 0`, `nurture_enroll` needs `linked > 0`.
+- `decide()` learns: after ≥3 dispatches with zero effective outcomes for
+  the same `kind:cohort`, the sweep emits an `escalate` decision instead of
+  blindly re-dispatching (`suppression_add`, `segment_sync`).
+  `nurture_wave` aggregates its cohorts because one sweep serves all of
+  them, then escalates each still-due cohort instead of re-dispatching.
+  The journal records `Prior decisions (14d): x/y dispatches effective`.
 
 ## Schedule (`app/worker/celery_app.py`)
 

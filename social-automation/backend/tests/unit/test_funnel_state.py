@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from app.models.funnel_state import FunnelStage
+from app.models.funnel_state import FunnelScoreTier, FunnelStage
 from app.services.funnel_state import (
     _derive_stage,
     _email_status,
@@ -20,6 +20,7 @@ from app.services.funnel_state import (
     _parse_dt,
     _Person,
     _person_key,
+    _score_tier,
 )
 
 
@@ -125,6 +126,35 @@ class TestStageDerivation:
     def test_handle_only_is_audience(self):
         p = _person(person_key="handle:li:foo", linkedin_handle="li:foo")
         assert _derive_stage(p) == FunnelStage.audience
+
+
+class TestScoreTier:
+    def test_new_lead_without_signals_is_cold(self):
+        p = _person(email="a@b.c")
+        assert _score_tier(p, _derive_stage(p)) == FunnelScoreTier.cold
+
+    def test_nurtured_contact_is_warm(self):
+        p = _person(email="a@b.c", sent_count=2)
+        assert _score_tier(p, _derive_stage(p)) == FunnelScoreTier.warm
+
+    def test_recent_inbound_is_hot(self):
+        p = _person(email="a@b.c", sent_count=1, last_inbound_at=datetime.now(UTC))
+        assert _score_tier(p, _derive_stage(p)) == FunnelScoreTier.hot
+
+    def test_audit_done_is_hot(self):
+        p = _person(email="a@b.c", audit_completed=True)
+        assert _score_tier(p, _derive_stage(p)) == FunnelScoreTier.hot
+
+    def test_lost_and_test_are_cold(self):
+        lost = _person(espo_lead_id="L1", espo_status="Dead")
+        test = _person(email="e2e@example.invalid", is_test=True, sent_count=3)
+        assert _score_tier(lost, _derive_stage(lost)) == FunnelScoreTier.cold
+        assert _score_tier(test, _derive_stage(test)) == FunnelScoreTier.cold
+
+    def test_finalize_writes_score_tier(self):
+        p = _person(email="a@b.c", sent_count=1)
+        row = _finalize(p, uuid.uuid4())
+        assert row["score_tier"] == FunnelScoreTier.warm.value
 
 
 class TestEmailStatus:
