@@ -788,3 +788,133 @@ async def test_ig_repost_failure_and_empty(monkeypatch):
     assert await ig_actor.act(_action(action="repost"), None) == {"error": "no-share-btn", "skip": True}
     _mock_http(monkeypatch, ig_actor, _bridge(""))
     assert await ig_actor.act(_action(action="repost"), None) == {"error": "share sheet failed", "skip": True}
+
+
+# ── IG official likes API lane ─────────────────────────────────────────
+
+
+class _FakeIGClient:
+    """InstagramAPIClient stand-in for the actor's API-first lane."""
+
+    def __init__(self, like_error=None, discovery=None):
+        self.like_error = like_error
+        self.discovery = discovery or {}
+        self.liked: list[str] = []
+        self.discovery_calls: list[str] = []
+
+    async def like(self, *, media_id=None, comment_id=None):
+        if self.like_error:
+            raise self.like_error
+        self.liked.append(media_id or "")
+        return {"success": True}
+
+    async def business_discovery(self, username):
+        self.discovery_calls.append(username)
+        return self.discovery
+
+
+def _patch_lane(monkeypatch, client):
+    async def _lane(db):
+        return (SimpleNamespace(scopes=["instagram_manage_engagement"]), client) if client else (None, None)
+
+    monkeypatch.setattr(ig_actor, "_fb_lane_client", _lane)
+
+
+@pytest.mark.asyncio
+async def test_ig_api_like_numeric_target(monkeypatch):
+    """Numeric Graph media ids like through the API — zero browser calls."""
+    client = _FakeIGClient()
+    _patch_lane(monkeypatch, client)
+    calls = _mock_http(monkeypatch, ig_actor, _ig_bridge("liked"))
+
+    out = await ig_actor.act(_action(target_post_id="17895695668004550"), None)
+
+    assert out == {"ok": True, "resp": {"via": "graph-likes-api", "media_id": "17895695668004550"}}
+    assert client.liked == ["17895695668004550"]
+    assert not calls  # browser never touched
+
+
+@pytest.mark.asyncio
+async def test_ig_api_like_resolves_shortcode_via_discovery(monkeypatch):
+    """Browser-ingested shortcodes resolve through business_discovery permalinks."""
+    client = _FakeIGClient(
+        discovery={
+            "business_discovery": {
+                "media": {
+                    "data": [
+                        {"id": "17895695668004550", "permalink": "https://www.instagram.com/p/Cx8ab_-12/"},
+                        {"id": "17895695668000000", "permalink": "https://www.instagram.com/p/OTHERPOST/"},
+                    ]
+                }
+            }
+        }
+    )
+    _patch_lane(monkeypatch, client)
+    calls = _mock_http(monkeypatch, ig_actor, _ig_bridge("liked"))
+
+    action = _action(target_post_id="Cx8ab_-12", target_author="nicheacct", meta_data={})
+    out = await ig_actor.act(action, None)
+
+    assert out["ok"] is True
+    assert client.liked == ["17895695668004550"]
+    assert client.discovery_calls == ["nicheacct"]
+    assert action.meta_data["graph_media_id"] == "17895695668004550"
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_ig_api_permission_error_falls_back_to_browser(monkeypatch):
+    """Pre-reconnect tokens lack instagram_manage_engagement — legacy lane still acts."""
+    from app.services.instagram_api import InstagramAPIError
+
+    err = InstagramAPIError(403, '{"error":{"message":"Requires instagram_manage_engagement permission"}}', "url")
+    client = _FakeIGClient(like_error=err)
+    _patch_lane(monkeypatch, client)
+    import asyncio as _aio
+
+    monkeypatch.setattr(_aio, "sleep", _nosleep)
+    calls = _mock_http(monkeypatch, ig_actor, _ig_bridge("liked"))
+
+    out = await ig_actor.act(_action(target_post_id="17895695668004550"), None)
+
+    assert out == {"ok": True}
+    assert calls  # browser fallback ran
+
+
+@pytest.mark.asyncio
+async def test_ig_api_permanent_failure_no_browser(monkeypatch):
+    """Private/deleted media (400 without permission markers) never reaches the browser."""
+    from app.services.instagram_api import InstagramAPIError
+
+    err = InstagramAPIError(400, '{"error":{"message":"Media not found"}}', "url")
+    client = _FakeIGClient(like_error=err)
+    _patch_lane(monkeypatch, client)
+    calls = _mock_http(monkeypatch, ig_actor, _ig_bridge("liked"))
+
+    out = await ig_actor.act(_action(target_post_id="17895695668004550"), None)
+
+    assert out == {"error": "api like impossible (400)"}
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_ig_no_fb_lane_uses_browser(monkeypatch):
+    """No Facebook-Login account at all → legacy browser lane unchanged."""
+    _patch_lane(monkeypatch, None)
+    import asyncio as _aio
+
+    monkeypatch.setattr(_aio, "sleep", _nosleep)
+    calls = _mock_http(monkeypatch, ig_actor, _ig_bridge("liked"))
+
+    assert await ig_actor.act(_action(target_post_id="ABCDE"), None) == {"ok": True}
+    assert calls
+
+
+@pytest.mark.asyncio
+async def test_ig_is_permission_error_markers():
+    from app.services.instagram_api import InstagramAPIError
+
+    assert ig_actor._is_permission_error(InstagramAPIError(403, "requires instagram_manage_engagement", "u"))
+    assert ig_actor._is_permission_error(InstagramAPIError(400, "(#200) permissions error", "u"))
+    assert not ig_actor._is_permission_error(InstagramAPIError(400, "media not found", "u"))
+    assert not ig_actor._is_permission_error(InstagramAPIError(500, "permission", "u"))

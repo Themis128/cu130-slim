@@ -1,10 +1,17 @@
-"""Instagram engagement actor — like via in-page UI on the post page.
+"""Instagram engagement actor — API-first like lane, browser fallback.
 
-Navigates to the post permalink first (the old version searched whatever
-feed page happened to be loaded — a logged-out or stale page meant the
-like silently never happened), then clicks Like and confirms the
-button flipped to Unlike. Comments stay human-gated and are not
-auto-acted. Skips cleanly when the shared browser is busy.
+Primary lane is the official Like Media and Comments API (2026-04-22):
+``POST /{ig-user-id}/likes`` with the Facebook-Login token carrying
+``instagram_manage_engagement``. Browser-ingested candidates store the
+post shortcode, not the Graph media id, so the actor first resolves the
+numeric id through ``business_discovery`` permalink matching (cached in
+``action.meta_data.graph_media_id``). Only when no API path exists does
+the legacy in-page browser click run — Meta's automation rules make the
+API the only fully compliant lane.
+
+Browser lane: navigates to the post permalink first, clicks Like and
+confirms the button flipped to Unlike. Comments stay human-gated and are
+not auto-acted. Skips cleanly when the shared browser is busy.
 """
 
 import asyncio
@@ -68,9 +75,132 @@ REPOST_JS = """(async () => {
 })()"""
 
 
+# ── Official API lane (Like Media and Comments API) ──────────────────────
+
+
+async def _fb_lane_client(db):
+    """Resolve the active Facebook-Login Instagram account as an API client.
+
+    The likes endpoint only exists on graph.facebook.com — business_login
+    rows (graph.instagram.com) are skipped. Rows already carrying the
+    ``instagram_manage_engagement`` scope sort first; the scope lands at
+    the next OAuth reconnect (the authorize URL now requests it).
+    """
+    from sqlalchemy import select
+
+    from app.core.security import decrypt_token
+    from app.models.social_account import SocialAccount
+    from app.services.instagram_api import InstagramAPIClient
+
+    rows = (
+        (
+            await db.execute(
+                select(SocialAccount).where(
+                    SocialAccount.platform == "instagram",
+                    SocialAccount.status == "active",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    fb_rows = [r for r in rows if (r.meta_data or {}).get("login_type") != "business_login" and r.access_token_enc]
+    if not fb_rows:
+        return None, None
+    fb_rows.sort(
+        key=lambda r: "instagram_manage_engagement" in (r.scopes or []),
+        reverse=True,
+    )
+    acct = fb_rows[0]
+    client = InstagramAPIClient(
+        access_token=decrypt_token(acct.access_token_enc),
+        ig_user_id=acct.account_id,
+        use_business_login_api=False,
+    )
+    return acct, client
+
+
+async def _resolve_graph_media_id(client, action) -> str | None:
+    """Map a post shortcode to the Graph media id via business_discovery.
+
+    The shortcode is not the Graph object id, but the author's public
+    ``media.permalink`` entries end with it. Cached on the action so a
+    retry never pays the discovery call twice.
+    """
+    md = getattr(action, "meta_data", None) or {}
+    cached = md.get("graph_media_id")
+    if cached and str(cached).isdigit():
+        return str(cached)
+    sc = _shortcode(action.target_post_id)
+    author = (action.target_author or "").strip().lstrip("@")
+    if not sc or not author:
+        return None
+    try:
+        disc = await client.business_discovery(author)
+    except Exception as exc:  # noqa: BLE001 — discovery failure just means no API lane
+        logger.info("[ig-actor] business_discovery(%s) failed: %s", author, type(exc).__name__)
+        return None
+    media = ((disc.get("business_discovery") or {}).get("media") or {}).get("data") or []
+    for m in media:
+        permalink = m.get("permalink") or ""
+        if f"/{sc}/" in permalink or permalink.rstrip("/").endswith(f"/{sc}"):
+            mid = str(m.get("id") or "")
+            if mid.isdigit():
+                action.meta_data = {**md, "graph_media_id": mid}
+                return mid
+    return None
+
+
+def _is_permission_error(exc) -> bool:
+    text = (exc.response_text or "").lower()
+    return exc.status_code in (400, 403) and any(
+        marker in text for marker in ("permission", "scope", "instagram_manage_engagement", "(#10)", "(#200)")
+    )
+
+
+async def _try_api_like(action, db) -> dict | None:
+    """Like through the official API. Returns None when no API path exists
+    (no Facebook-Login lane, unresolvable shortcode, scope not yet granted)
+    so the caller can decide on the legacy fallback."""
+    from app.services.instagram_api import InstagramAPIError
+
+    try:
+        _acct, client = await _fb_lane_client(db)
+    except Exception as exc:  # noqa: BLE001 — db/decrypt failure must not kill the pass
+        logger.info("[ig-actor] api lane resolution failed: %s", type(exc).__name__)
+        return None
+    if client is None:
+        return None
+    target = (action.target_post_id or "").strip()
+    media_id = target if target.isdigit() else await _resolve_graph_media_id(client, action)
+    if not media_id:
+        return None
+    try:
+        await client.like(media_id=media_id)
+    except InstagramAPIError as exc:
+        if _is_permission_error(exc):
+            # Transitional state: reconnect with instagram_manage_engagement
+            # has not happened yet. Fall back rather than burn retries.
+            logger.info("[ig-actor] api like %s missing scope — fallback lane", media_id)
+            return None
+        if exc.status_code in (400, 404):
+            # Private/Story/deleted media can never be liked — permanent.
+            return {"error": f"api like impossible ({exc.status_code})"}
+        return {"error": f"api like failed ({exc.status_code})", "skip": True}
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"api like error: {type(exc).__name__}", "skip": True}
+    return {"ok": True, "resp": {"via": "graph-likes-api", "media_id": media_id}}
+
+
 async def act(action, db) -> dict:
     if action.action not in ("like", "repost"):
         return {"error": f"ig: {action.action} not auto-acted", "skip": True}
+    if action.action == "like":
+        # API-first: the official Like Media and Comments endpoint is the
+        # only fully Meta-compliant lane — browser clicks are the fallback.
+        api_res = await _try_api_like(action, db)
+        if api_res is not None:
+            return api_res
     sc = action.target_post_id
     if action.action == "like":
         sc = _shortcode(sc)
