@@ -154,6 +154,7 @@ def run_notebook_report(
     from zoneinfo import ZoneInfo
 
     from app.services.notebook_runner import run_report_notebook
+    from app.services.report_dedupe import claim_report_send, release_report_send, team_claim_key
 
     task_id = self.request.id or f"eager-{uuid4()}"
     r = _report_lock()
@@ -215,7 +216,18 @@ def run_notebook_report(
         email_errors: list[str] = []
         if send:
             for rep in reports:
+                # Per-report send claim — concurrent runs (watcher resend +
+                # acks_late redelivery + dead-owner lock steal) each used to
+                # email every team. Keyed on (notebook, Athens day, team) so
+                # a sibling run's delivery counts as ours.
+                ident = rep.get("team_id") or rep.get("team_name") or rep.get("subject") or ""
+                team_key = team_claim_key(ident) if ident else ""
+                if team_key and not claim_report_send(r, notebook, team_key, owner=task_id):
+                    emailed += 1  # already delivered by a concurrent run
+                    continue
                 ok, err = run_async(_deliver_manifest(rep, base_dir))
+                if not ok and team_key:
+                    release_report_send(r, notebook, team_key)
                 emailed += int(ok)
                 if err:
                     email_errors.append(err)

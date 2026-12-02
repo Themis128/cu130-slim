@@ -70,9 +70,23 @@ Root cause: Mautic's config volume contained only the stock 568-byte
 `local.php` template. The database survived (`126` tables, `6` contacts, `4`
 segments), but missing `site_url` made every API call redirect to `/installer`.
 The funnel-state projection and lake export were therefore healthy while the
-CRM→Mautic leg was down. Later on 2026-12-02 the config-only repair was
-executed; API health returned 200, with final proof deferred to the next
-hourly `mautic_rc=0`.
+CRM→Mautic leg was down.
+
+Resolution verified on the 20:20 UTC sync after the config-only repair:
+
+```text
+mautic_rc=0
+lake_rc=0
+dbt_rc=0
+funnel_state_rc=0
+mautic: espocrm leads=726, synced=21, skipped=705
+```
+
+`skipped=705` is primarily CRM data quality, not sync failure: 700 EspoCRM
+leads have no email address and 5 match deliberate junk/internal filters.
+Mautic repopulated to `contacts=27` (21 newly synced plus pre-existing rows).
+The durable root-cause fix is explicit named compose volumes for Mautic
+config/logs/media; see `mautic-doctor-ops`.
 
 ## Growth levers once the sync is green
 

@@ -178,6 +178,54 @@ foreach($qs as $name=>$q){$r=@mysqli_query($m,$q); if($r){$row=mysqli_fetch_row(
     return out
 
 
+def check_volume_persistence(d: Doctor) -> None:
+    """Detect the incident root cause: image-created anonymous volumes.
+
+    docker-mautic declares config/logs/media as image volumes. If compose does
+    not mount explicit named volumes over those paths, every container recreate
+    can attach a fresh anonymous volume and silently discard local.php.
+    """
+    cp = run(
+        ["docker", "inspect", "mautic", "--format", "{{range .Mounts}}{{println .Destination .Name}}{{end}}"],
+        timeout=12,
+        attempts=2,
+    )
+    if cp.returncode != 0 or not cp.stdout.strip():
+        d.add("volume_persistence", "warn", "could not inspect Mautic volume mounts", stderr=cp.stderr[-250:])
+        return
+    wanted = {
+        "/var/www/html/config": "cu130-slim_mautic_config",
+        "/var/www/html/var/logs": "cu130-slim_mautic_logs",
+        "/var/www/html/docroot/media/files": "cu130-slim_mautic_media_files",
+        "/var/www/html/docroot/media/images": "cu130-slim_mautic_media_images",
+    }
+    mounts: dict[str, str] = {}
+    for line in cp.stdout.splitlines():
+        dest, name = (line.strip().split(" ", 1) + [""])[:2]
+        mounts[dest] = name
+    missing = [dest for dest in wanted if not mounts.get(dest)]
+    anonymous = [dest for dest in wanted if re.fullmatch(r"[0-9a-f]{64}", mounts.get(dest, ""))]
+    wrong = [dest for dest in wanted if mounts.get(dest) and dest not in anonymous and mounts[dest] != wanted[dest]]
+    if missing or anonymous:
+        d.add(
+            "volume_persistence",
+            "fail",
+            "config/media paths are missing or still anonymous; local.php can be lost on recreate",
+            missing=missing,
+            anonymous=anonymous,
+            mounts={dest: mounts.get(dest) for dest in wanted},
+        )
+    elif wrong:
+        d.add(
+            "volume_persistence",
+            "warn",
+            "config/media paths are mounted but not on the canonical compose volume names",
+            mounts={dest: mounts.get(dest) for dest in wanted},
+        )
+    else:
+        d.add("volume_persistence", "ok", "config/logs/media are on explicit named compose volumes")
+
+
 def probe_api(d: Doctor) -> dict[str, Any]:
     code = r'''import asyncio, json
 import httpx
@@ -298,6 +346,7 @@ def main() -> int:
     check_containers(d)
     flags = check_config(d)
     db = check_database(d)
+    check_volume_persistence(d)
     probe = probe_api(d)
     check_sync_evidence(d)
 

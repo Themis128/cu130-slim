@@ -307,6 +307,77 @@ def test_notebook_report_same_day_dedupe(monkeypatch, tmp_path):
     assert calls == ["nb-dedupe"]  # notebook ran once
 
 
+# ── report_dedupe per-report send claims ─────────────────────────────
+
+
+def test_report_send_claim_release():
+    from app.services import report_dedupe as RD
+
+    r = _NullRedis()
+    team_key = RD.team_claim_key("team-a")
+    assert RD.claim_report_send(r, "nb", team_key, owner="t1") is True
+    # Second claim loses — the sibling run already delivered this report.
+    assert RD.claim_report_send(r, "nb", team_key, owner="t2") is False
+    RD.release_report_send(r, "nb", team_key)
+    assert RD.claim_report_send(r, "nb", team_key, owner="t2") is True
+    # No client → fail open.
+    assert RD.claim_report_send(None, "nb", team_key) is True
+    RD.release_report_send(None, "nb", team_key)
+
+
+def test_notebook_report_skips_already_claimed_send(monkeypatch, tmp_path):
+    """A stolen running-lock lets a sibling run reach the send loop; the
+    per-report claim must stop it re-emailing a report already delivered."""
+    import app.services.email_digest as ed
+    import app.services.notebook_runner as runner
+    from app.services import report_dedupe as RD
+
+    fake = _NullRedis()
+    monkeypatch.setattr(NR, "_report_lock", lambda: fake)
+
+    man, _ = _manifest(tmp_path)  # subject "S" is the team ident
+    mp = tmp_path / "manifest.json"
+    mp.write_text("{}")
+    monkeypatch.setattr(
+        runner,
+        "run_report_notebook",
+        lambda nb, p: {"manifest": man, "manifest_path": str(mp), "duration_s": 1, "notebook": "n"},
+    )
+    sent = AsyncMock(return_value=True)
+    monkeypatch.setattr(ed, "send_email", sent)
+
+    fake.kv[RD._key("nb-claimed", RD.team_claim_key("S"))] = "sibling-task"
+
+    out = NR.run_notebook_report("nb-claimed", send=True)
+    assert out["executed"] and out["emailed"] == 1
+    sent.assert_not_awaited()
+
+
+def test_notebook_report_failed_send_releases_claim(monkeypatch, tmp_path):
+    """A failed delivery must drop its claim so a later run can retry."""
+    import app.services.email_digest as ed
+    import app.services.notebook_runner as runner
+    from app.services import report_dedupe as RD
+
+    fake = _NullRedis()
+    monkeypatch.setattr(NR, "_report_lock", lambda: fake)
+
+    man = {"subject": "S"}  # no html_file/text_file → delivery fails
+    mp = tmp_path / "manifest.json"
+    mp.write_text("{}")
+    monkeypatch.setattr(
+        runner,
+        "run_report_notebook",
+        lambda nb, p: {"manifest": man, "manifest_path": str(mp), "duration_s": 1, "notebook": "n"},
+    )
+    monkeypatch.setattr(ed, "send_email", AsyncMock(return_value=True))
+
+    out = NR.run_notebook_report("nb-release", send=True)
+    assert out["executed"] and out["emailed"] == 0
+    assert "manifest missing" in out["email_error"]
+    assert RD._key("nb-release", RD.team_claim_key("S")) not in fake.kv
+
+
 @pytest.mark.asyncio
 async def test_deliver_manifest_send_error(monkeypatch, tmp_path):
     import app.services.email_digest as ed
@@ -662,6 +733,7 @@ async def test_strategy_report_dedupe_disabled_sends_every_time(monkeypatch):
     await SR._email_strategy_report_deduped(report, team, None)
     await SR._email_strategy_report_deduped(report, team, None)
     assert send.await_count == 2
+
 
 # ── report_dedupe internals + monetization dedupe gate ──────────────
 
