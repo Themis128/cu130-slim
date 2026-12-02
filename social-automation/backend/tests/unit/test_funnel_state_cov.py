@@ -350,9 +350,8 @@ class TestWriteStageSnapshot:
         tid = uuid.uuid4()
         db = _SeqDB(
             [
-                [("lead_new", 3)],
-                [("lead_new", 2)],  # prev_rows non-empty
-                date(2026, 11, 30),  # latest_day scalar
+                [("lead_new", 3)],  # stage_counts
+                date(2026, 11, 30),  # latest snapshot day scalar
                 [("lead_new", 2)],  # prev stage counts
             ]
         )
@@ -379,7 +378,8 @@ class TestRebuild:
         monkeypatch.setattr(fs, "_collect_espo", fake_espo)
         monkeypatch.setattr(fs, "write_stage_snapshot", fake_snapshot)
 
-        # _primary_team_id (.first) then the 8 _collect_postgres reads, then upsert.
+        # _primary_team_id (.first) then the 8 _collect_postgres reads, the
+        # prior-stage lookup, then the upsert.
         db = _SeqDB(
             [
                 [(tid, 3)],
@@ -391,6 +391,7 @@ class TestRebuild:
                 [],
                 [],
                 [],
+                [],  # prior stage/entered lookup — no existing rows
                 None,  # pg_insert execute
             ]
         )
@@ -416,8 +417,111 @@ class TestRebuild:
         monkeypatch.setattr(fs, "_collect_espo", fake_espo)
         monkeypatch.setattr(fs, "write_stage_snapshot", fake_snapshot)
 
-        # explicit team_id skips _primary_team_id; 8 empty pg reads, no upsert
-        db = _SeqDB([[], [], [], [], [], [], [], []])
+        # explicit team_id skips _primary_team_id; 8 empty pg reads + the
+        # prior-stage lookup, no upsert (no people)
+        db = _SeqDB([[], [], [], [], [], [], [], [], []])
         out = await fs.rebuild(session_factory=lambda: _Ctx(db), team_id=tid)
         assert out["persons"] == 0 and out["by_stage"] == {}
         assert db.committed == 1
+
+
+class TestNextNurtureDue:
+    """_next_nurture_due mirrors nurture_sequence's day-offset cadence."""
+
+    def test_non_sequence_form_returns_none(self):
+        assert fs._next_nurture_due(_lead(meta_data={"form": "other"})) is None
+        assert fs._next_nurture_due(_lead(meta_data={})) is None
+
+    def test_opted_out_returns_none(self):
+        assert fs._next_nurture_due(_lead(meta_data={"form": "newsletter", "unsubscribed": True})) is None
+        assert fs._next_nurture_due(_lead(meta_data={"form": "newsletter", "nurture_opted_out": True})) is None
+
+    def test_nurture_due_from_created_at(self):
+        created = _NOW - timedelta(days=1)
+        due = fs._next_nurture_due(_lead(meta_data={"form": "newsletter"}, created_at=created))
+        assert due == created + timedelta(days=2)  # STEPS[0].day == 2
+
+    def test_done_stamp_advances_to_next_step(self):
+        created = _NOW - timedelta(days=10)
+        due = fs._next_nurture_due(_lead(meta_data={"form": "newsletter", "nurture_step": 1}, created_at=created))
+        assert due == created + timedelta(days=4)  # STEPS[1].day == 4
+
+    def test_finished_ladder_is_due_now(self):
+        lead = _lead(meta_data={"form": "newsletter", "nurture_step": 99}, created_at=_NOW - timedelta(days=30))
+        due = fs._next_nurture_due(lead)
+        assert due is not None and abs((due - datetime.now(UTC)).total_seconds()) < 60
+
+    def test_quiet_lane_uses_quiet_lead_at(self):
+        base = _NOW - timedelta(days=2)
+        lead = _lead(meta_data={"quiet_lead": True, "quiet_lead_at": base.isoformat(), "quiet_step": 0})
+        assert fs._next_nurture_due(lead) == base + timedelta(days=1)  # QUIET_STEPS[0].day == 1
+
+    def test_quiet_finished_returns_none(self):
+        lead = _lead(meta_data={"quiet_lead": True, "quiet_step": 99})
+        assert fs._next_nurture_due(lead) is None
+
+    def test_audit_request_form_enters_quiet_lane(self):
+        created = _NOW - timedelta(hours=1)
+        due = fs._next_nurture_due(_lead(meta_data={"form": "audit-request"}, created_at=created))
+        assert due == created + timedelta(days=1)
+
+    def test_bad_step_stamp_treated_as_zero(self):
+        created = _NOW - timedelta(hours=1)
+        due = fs._next_nurture_due(_lead(meta_data={"form": "newsletter", "nurture_step": "junk"}, created_at=created))
+        assert due == created + timedelta(days=2)
+        due = fs._next_nurture_due(_lead(meta_data={"form": "newsletter", "nurture_step": [1]}, created_at=created))
+        assert due == created + timedelta(days=2)
+
+
+class TestStageEnteredAt:
+    @pytest.mark.asyncio
+    async def test_stage_entered_at_only_moves_on_transition(self, monkeypatch):
+        tid = uuid.uuid4()
+        lead_a = _lead(id=uuid.uuid4(), email="a@x.io")
+        lead_b = _lead(id=uuid.uuid4(), email="b@x.io")
+        old_same = _NOW - timedelta(days=30)
+        old_other = _NOW - timedelta(days=20)
+
+        async def fake_espo():
+            return ([], [], [])
+
+        async def fake_snapshot(db, team_id, day):
+            return {"stages": 9, "date": day.isoformat()}
+
+        monkeypatch.setattr(fs, "_collect_espo", fake_espo)
+        monkeypatch.setattr(fs, "write_stage_snapshot", fake_snapshot)
+
+        class _RecDB(_SeqDB):
+            def __init__(self, results):
+                super().__init__(results)
+                self.stmts = []
+
+            async def execute(self, stmt, *a, **k):
+                self.stmts.append(stmt)
+                return await super().execute(stmt, *a, **k)
+
+        # lead_a: sent recipient → lead_nurtured, prior stage matches → keeps old stamp.
+        # lead_b: no signals → lead_new, prior was audience → transition → restamped.
+        db = _RecDB(
+            [
+                [lead_a, lead_b],
+                [("a@x.io", "sent", _NOW, lead_a.id, "drip")],
+                [],
+                [],
+                [],
+                [],
+                [],
+                [],
+                [
+                    ("email:a@x.io", FunnelStage.lead_nurtured, old_same),
+                    ("email:b@x.io", "audience", old_other),
+                ],
+                None,  # pg_insert execute
+            ]
+        )
+        await fs.rebuild(session_factory=lambda: _Ctx(db), team_id=tid)
+
+        insert_stmt = db.stmts[-1]
+        params = insert_stmt.compile().params
+        assert params["stage_entered_at_m0"] == old_same
+        assert params["stage_entered_at_m1"] > old_other

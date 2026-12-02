@@ -105,8 +105,9 @@ def _collect_results(**over):
     as test_funnel_brain_cov._collect_results)."""
     r = {
         "stage_counts": [("lead_new", 5)],
-        "latest_snap": [],
+        "latest_day": None,
         "cohort_counts": [0, 0, 0, 0, 0, 0],
+        "cohort_reachable": [0, 0, 0, 0, 0, 0],
         "cohort_rows": [[], [], [], [], [], []],
         "pending_stale": 0,
         "stuck_proposals": 0,
@@ -118,9 +119,11 @@ def _collect_results(**over):
         "survey_responses": 0,
     }
     r.update(over)
-    results = [r["stage_counts"], r["latest_snap"]]
+    results = [r["stage_counts"], r["latest_day"]]
+    if r["latest_day"]:
+        results.append(r.get("conv_rows", []))
     for i in range(6):
-        results += [r["cohort_counts"][i], r["cohort_rows"][i]]
+        results += [r["cohort_counts"][i], r["cohort_reachable"][i], r["cohort_rows"][i]]
     results += [
         r["pending_stale"],
         r["stuck_proposals"],

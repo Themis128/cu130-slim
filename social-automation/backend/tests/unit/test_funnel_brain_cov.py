@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -80,12 +80,19 @@ def _person(**kw):
 
 
 def _collect_results(**over):
-    """Ordered canned results for collect()'s 22 db.execute calls."""
+    """Ordered canned results for collect()'s db.execute calls.
+
+    Sequence: stage_counts, latest snapshot day, conv rows (only when a
+    snapshot day exists), then per cohort (total, reachable, rows), then
+    the operational scalars.
+    """
     r = {
         "stage_counts": [("lead_new", 5), ("lead_nurtured", 3)],
-        "latest_snap": [SimpleNamespace(stage="lead_new", conv_from_prev=0.5), SimpleNamespace(stage="won", conv_from_prev=None)],
-        # 6 cohorts × (count, rows)
+        "latest_day": date(2026, 12, 1),
+        "conv_rows": [("lead_new", 0.5), ("won", None)],
+        # 6 cohorts × (total, reachable, rows)
         "cohort_counts": [4, 2, 3, 1, 0, 2],
+        "cohort_reachable": [3, 2, 3, 1, 0, 2],
         "cohort_rows": [[_person()], [], [], [_person(has_email=False, linkedin_reachable=True)], [], [_person()]],
         "pending_stale": 2,
         "stuck_proposals": 1,
@@ -97,9 +104,11 @@ def _collect_results(**over):
         "survey_responses": 4,
     }
     r.update(over)
-    results = [r["stage_counts"], r["latest_snap"]]
+    results = [r["stage_counts"], r["latest_day"]]
+    if r["latest_day"]:
+        results.append(r["conv_rows"])
     for i in range(6):
-        results += [r["cohort_counts"][i], r["cohort_rows"][i]]
+        results += [r["cohort_counts"][i], r["cohort_reachable"][i], r["cohort_rows"][i]]
     results += [
         r["pending_stale"],
         r["stuck_proposals"],
@@ -123,6 +132,7 @@ class TestCollect:
         for key in ("nurture_due", "nurture_unenrolled", "drip_due", "linkedin_only", "booking_silent", "won_lifecycle"):
             assert key in snap.queues
         assert snap.queues["nurture_due"].persons == 4
+        assert snap.queues["nurture_due"].est_reachable == 3  # full-cohort count, not the sample
         assert snap.queues["linkedin_only"].sample_ids  # rows → ids
         # operational queues
         assert snap.queues["survey_pending"].persons == 2
@@ -137,8 +147,9 @@ class TestCollect:
         db = _SeqDB(
             _collect_results(
                 stage_counts=[],
-                latest_snap=[],
+                latest_day=None,
                 cohort_counts=[0] * 6,
+                cohort_reachable=[0] * 6,
                 cohort_rows=[[]] * 6,
                 pending_stale=0,
                 stuck_proposals=0,
