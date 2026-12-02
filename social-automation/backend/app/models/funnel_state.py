@@ -114,9 +114,7 @@ class FunnelPerson(Base):
     utm_campaign: Mapped[str | None] = mapped_column(String(120), nullable=True)
 
     has_email: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    email_status: Mapped[FunnelEmailStatus | None] = mapped_column(
-        SQLEnum(FunnelEmailStatus, values_callable=lambda o: [e.value for e in o]), nullable=True
-    )
+    email_status: Mapped[FunnelEmailStatus | None] = mapped_column(SQLEnum(FunnelEmailStatus, values_callable=lambda o: [e.value for e in o]), nullable=True)
     linkedin_reachable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     marketing_ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     do_not_contact: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -136,9 +134,7 @@ class FunnelPerson(Base):
     nurture_next_due: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     nurture_done: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
-    score_tier: Mapped[FunnelScoreTier | None] = mapped_column(
-        SQLEnum(FunnelScoreTier, values_callable=lambda o: [e.value for e in o]), nullable=True
-    )
+    score_tier: Mapped[FunnelScoreTier | None] = mapped_column(SQLEnum(FunnelScoreTier, values_callable=lambda o: [e.value for e in o]), nullable=True)
     is_test: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_owner: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
@@ -152,16 +148,12 @@ class FunnelStageSnapshot(Base):
     decisions against. One row per (team, day, stage)."""
 
     __tablename__ = "funnel_stage_snapshots"
-    __table_args__ = (
-        Index("ix_funnel_stage_snapshots_day", "team_id", "snapshot_date"),
-    )
+    __table_args__ = (Index("ix_funnel_stage_snapshots_day", "team_id", "snapshot_date"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     team_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("teams.id", ondelete="CASCADE"), nullable=False)
     snapshot_date: Mapped[object] = mapped_column(Date, nullable=False)  # datetime.date
-    stage: Mapped[FunnelStage] = mapped_column(
-        SQLEnum(FunnelStage, values_callable=lambda o: [e.value for e in o]), nullable=False
-    )
+    stage: Mapped[FunnelStage] = mapped_column(SQLEnum(FunnelStage, values_callable=lambda o: [e.value for e in o]), nullable=False)
     persons: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     conv_from_prev: Mapped[float | None] = mapped_column(Numeric(6, 4), nullable=True)
     meta: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)

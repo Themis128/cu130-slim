@@ -629,6 +629,7 @@ def test_execute_exec_digest_forwards_to_slack(monkeypatch):
 
     monkeypatch.setitem(FR.BUILDERS, "exec_digest", fake_build)
     monkeypatch.setattr(FR, "_send", fake_send)
+
     async def fake_tg(severity, text):
         return True
 
@@ -669,6 +670,7 @@ def test_execute_exec_digest_slack_failure_swallowed(monkeypatch):
 
     monkeypatch.setitem(FR.BUILDERS, "exec_digest", fake_build)
     monkeypatch.setattr(FR, "_send", fake_send)
+
     async def fake_tg(severity, text):
         return True
 

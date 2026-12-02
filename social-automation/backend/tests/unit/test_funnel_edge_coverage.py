@@ -181,9 +181,7 @@ class TestTokenEdges:
         import hmac
 
         raw = base64.urlsafe_b64encode(payload).decode().rstrip("=")
-        sig = base64.urlsafe_b64encode(
-            hmac.new(fb._action_secret(), raw.encode(), hashlib.sha256).digest()
-        ).decode().rstrip("=")
+        sig = base64.urlsafe_b64encode(hmac.new(fb._action_secret(), raw.encode(), hashlib.sha256).digest()).decode().rstrip("=")
         return f"{raw}.{sig}"
 
     def test_malformed_json_payload(self):
@@ -326,9 +324,7 @@ class TestApplyEspoEngagedStage:
 
 class TestApplyPostgresSkips:
     def test_survey_with_unresolvable_key_is_skipped(self):
-        lead = SimpleNamespace(
-            id=uuid.uuid4(), email="a@b.c", name="A", source="web", meta_data={}, created_at=_NOW
-        )
+        lead = SimpleNamespace(id=uuid.uuid4(), email="a@b.c", name="A", source="web", meta_data={}, created_at=_NOW)
         people: dict = {}
         fs._apply_postgres(
             people,
