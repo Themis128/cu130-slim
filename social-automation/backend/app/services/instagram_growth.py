@@ -38,7 +38,12 @@ class GrowthCandidate:
 
 
 def account_is_fb_engagement_lane(account: Any) -> bool:
-    """True only for the Facebook-login IG lane carrying the like scope."""
+    """True for a graph.facebook.com IG lane carrying the like scope.
+
+    Both legacy Facebook-login rows and Unified Login system-user rows use
+    graph.facebook.com. Instagram Business Login rows use graph.instagram.com
+    and cannot call the official likes endpoint.
+    """
     meta = getattr(account, "meta_data", None) or {}
     if meta.get("login_type") == "business_login":
         return False
@@ -51,7 +56,7 @@ def account_is_fb_engagement_lane(account: Any) -> bool:
 def choose_growth_account(accounts: list[Any], username: str | None = None) -> Any | None:
     """Pick the canonical Instagram growth account.
 
-    Prefer active Facebook-login rows with instagram_manage_engagement.
+    Prefer active Facebook-login/Unified Login rows with instagram_manage_engagement.
     When ``username`` is supplied, non-matching rows are ignored. The old
     business_login row remains usable for publishing but cannot perform
     official likes, so it is never selected for this lane.

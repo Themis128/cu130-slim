@@ -21,6 +21,7 @@ def acct(username="cloudless.gr", status="active", login_type="facebook_login", 
 
 def test_choose_growth_account_requires_fb_login_lane_and_scope():
     assert choose_growth_account([acct()]) is not None
+    assert choose_growth_account([acct(login_type="unified_login")]) is not None
     assert choose_growth_account([acct(login_type="business_login")]) is None
     assert choose_growth_account([acct(scopes=["instagram_basic"])]) is None
     assert choose_growth_account([acct(status="revoked")]) is None

@@ -75,7 +75,7 @@ async def run(args: argparse.Namespace) -> dict:
     if account is None:
         return {
             "status": "blocked",
-            "reason": "no active Facebook-login Instagram row with instagram_manage_engagement",
+            "reason": "no active Facebook-login/Unified Login Instagram row with instagram_manage_engagement",
             "accounts": [
                 {
                     "id": str(a.id),
