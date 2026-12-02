@@ -2841,6 +2841,12 @@ services:
       - MAUTIC_URL=${MAUTIC_PUBLIC_URL:-http://localhost:8021}
       - MAUTIC_RUN_CRON_JOBS=true
       - DOCKER_MAUTIC_ROLE=mautic_web
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+    extra_hosts:
+      - mail.cloudless.gr:${MAIL_HOST_LAN_IP:-192.168.1.130}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost/ || exit 1"]
       interval: 30s
@@ -2870,6 +2876,12 @@ services:
       - MAUTIC_DB_PASSWORD=${MAUTIC_DB_PASSWORD}
       - MAUTIC_DB_DATABASE=mautic
       - DOCKER_MAUTIC_ROLE=mautic_cron
+      - SMTP_HOST=${SMTP_HOST}
+      - SMTP_PORT=${SMTP_PORT}
+      - SMTP_USER=${SMTP_USER}
+      - SMTP_PASSWORD=${SMTP_PASSWORD}
+    extra_hosts:
+      - mail.cloudless.gr:${MAIL_HOST_LAN_IP:-192.168.1.130}
     healthcheck:
       test: ["CMD-SHELL", "pgrep -f '[e]ntrypoint_mautic_cron.sh' >/dev/null"]
       interval: 30s
