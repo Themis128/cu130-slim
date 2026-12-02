@@ -5650,6 +5650,61 @@ Proposed funnel decisions are now actionable from all three alert surfaces:
 `watch:` first live sweep with buttons — tap Approve on a `nurture_enroll`
 proposal and confirm Lead rows appear + the row flips to `done`.
 
+## 2026-12-02 — funnel-brain ops doctors + Mautic config-volume incident
+
+Added/verified operator tooling for the funnel build:
+
+- `.devin/skills/funnel-brain-ops/` + `scripts/funnel_brain_doctor.py`:
+  read-only MAPE-K/projection/beat/API/approval-lane doctor. Live baseline
+  verdict WARN: 785 projected persons, same-day snapshots, all funnel tasks
+  and beat entries registered, approval signing present, and a read-only
+  `collect()+decide()` preview produced 4 decisions (2 approval-gated).
+  Do not manually queue `run_funnel_brain` casually — preview included
+  `nurture_wave` candidates that could real-send if dispatched.
+- `.devin/skills/mautic-doctor-ops/` + `scripts/mautic_doctor.py`: detects
+  the live Mautic outage class. Verified DB survival (`126` tables, `6`
+  contacts, `4` segments) while `/var/www/html/config/local.php` is only the
+  stock template and missing `site_url`/API/proxy keys, causing every API
+  call to redirect to `/installer` and `funnel_sync` to log `mautic_rc=1`.
+- `funnel-sync-ops` and `docs/funnel-brain-architecture.md` updated so the
+  historical "sync saturated" note cannot be mistaken for current health.
+
+Open items:
+- [x] Mautic config repair — DONE 2026-12-02 ~20:08 UTC with
+  `mautic_doctor.py --fix-config`. Backup written inside the config volume as
+  `local.php.pre-doctor-20261202T200853Z.bak`; repaired config now carries
+  `site_url`/API/proxy/`secret_key`, cache clear succeeded as `www-data`, and
+  container-direct API probe returns 200. The original secret key was
+  unrecoverable, so a new one was generated as documented. Final proof landed
+  at 20:31 UTC: the 20:20 hourly sync completed `mautic_rc=0`, `lake_rc=0`,
+  `dbt_rc=0`, `funnel_state_rc=0`; Mautic API total is now `contacts=27` and
+  doctor verdict is OK.
+- [ ] Mautic durable-volume fix — root cause verified: docker-mautic creates
+  anonymous image volumes over `/var/www/html/config`, `/var/www/html/var/logs`,
+  and `docroot/media/{files,images}` when compose mounts only the parent html
+  volume. The live anonymous contents were copied into named volumes and the
+  compose fix mounts `mautic_config`, `mautic_logs`, `mautic_media_files`, and
+  `mautic_media_images` explicitly. Deployed locally; doctor now has a
+  `volume_persistence` check. PR #2978 is open with auto-merge armed; verify it
+  lands and keep watching recreates.
+- [ ] CRM data quality — the first green sync read 726 EspoCRM leads but only
+  21 were syncable: 700 leads have no email address and 5 hit deliberate
+  junk/internal filters. This is why Mautic shows 27 contacts, not evidence of
+  a fresh contact-loss incident. Decide whether those 700 no-email leads are
+  LinkedIn/import noise, need enrichment, or should be segmented out of funnel
+  volume metrics.
+- [ ] watch: verify `funnel-brain-daily` creates `funnel_decisions` rows
+  after the next 06:45 Athens sweep; current zero count is expected only
+  because deployment happened after the sweep.
+- [ ] Measure/Learn Phase 5 is still unlanded. PR #2971 was stale/conflicted;
+  rebuild PR #2975 was closed unmerged after the `test` check failed; the
+  current clean rebuild is PR #2977 (`feat/funnel-measure-learn-rebuilt-rebuilt`),
+  open with auto-merge armed and checks pending at last inspection. Verify its
+  merge outcome before relying on score-tier/outcome-learning rows.
+- [ ] PR sweep watch: at 20:30 UTC #2973 had actionable `integration-test` and
+  `test` failures and #2972 had an actionable `test` failure. These are report
+  dedupe fixes outside the Mautic incident but need log review/agent fixing.
+
 ## 2026-12-02 — funnel brain Phase 5: score + measure/learn (branch `feat/funnel-measure-learn`)
 
 - `funnel_state` now writes deterministic `funnel_persons.score_tier`

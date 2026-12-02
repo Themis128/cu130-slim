@@ -137,3 +137,47 @@ approve → dispatch or `done`/`acknowledged` for `human_gate`.
 - Known-live proposed decisions at merge time: `proposal_stuck`
   (2 drafts >48h), `linkedin_only` (179 leads) — actionable via the new
   approval lane once deployed.
+
+## Operator tooling (2026-12-02)
+
+Two repo-local doctors now separate brain/projection health from integration
+failure:
+
+```bash
+python3 .devin/skills/funnel-brain-ops/scripts/funnel_brain_doctor.py
+python3 .devin/skills/mautic-doctor-ops/scripts/mautic_doctor.py
+```
+
+- `funnel-brain-ops` is read-only: container/API-route/projection freshness,
+  Celery registration + beat entries, recent per-leg sync evidence, approval
+  secret presence (values never printed), and an optional pure
+  `collect()+decide()` preview. It never queues `run_funnel_brain`.
+- `mautic-doctor-ops` diagnoses the installer-redirect/config-volume failure
+  class. Default mode is read-only; `--fix-config` is an explicit repair mode
+  that backs up `local.php` before writing a minimal config.
+
+First live baseline (2026-12-02): brain wiring green (785 projected persons,
+same-day snapshots, all funnel tasks/beat entries registered, approval signing
+configured), but the loop was not yet proven end-to-end because the deploy
+happened after the 06:45 Athens sweep and the Mautic leg was down. Read-only
+preview produced four decisions (two approval-gated); it was not executed
+because two `nurture_wave` candidates would have produced real sends.
+
+Operational rule: `funnel_state_rc=0` plus a healthy projection does **not**
+mean the monetization loop is healthy if `mautic_rc!=0`. Treat each sync leg
+as its own service-level indicator.
+
+Resolution note: later on 2026-12-02 the Mautic config repair was executed
+with `mautic_doctor.py --fix-config`; API probes returned 200, and the 20:20
+UTC hourly sync then proved all legs green (`mautic_rc=0`, `lake_rc=0`,
+`dbt_rc=0`, `funnel_state_rc=0`). The incident root cause was not Mautic
+itself but volume topology: docker-mautic declares config/logs/media as image
+volumes, so compose must mount explicit named volumes over those paths or a
+container recreate can silently replace `local.php` with the stock installer
+template. `mautic-doctor-ops` now includes a `volume_persistence` check for
+that regression class.
+
+A related data-quality boundary: the first green sync read 726 EspoCRM leads
+but only 21 were email-bearing and syncable; 700 leads have no email address.
+Mautic contact count is therefore a measure of the emailable CRM subset, not
+total funnel demand.
