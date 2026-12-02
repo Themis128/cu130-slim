@@ -138,3 +138,32 @@ unilateral — no approval on public accounts), invite-to-like cards.
   physical unfold required.
 - `input text` eats spaces/Unicode — the script uses `set_input_ime` +
   `set_text`; word-by-word + KEYCODE_SPACE is the fallback.
+
+## Verified 2026-12-02 — pure-adb input lane (u2-independent)
+
+The uiautomator2 agent crashes intermittently (`UiAutomation not connected`) even after
+venv reinstall. The durable lane is raw adb — no agent dependency:
+
+- Tap: `adb shell input tap X Y` (device px — screenshots are 1080x2340; scale any
+  coordinates eyeballed on a downscaled image by 1080/display_w).
+- Screenshot: `adb exec-out screencap -p` (fast, binary-safe).
+- Text: `adb shell input text` — spaces MUST be `%s`-encoded. `\s` passes a literal
+  backslash-s. Non-ASCII/emoji unreliable — write comments in plain ASCII.
+- Hyphens get eaten in some keyboard states — write comments without dashes.
+
+## Post action-bar layout (verified, 1080x2340)
+
+Like heart ~ (110, 1180 region varies by post type) — verify via `uiautomator dump`
+descs ("Like"/"Liked") rather than blind coordinates. The comment bubble, repost,
+and share icons sit on the same row to the right; a mistap on Repost pops a sheet —
+cancel/undo immediately before proceeding. After posting a comment, the comment
+sheet shows the new comment topmost with timestamp "1s" — that IS the verification.
+
+## First enforced session (2026-12-02, all confirmed)
+
+1. Joined manosdaskalakis_al live broadcast (organic visibility).
+2. Liked sofiakakkavacoach post (verified "Liked").
+3. Liked rvlawboutique.22 ep-1 reel + full watch (5→6 likes).
+4. First genuine comment on rvlawboutique.22 post — content-referenced, posted.
+
+Cadence note: the full session ran ~20 min for 4 acts — this is the correct pace.
