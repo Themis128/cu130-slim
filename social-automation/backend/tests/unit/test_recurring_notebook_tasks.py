@@ -671,3 +671,84 @@ def test_fallback_delivered_shapes():
     assert NR._fallback_delivered({"emailed": 5}, False) is False
     assert NR._fallback_delivered({"sent": 1}, True) is False
     assert NR._fallback_delivered("opaque", True) is True
+
+# ── report_dedupe internals + monetization dedupe gate ──────────────
+
+
+def test_report_dedupe_redis_client_paths(monkeypatch):
+    """redis_client() returns a client when importable, None on failure."""
+    import sys
+    import types
+
+    from app.services import report_dedupe as RD
+
+    fake_redis = types.SimpleNamespace(Redis=types.SimpleNamespace(from_url=lambda *a, **k: "client"))
+    monkeypatch.setitem(sys.modules, "redis", fake_redis)
+    assert RD.redis_client() == "client"
+
+    def boom(*a, **k):
+        raise ConnectionError("no redis")
+
+    fake_redis.Redis.from_url = boom
+    assert RD.redis_client() is None
+
+
+def test_report_claim_release_fail_open_on_redis_errors():
+    """Redis errors must never block a send — claim fails open."""
+    from app.services import report_dedupe as RD
+
+    class _BoomRedis:
+        def set(self, *a, **k):
+            raise ConnectionError("down")
+
+        def delete(self, *a, **k):
+            raise ConnectionError("down")
+
+    r = _BoomRedis()
+    assert RD.claim_report_send(r, "nb", "k") is True
+    RD.release_report_send(r, "nb", "k")
+    assert RD.claim_report_send(None, "nb", "k") is True
+    RD.release_report_send(None, "nb", "k")
+
+
+@pytest.mark.asyncio
+async def test_monetization_report_deduped_send(monkeypatch):
+    """Second monetization send of the day is claimed, not re-emailed."""
+    import app.services.monetization_report as mr
+    from app.services import report_dedupe as RD
+
+    fake = _NullRedis()
+    monkeypatch.setattr(RD, "redis_client", lambda: fake)
+
+    report = SimpleNamespace(emailed=False, email_error=None)
+    team = SimpleNamespace(id=uuid.uuid4())
+    send = AsyncMock(side_effect=lambda r: SimpleNamespace(emailed=True, email_error=None))
+    monkeypatch.setattr(mr, "email_monetization_report", send)
+
+    first = await mr._email_monetization_report_deduped(report, team, "monetization_daily")
+    assert first.emailed is True
+    second = await mr._email_monetization_report_deduped(report, team, "monetization_daily")
+    assert second.email_error == "already delivered today"
+    send.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_monetization_report_failed_send_releases_claim(monkeypatch):
+    import app.services.monetization_report as mr
+    from app.services import report_dedupe as RD
+
+    fake = _NullRedis()
+    monkeypatch.setattr(RD, "redis_client", lambda: fake)
+
+    report = SimpleNamespace(emailed=False, email_error=None)
+    team = SimpleNamespace(id=uuid.uuid4())
+    send = AsyncMock(side_effect=lambda r: SimpleNamespace(emailed=False, email_error="smtp down"))
+    monkeypatch.setattr(mr, "email_monetization_report", send)
+
+    await mr._email_monetization_report_deduped(report, team, "monetization_daily")
+    claim_key = RD.team_claim_key(team.id)
+    assert RD._key("monetization_daily", claim_key) not in fake.kv
+    await mr._email_monetization_report_deduped(report, team, "monetization_daily")
+    # dedupe_report=None keeps the legacy always-send behaviour
+    await mr._email_monetization_report_deduped(report, team, None)
+    assert send.await_count == 3
