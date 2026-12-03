@@ -224,6 +224,37 @@ def render_slide_pngs(slides: list[dict], workdir: Path) -> list[Path]:
     return pngs
 
 
+def _ass_ts(seconds: float) -> str:
+    cs = int(round((seconds - int(seconds)) * 100))
+    s = int(seconds)
+    return f"{s // 3600}:{(s % 3600) // 60:02d}:{s % 60:02d}.{cs:02d}"
+
+
+def _build_ass(captions: list[tuple[float, float, str]], pad: str) -> str:
+    """Word-group captions as ASS. Groups of ≤4 words per cue — the TikTok
+    subtitle rhythm. Bottom-center on the vertical canvas's lower padding band."""
+    w = int(pad.split(":")[0]) if pad else 1080
+    font = max(48, int(w * 0.055))
+    header = (
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: " + str(w) + "\nPlayResY: "
+        + (pad.split(":")[1] if pad else "1080") + "\n\n[V4+ Styles]\n"
+        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
+        "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
+        "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+        f"Style: Cap,DejaVu Sans,{font},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,"
+        f"1,0,0,0,100,100,0,0,1,{max(3, font // 12)},0,2,40,40,{font * 2},1\n\n"
+        "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+    )
+    lines = []
+    for start, end, text in captions:
+        safe = (text or "").replace("\n", " ").replace(",", "\u060c" if False else "،").strip()
+        # commas are structural in ASS — swap for a lookalike Arabic comma; braces stripped
+        safe = safe.replace("{", "").replace("}", "")
+        if safe:
+            lines.append(f"Dialogue: 0,{_ass_ts(start)},{_ass_ts(end)},Cap,,0,0,0,,{safe}")
+    return header + "\n".join(lines) + "\n"
+
+
 def assemble_slideshow(
     pngs: list[Path],
     out_path: Path,
@@ -235,6 +266,7 @@ def assemble_slideshow(
     fps: int = DEFAULT_FPS,
     size: int = SLIDE_SIZE,
     pad: str | None = PAD_9x16,
+    captions: list[tuple[float, float, str]] | None = None,
 ) -> Path:
     """ffmpeg zoompan+xfade slideshow — same encode contract as the proven script.
 
@@ -325,17 +357,44 @@ def assemble_slideshow(
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg assemble failed: {(proc.stderr or '')[-800:]}")
     if pad:
+        vf = f"pad={pad}"
+        if captions:
+            # TikTok sound-on style: burned word-group captions, bottom-center,
+            # chunky bold white with a dark outline. Written as ASS because
+            # drawtext-per-word filtergraphs explode combinatorially.
+            ass = out_path.with_suffix(".ass")
+            ass.write_text(_build_ass(captions, pad), encoding="utf-8")
+            vf += f",subtitles={ass.name}:fontsdir=/usr/share/fonts"
         pcmd = [
             "ffmpeg", "-y", "-i", str(raw),
-            "-vf", f"pad={pad}",
+            "-vf", vf,
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
             "-c:a", "copy", "-movflags", "+faststart", str(out_path),
         ]
-        pproc = subprocess.run(pcmd, capture_output=True, text=True, timeout=300)
+        pproc = subprocess.run(pcmd, capture_output=True, text=True, timeout=300, cwd=out_path.parent)
         if pproc.returncode != 0:
             raise RuntimeError(f"ffmpeg pad failed: {(pproc.stderr or '')[-800:]}")
         raw.unlink(missing_ok=True)
     return out_path
+
+
+def _caption_cues(word_times: list[list[dict] | None], durations: list[float], group: int = 4) -> list[tuple[float, float, str]]:
+    """Offset per-slide word timestamps by each slide's window start and
+    group into ≤4-word cues — the sound-on TikTok caption rhythm."""
+    cues: list[tuple[float, float, str]] = []
+    window_start = 0.0
+    for words, dur in zip(word_times, durations, strict=False):
+        if words:
+            for g in range(0, len(words), group):
+                chunk = words[g : g + group]
+                start = window_start + chunk[0]["start"]
+                end = window_start + chunk[-1]["end"]
+                # never let a cue overrun the slide window
+                end = min(end, window_start + dur)
+                if end > start:
+                    cues.append((start, end, " ".join(w["word"] for w in chunk)))
+        window_start += dur
+    return cues
 
 
 def probe_video(path: Path) -> dict:
@@ -436,6 +495,7 @@ async def generate_branded_video_asset(
             narration_paths: list[Path | None] = [None] * len(slides)
             durations: list[float] | None = None
             voiced = False
+            word_times: list[list[dict] | None] = [None] * len(slides)
             if narration_on:
                 from app.services import tts
 
@@ -445,10 +505,12 @@ async def generate_branded_video_asset(
                     for i, s in enumerate(slides):
                         line = (s.get("narration") or "").strip()
                         wav = workdir / f"voice_{i:02d}.wav"
-                        secs = tts.synthesize_to_file(line, wav) if line else None
-                        if secs:
+                        timed = tts.synthesize_timed(line, wav) if line else None
+                        if timed:
+                            secs, words = timed
                             narration_paths[i] = wav
                             durations.append(secs + pad_tail)
+                            word_times[i] = words
                         else:
                             durations.append(slide_seconds)
                     voiced = any(p is not None for p in narration_paths)
@@ -465,6 +527,7 @@ async def generate_branded_video_asset(
                     if shortfall > 0:
                         extra = shortfall / len(durations)
                         durations = [d + extra for d in durations]
+                captions = _caption_cues(word_times, durations)
                 assemble_slideshow(
                     pngs,
                     out,
@@ -473,6 +536,7 @@ async def generate_branded_video_asset(
                     fade=fade,
                     fps=fps,
                     pad=PAD_9x16 if vertical else None,
+                    captions=captions or None,
                 )
             else:
                 assemble_slideshow(

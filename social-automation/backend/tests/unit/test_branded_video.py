@@ -383,7 +383,7 @@ async def test_generate_full_flow_narrated(tmp_path):
          patch.object(bv, "probe_video", return_value=probe_info), \
          patch.object(bv, "save_uploaded_media", new=AsyncMock(side_effect=fake_save)), \
          patch("app.services.tts.available", return_value=True), \
-         patch("app.services.tts.synthesize_to_file", return_value=5.0):
+         patch("app.services.tts.synthesize_timed", return_value=(5.0, [{"word": "w", "start": 0.0, "end": 1.0}])):
         asset = await bv.generate_branded_video_asset(
             db, team_id=uuid.uuid4(), user_id=None, prompt="test post",
             options={"platform": "tiktok"})
@@ -539,7 +539,6 @@ async def test_generate_partial_narration_falls_back_per_slide(tmp_path):
         generation_prompt = None
         duration_seconds = None
 
-    synth_results = [5.0, None, 5.0, None]  # slides 1,3 fail synthesis
 
     async def fake_save(db, **kw):
         return Asset()
@@ -551,9 +550,68 @@ async def test_generate_partial_narration_falls_back_per_slide(tmp_path):
          patch.object(bv, "probe_video", return_value=probe_info), \
          patch.object(bv, "save_uploaded_media", new=AsyncMock(side_effect=fake_save)), \
          patch("app.services.tts.available", return_value=True), \
-         patch("app.services.tts.synthesize_to_file", side_effect=synth_results):
+         patch("app.services.tts.synthesize_timed", side_effect=[(5.0, [{"word": "w", "start": 0.0, "end": 1.0}]), None, (5.0, []), None]):
         asset = await bv.generate_branded_video_asset(
             db, team_id=uuid.uuid4(), user_id=None, prompt="p", options={"platform": "tiktok"})
     assert captured["narration"][0] is not None
     assert captured["narration"][1] is None
     assert asset.meta_data["narrated"] is True  # at least one slide voiced
+
+
+def test_caption_cues_offsets_and_groups():
+    word_times = [
+        [{"word": "a", "start": 0.1, "end": 0.3}, {"word": "b", "start": 0.3, "end": 0.5},
+         {"word": "c", "start": 0.5, "end": 0.7}, {"word": "d", "start": 0.7, "end": 0.9},
+         {"word": "e", "start": 0.9, "end": 1.1}],
+        None,
+        [{"word": "f", "start": 0.0, "end": 0.4}],
+    ]
+    durations = [3.0, 2.0, 2.0]
+    cues = bv._caption_cues(word_times, durations)
+    # slide 0: 5 words → 2 groups (4+1); first group covers a..d from 0.1 to 0.9
+    assert cues[0] == (pytest.approx(0.1), pytest.approx(0.9), "a b c d")
+    assert cues[1][2] == "e"
+    # slide 1 silent (None) — its window still advances: slide 2 starts at 5.0
+    assert cues[2][0] == pytest.approx(5.0)
+    assert cues[2][2] == "f"
+
+
+def test_caption_cues_clamps_overrun():
+    word_times = [[{"word": "x", "start": 0.5, "end": 3.0}]]
+    cues = bv._caption_cues(word_times, [2.0])
+    assert cues[0][1] == pytest.approx(2.0)  # clamped to window
+
+
+def test_build_ass_structure():
+    ass = bv._build_ass([(0.1, 1.5, "hello world")], bv.PAD_9x16)
+    assert "[V4+ Styles]" in ass and "[Events]" in ass
+    assert "Dialogue: 0,0:00:00.10,0:00:01.50" in ass
+    assert "hello world" in ass
+    # commas/braces sanitized
+    ass2 = bv._build_ass([(0.0, 1.0, "a,b{c}")], bv.PAD_9x16)
+    assert "a،bc" in ass2
+
+
+def test_assemble_burns_subtitles_when_captions(tmp_path):
+    pngs = [tmp_path / "a.png", tmp_path / "b.png"]
+    for p in pngs:
+        p.write_bytes(b"x")
+    captured = {}
+
+    def fake_run(cmd, **kw):
+        captured.setdefault("cmds", []).append(list(cmd))
+        Path(cmd[-1]).write_bytes(b"v")
+
+        class R:
+            returncode = 0
+            stderr = ""
+        return R()
+
+    with patch.object(bv.subprocess, "run", side_effect=fake_run):
+        bv.assemble_slideshow(pngs, tmp_path / "out.mp4", pad=bv.PAD_9x16,
+                              captions=[(0.1, 1.0, "test words")])
+    pad_cmd = captured["cmds"][1]
+    vf = pad_cmd[pad_cmd.index("-vf") + 1]
+    assert "subtitles=" in vf and "pad=" in vf
+    assert (tmp_path / "out.ass").exists()
+    assert captured["cmds"][1] is not None
