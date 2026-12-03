@@ -5829,3 +5829,19 @@ Open items:
   `engagement_candidates`/`engagement_actions` audit rows.
 - [ ] Follow/comment automation remains phone-only, low-volume, paced, and
   content-referenced; generic praise comments are explicitly blocked.
+
+## 2026-12-03 — PR sweep: #2988 landed green (Devin)
+
+The IG business-growth orchestrator PR #2988 (`feat/ig-growth-orchestrator`)
+was swept to merge. Two CI failures were fixed on the branch via API pushes:
+`test_every_route_is_inventoried` needed the new
+`/api/v1/auth/oauth/instagram-unified/authorize` route listed in
+`docs/api-surface-inventory.md` (b27f02bb), and the coverage ratchet
+(98.90% < 99.0% line gate) needed real unit tests for the Unified Login error
+paths and the growth collectors (b27f02bb + a450b02c — new
+`test_instagram_unified_login.py`, extended `test_instagram_growth.py` and
+`test_auth_api.py` covering hashtag/business discovery, seeding, string
+scopes, naive timestamps, `expires_in`, assigned-account dedup, code-exchange
+fallback, `preferred_username` state, `_facebook_token_scopes` introspection,
+and the dict-picture avatar branch). Auto-merge landed the squash merge at
+2026-12-03 00:56 UTC; all three repos have zero open PRs.
