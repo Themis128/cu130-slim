@@ -5939,3 +5939,8 @@ Open items:
   client_id (store writes ours; CLI may validate against its own).
 - [ ] optional durable fix: register `http://localhost:8765/callback` on
   the OAuth client in console → stock `devin mcp login gmail` works.
+- [x] refresh_token verified working (oauth2.googleapis.com/token renews)
+- [x] cloudless.gr PR #2521 (gmail-local draft tools): fixed the Sentry
+  blocker — `gmail_update_draft` dropped In-Reply-To/References +
+  attachments; now merges reply headers and re-attaches parts via
+  multipart MIME. Thread resolved, auto-merge armed.
