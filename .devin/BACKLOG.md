@@ -6018,3 +6018,15 @@ program (app+API on one number) only onboards app-first → API-second,
 so it is closed to this number without a disruptive re-migration. Verified
 registered + VERIFIED this session (PIN in secret store
 `WHATSAPP_TWO_STEP_PIN`).
+
+## 2026-12-03 — Bluesky rotation pending rate-window (watch)
+
+- `tbaltzakis.bsky.social` revoked — stored app password invalid; rotate
+  lane (`bluesky_tool.py rotate` + `BSKY_MAIN_PASSWORD`) blocked by
+  bsky.social createSession cap (30/5min, 300/day keyed on handle+IP —
+  prior debugging sessions exhausted the daily bucket).
+- A retry loop (`/tmp/bsky_retry_loop.sh` on the office host, 10-min
+  backoff, logs to `/tmp/bsky_retry.log`) fires unattended until the
+  window refills. If still 429 after 24h: manual fallback = mint app
+  password in bsky.app settings → store via `POST /api/v1/secrets`.
+  Low priority — funnel surface only, no monetization.
