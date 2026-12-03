@@ -108,3 +108,25 @@ Gotchas that cost time:
 - `click`/`fill`/`clickxy`/`shot`/`login` are now bridge_sessions.py
   commands — `fill` masks the value in output; `login` reads the
   password from stdin.
+
+## 2026-12-03 — full bridge heal without noVNC (verified)
+
+All LOGIN_WALL platforms healed unattended:
+
+- **X/twitter** — `/session/login` 400s on X's unified flow (input is
+  `name=username_or_email`, not `username`; page needs ~12s to render).
+  Working chain: force-start → `/session/fill` username_or_email →
+  mouse-click Continue → at the verification wall do NOT click "Use
+  password" (the `.env` TWITTER_LOGIN_PASSWORD is STALE — wrong-password
+  error) — the default lane emails a code to baltzakis.themis@gmail.com
+  → read it off the phone's Gmail app via uiautomator → fill → Continue
+  → `x.com/home`. X web cookies (X_WEB_AUTH_TOKEN/ct0) are dead too —
+  the email-OTP lane is currently the ONLY working X web auth.
+- **LinkedIn** — persistent-profile li_at was still valid: force-start
+  alone extracted 6/6 cookies; verified live at linkedin.com/feed.
+- **Skool** — was never dead: profile session persisted; LOGIN_WALL was
+  a false probe. Verify with a feed render before driving creds.
+- `/session/start` needs `force:true` + retries — healer daemons
+  re-grab the bridge constantly (tumblr/facebook sessions).
+- `/session/fill` echoes the secret value back in its JSON response —
+  never log the raw result.
