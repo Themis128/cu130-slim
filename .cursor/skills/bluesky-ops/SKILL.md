@@ -100,3 +100,14 @@ Facts learned 2026-10-29: `requestPasswordReset` returns 200 for ANY email
 (`did:plc:m5rblmnkvg2rlbftvcqdnsqs` — domain-verified, registered email
 unknown); `createAccount` on bsky.social fails `InvalidPhoneVerification`
 without `verificationPhone` + `verificationCode`.
+
+## Session failure → rotation
+
+- `status` showing `401 AuthenticationRequired / Invalid identifier or
+  password` = stored app password dead → `bluesky_tool.py rotate`
+  (needs `BSKY_MAIN_PASSWORD` in env — pass via
+  `docker exec --env-file <(grep ^BSKY_MAIN_PASSWORD= .env)`).
+- `429 RateLimitExceeded` on `createSession` is PDS-side throttling of
+  BOTH session attempts — it is NOT transient-second; the window lasts
+  ~30-60 min. Don't hammer rotate — retry once later. Verified
+  2026-12-03: 401 session + 429 on both session and rotate.

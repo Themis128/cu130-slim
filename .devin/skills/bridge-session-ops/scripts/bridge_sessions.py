@@ -5,6 +5,13 @@ browser bridge (browser-novnc:9223). Run inside social-api.
     bridge_sessions.py status            # per-platform login check
     bridge_sessions.py seed-x            # inject X auth_token/ct0 cookies
     bridge_sessions.py eval <js>         # raw /session/evaluate passthrough
+    bridge_sessions.py page              # current url + title
+    bridge_sessions.py nav <url>         # /session/navigate
+    bridge_sessions.py click <sel> [txt] # playwright click (text = has-text match)
+    bridge_sessions.py clickxy <x> <y>   # trusted mouse click at coords
+    bridge_sessions.py fill <sel> <val>  # fill input (never echo secrets)
+    bridge_sessions.py shot [path]       # PNG screenshot → /tmp/bridge-shot.png
+    bridge_sessions.py login <user>      # credential login; password read from stdin
 """
 import json
 import os
@@ -144,6 +151,71 @@ def err(msg: str) -> int:
     return 1
 
 
+def page() -> int:
+    r = _bridge("GET", "/session/page-info")
+    if r.get("error"):
+        return err(str(r["error"]))
+    print(f"{r.get('url')}\n{r.get('title')}")
+    return 0
+
+
+def nav(url: str) -> int:
+    r = _bridge("POST", "/session/navigate", {"url": url})
+    print(r)
+    return 0 if not r.get("error") else 1
+
+
+def click(sel: str, text: str | None = None) -> int:
+    r = _bridge("POST", "/session/click", {"selector": sel, "text": text})
+    print(r)
+    return 0 if r.get("clicked") else 1
+
+
+def clickxy(x: str, y: str) -> int:
+    r = _bridge("POST", "/session/mouse-click", {"x": float(x), "y": float(y)})
+    print(r)
+    return 0 if r.get("clicked") else 1
+
+
+def fill(sel: str, value: str) -> int:
+    # Never echo the filled value — the bridge response includes it verbatim.
+    r = _bridge("POST", "/session/fill", {"selector": sel, "value": value})
+    if isinstance(r, dict) and "value" in r:
+        r["value"] = f"<{len(str(value))} chars>"
+    print(r)
+    return 0 if r.get("filled") else 1
+
+
+def shot(path: str) -> int:
+    """GET /session/screenshot returns raw PNG bytes."""
+    r = urllib.request.Request(BRIDGE + "/session/screenshot")
+    try:
+        with urllib.request.urlopen(r, timeout=30) as f:
+            data = f.read()
+    except Exception as e:
+        return err(str(e))
+    if not data.startswith(b"\x89PNG"):
+        return err(f"not a png: {data[:120]}")
+    open(path, "wb").write(data)
+    print(path, len(data), "bytes")
+    return 0
+
+
+def login(user: str) -> int:
+    """POST /session/login — password from stdin so it never lands in
+    argv/shell history. Works when the page exposes standard username +
+    password inputs (instagram.com/accounts/login does; threads.com's
+    placeholder-only form does NOT — drive it via fill/clickxy instead)."""
+    pw = sys.stdin.read().strip()
+    if not pw:
+        return err("password required on stdin")
+    r = _bridge("POST", "/session/login", {"username": user, "password": pw})
+    if isinstance(r, dict):
+        r.pop("password", None)
+    print({k: v for k, v in r.items()} if isinstance(r, dict) else r)
+    return 0 if isinstance(r, dict) and r.get("logged_in") else 1
+
+
 def main() -> int:
     pin()
     cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
@@ -154,6 +226,20 @@ def main() -> int:
     if cmd == "eval":
         print(ev(" ".join(sys.argv[2:])))
         return 0
+    if cmd == "page":
+        return page()
+    if cmd == "nav":
+        return nav(sys.argv[2])
+    if cmd == "click":
+        return click(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None)
+    if cmd == "clickxy":
+        return clickxy(sys.argv[2], sys.argv[3])
+    if cmd == "fill":
+        return fill(sys.argv[2], " ".join(sys.argv[3:]))
+    if cmd == "shot":
+        return shot(sys.argv[2] if len(sys.argv) > 2 else "/tmp/bridge-shot.png")
+    if cmd == "login":
+        return login(sys.argv[2])
     print(__doc__)
     return 1
 
