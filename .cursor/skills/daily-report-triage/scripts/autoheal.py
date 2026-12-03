@@ -17,6 +17,9 @@ Probes:
                   (rm symlink, mkdir on the deploy mount source).
   bsky-rotate     bluesky rows with dead sessions → bluesky_tool.py rotate
                   with >=75min backoff (the PDS createSession 429 window).
+  ig-session      unhealthy ig/threads rows → transplant the live IG session
+                  from the debug Chrome (CDP :9229) onto the bridge, 45min
+                  backoff. Zero-risk: copies cookies, never attempts login.
 
 State: ~/.local/state/autoheal/state.json · Log line per action.
 TG alerts: best-effort via telegram-alert-ops tg_alert.py (P2 #ops).
@@ -192,6 +195,38 @@ def bsky_rotate(dry: bool, st: dict) -> int:
     return actions
 
 
+def ig_session(dry: bool, st: dict) -> int:
+    """Keep the bridge IG session warm via CDP transplant — zero-risk lane
+    (no login attempts, no integrity risk): if the user's debug Chrome on
+    the Windows host holds a live instagram.com sessionid, copy it onto
+    the bridge whenever the bridge lacks a working session. Only runs when
+    ig/threads rows are unhealthy or the bridge probe fails; 45min backoff.
+    Full background: meta-web-auth-ops SKILL.md (2026-12-03)."""
+    bad = pg("SELECT count(*) FROM social_accounts WHERE platform IN ('instagram','threads') AND status IN ('revoked','expired');")
+    if bad in ("", "0"):
+        return 0
+    if time.time() - st.get("ig_transplant_at", 0) < 45 * 60:
+        return 0
+    script = REPO / ".devin/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
+    if not script.exists():
+        return 0
+    log(f"ig-session: {bad} unhealthy ig/threads rows — transplant attempt")
+    if dry:
+        return 0
+    st["ig_transplant_at"] = time.time()
+    r = subprocess.run(["timeout", "120", "python3", str(script), "transplant"],
+                       capture_output=True, text=True, timeout=140)
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode == 0:
+        tg("autoheal ig: session transplanted to bridge — threads re-auth lane unblocked")
+        return 1
+    if "no live sessionid" in out:
+        log("ig-session: debug Chrome has no live IG session — nothing to transplant")
+    else:
+        log("ig-session: transplant incomplete (device-trust picker) — see meta-web-auth-ops")
+    return 0
+
+
 def main() -> int:
     only = next((a for a in sys.argv[1:] if not a.startswith("--")), None)
     st = state()
@@ -200,6 +235,7 @@ def main() -> int:
         "video-stale": lambda: video_stale(DRY, st),
         "notebook-output": lambda: notebook_output(DRY),
         "bsky-rotate": lambda: bsky_rotate(DRY, st),
+        "ig-session": lambda: ig_session(DRY, st),
     }
     total = 0
     for name, fn in probes.items():
