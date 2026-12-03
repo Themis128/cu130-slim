@@ -703,9 +703,7 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
         prior = {
             key: (stage, entered)
             for key, stage, entered in (
-                await db.execute(
-                    select(FunnelPerson.person_key, FunnelPerson.stage, FunnelPerson.stage_entered_at).where(FunnelPerson.team_id == tid)
-                )
+                await db.execute(select(FunnelPerson.person_key, FunnelPerson.stage, FunnelPerson.stage_entered_at).where(FunnelPerson.team_id == tid))
             ).all()
         }
 
@@ -783,9 +781,7 @@ async def write_stage_snapshot(db: Any, team_id: Any, day: date) -> dict[str, An
 
     latest_day = (
         await db.execute(
-            select(func.max(FunnelStageSnapshot.snapshot_date)).where(
-                FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day
-            )
+            select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id, FunnelStageSnapshot.snapshot_date < day)
         )
     ).scalar()
     # latest snapshot date's counts

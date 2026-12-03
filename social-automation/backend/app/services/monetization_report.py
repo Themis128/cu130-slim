@@ -575,9 +575,7 @@ async def email_monetization_report(report: MonetizationReport) -> MonetizationR
     return report
 
 
-async def _email_monetization_report_deduped(
-    report: MonetizationReport, team: Team, dedupe_report: str | None
-) -> MonetizationReport:
+async def _email_monetization_report_deduped(report: MonetizationReport, team: Team, dedupe_report: str | None) -> MonetizationReport:
     """Send gate shared with the notebook lane — see
     ``strategy_report._email_strategy_report_deduped``."""
     if not dedupe_report:

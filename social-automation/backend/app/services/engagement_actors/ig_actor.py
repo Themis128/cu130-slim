@@ -153,9 +153,7 @@ async def _resolve_graph_media_id(client, action) -> str | None:
 
 def _is_permission_error(exc) -> bool:
     text = (exc.response_text or "").lower()
-    return exc.status_code in (400, 403) and any(
-        marker in text for marker in ("permission", "scope", "instagram_manage_engagement", "(#10)", "(#200)")
-    )
+    return exc.status_code in (400, 403) and any(marker in text for marker in ("permission", "scope", "instagram_manage_engagement", "(#10)", "(#200)"))
 
 
 async def _try_api_like(action, db) -> dict | None:

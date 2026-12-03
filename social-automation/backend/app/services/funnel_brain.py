@@ -173,9 +173,7 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         for s, c in (await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))).all()
     }
 
-    latest_day = (
-        await db.execute(select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id))
-    ).scalar()
+    latest_day = (await db.execute(select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id))).scalar()
     stage_conv: dict[str, float] = {}
     if latest_day:
         conv_rows = (
@@ -476,8 +474,7 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
                     target_count=q["unsub_bounce_spike"].persons,
                     priority=84,
                     reason=(
-                        f"learned: {st.get('dispatches', 0)} suppression_add dispatches, 0 effective; "
-                        f"{q['unsub_bounce_spike'].persons} bounced persons remain"
+                        f"learned: {st.get('dispatches', 0)} suppression_add dispatches, 0 effective; {q['unsub_bounce_spike'].persons} bounced persons remain"
                     ),
                     reversible=False,
                 )
@@ -598,10 +595,7 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
                     ),
                     target_count=q["won_lifecycle"].persons,
                     priority=54,
-                    reason=(
-                        f"learned: {st.get('dispatches', 0)} segment_sync dispatches, 0 effective; "
-                        f"{q['won_lifecycle'].persons} won persons"
-                    ),
+                    reason=(f"learned: {st.get('dispatches', 0)} segment_sync dispatches, 0 effective; {q['won_lifecycle'].persons} won persons"),
                     reversible=False,
                 )
             )

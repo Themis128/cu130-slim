@@ -1507,9 +1507,7 @@ async def email_strategy_report(report: StrategyReport) -> StrategyReport:
     return report
 
 
-async def _email_strategy_report_deduped(
-    report: StrategyReport, team: Team, dedupe_report: str | None
-) -> StrategyReport:
+async def _email_strategy_report_deduped(report: StrategyReport, team: Team, dedupe_report: str | None) -> StrategyReport:
     """Send gate shared with the notebook lane: ``dedupe_report`` names the
     report (e.g. ``daily_strategy_brief``) so a code-path fallback or a
     concurrent run can't re-email a team a sibling already delivered.

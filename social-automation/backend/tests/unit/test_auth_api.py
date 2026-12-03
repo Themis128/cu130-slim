@@ -3041,12 +3041,11 @@ class TestInstagramUnifiedLogin:
         assert e.value.status_code == 400
         assert "invalid Unified Login token" in e.value.detail
 
+
 class TestInstagramCallbackDictPicture:
     pytestmark = pytest.mark.asyncio
 
-    async def test_personal_fallback_reads_picture_data_url(
-        self, monkeypatch, _silence_connect_email
-    ):
+    async def test_personal_fallback_reads_picture_data_url(self, monkeypatch, _silence_connect_email):
         # No IG business account on pages or businesses; fb_info carries a
         # dict-shaped picture -> the dict branch supplies avatar_url.
         team_id = uuid.uuid4()
@@ -3057,18 +3056,10 @@ class TestInstagramCallbackDictPicture:
 
         http = _FakeAsyncHTTPClient(
             {
-                "https://graph.facebook.com/v26.0/me/accounts": _FakeResp(
-                    200, {"data": [{"id": "pg-1", "access_token": "pt"}]}
-                ),
-                "https://graph.facebook.com/v26.0/me/businesses": _FakeResp(
-                    200, {"data": [{"id": "biz-1"}]}
-                ),
-                "https://graph.facebook.com/v26.0/biz-1/instagram_accounts": _FakeResp(
-                    200, {"data": []}
-                ),
-                "https://graph.facebook.com/v26.0/pg-1/page_backed_instagram_accounts": _FakeResp(
-                    200, {"data": []}
-                ),
+                "https://graph.facebook.com/v26.0/me/accounts": _FakeResp(200, {"data": [{"id": "pg-1", "access_token": "pt"}]}),
+                "https://graph.facebook.com/v26.0/me/businesses": _FakeResp(200, {"data": [{"id": "biz-1"}]}),
+                "https://graph.facebook.com/v26.0/biz-1/instagram_accounts": _FakeResp(200, {"data": []}),
+                "https://graph.facebook.com/v26.0/pg-1/page_backed_instagram_accounts": _FakeResp(200, {"data": []}),
                 "https://graph.facebook.com/v26.0/me": _FakeResp(
                     200,
                     {
@@ -3077,9 +3068,7 @@ class TestInstagramCallbackDictPicture:
                         "picture": {"data": {"url": "fbpic"}},
                     },
                 ),
-                "https://graph.facebook.com/v26.0/oauth/access_token": _FakeResp(
-                    200, {"access_token": "ll_at"}
-                ),
+                "https://graph.facebook.com/v26.0/oauth/access_token": _FakeResp(200, {"access_token": "ll_at"}),
             }
         )
         monkeypatch.setattr(auth, "instagram_client", FakeClient())

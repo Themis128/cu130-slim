@@ -77,6 +77,7 @@ def test_normalize_media_candidate_keeps_audit_metadata():
     assert cand.connection_tier == "low"
     assert normalize_media_candidate({}, source="hashtag", author_handle="x") is None
 
+
 def test_account_is_fb_engagement_lane_parses_string_scopes():
     row = acct(scopes=None, column_scopes="instagram_basic, instagram_manage_engagement")
     assert account_is_fb_engagement_lane(row) is True

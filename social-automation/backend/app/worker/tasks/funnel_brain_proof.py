@@ -27,13 +27,7 @@ def _status_value(value: Any) -> str:
 
 
 async def _proof_counts(db: Any, today: Any) -> dict[str, Any]:
-    rows = (
-        await db.execute(
-            select(FunnelDecision.status, func.count())
-            .where(FunnelDecision.sweep_day == today)
-            .group_by(FunnelDecision.status)
-        )
-    ).all()
+    rows = (await db.execute(select(FunnelDecision.status, func.count()).where(FunnelDecision.sweep_day == today).group_by(FunnelDecision.status))).all()
     by_status = {_status_value(status): int(count) for status, count in rows}
     total = sum(by_status.values())
     failed = by_status.get("failed", 0)

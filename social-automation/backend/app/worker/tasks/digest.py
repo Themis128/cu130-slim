@@ -73,9 +73,7 @@ async def _send_strategy_async(*, insight_days: int, send: bool) -> dict[str, An
     from app.services.strategy_report import run_strategy_report_for_all_teams
 
     async with _worker_db() as db:
-        reports = await run_strategy_report_for_all_teams(
-            db, insight_days=insight_days, send=send, dedupe_report="daily_strategy_brief"
-        )
+        reports = await run_strategy_report_for_all_teams(db, insight_days=insight_days, send=send, dedupe_report="daily_strategy_brief")
     return {
         "teams": len(reports),
         "emailed": sum(1 for r in reports if r.get("emailed")),

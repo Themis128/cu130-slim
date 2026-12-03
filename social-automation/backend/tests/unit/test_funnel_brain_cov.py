@@ -409,6 +409,7 @@ class TestTextBuilders:
         text = _approval_text(decisions, _NOW.date())
         assert "need your call" in text and "proposals stuck in draft" in text
 
+
 class TestOutcomeEffective:
     def test_non_dict_outcome_is_never_effective(self):
         assert fb._outcome_effective("nurture_wave", None) is False  # noqa: SLF001
