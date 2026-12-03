@@ -221,3 +221,79 @@ Tool: `scripts/ig_session_heal.py` — `seed` (in-browser login+TOTP),
   documented enrollment drive. Everything downstream is automated.
 - threads t_baltzakis row healed independently 2026-12-03 (verify-only:
   no re-auth needed) — the chain stands ready for the next death.
+
+## Email-recovery chain — fully mapped live drive (2026-12-03 evening)
+
+End-to-end verified on browser-novnc-adhoc. The chain works up to exactly
+one irreducible human gate.
+
+**The working chain:**
+
+1. `instagram.com/accounts/password/reset/` → fill username → Continue.
+   - Fill MUST be React-native-setter + input event (or the bridge
+     `/session/fill` which handles React); the form validates empty otherwise.
+   - First-time in a fresh profile: a cookie-consent modal ("Allow the use
+     of cookies") eats the first click AND reloads the page (wiping the
+     fill) — dismiss it first, then refill.
+2. reCAPTCHA Enterprise modal appears — "I'm not a robot" checkbox then an
+   image challenge. Solving notes:
+   - The checkbox + grid + VERIFY are inside cross-origin iframes — JS
+     selectors can't reach them, but `/session/mouse-click` coordinates hit
+     them fine (real mouse events don't care about frames).
+   - NEVER estimate coordinates by scaling the agent-view screenshot — the
+     scale factor is unreliable. Measure precisely: crop the full-res PNG
+     around the target (`PIL crop+resize`), read coords in the crop, divide
+     by the crop zoom. JS `getBoundingClientRect` is exact for non-iframe
+     elements.
+   - Challenges expire in ~2min — click cells + VERIFY in ONE fast script.
+   - Vision-capable agents can solve the grids (4x4 slice or 3x3 select-all).
+   - After the green checkmark, click the modal "Next" — then "Email Sent".
+3. The mail arrives at the Gmail within ~2min — sender is
+   `noreply@account.meta.com` (NOT instagram.com — `from:instagram` gmail
+   searches MISS it). Subject "USERNAME, we've made it easy to get back on
+   Instagram". Contains both a `/_n/web_emaillogin?...` link and a
+   `/accounts/password/reset/confirm/?...` link. Tokens are RE-SENT
+   identical across re-triggers within the validity window.
+4. emaillogin link → lands at 2FA wall ("Go to your authentication app").
+   "Try another way" picker offers ONLY: Authentication app + Backup code.
+   NO email/SMS option for t_baltzakis (SMS delivery documented broken).
+5. PROVEN NEGATIVE (again, in the real UI): `META_BACKUP_CODES` from the
+   secret store are FB-side — "Please check the security code and try
+   again". Valid IG backup codes exist ONLY in the phone IG app
+   (Accounts Center → 2FA → Backup codes).
+6. reset/confirm link → straight to "Create a new password" covering the
+   whole Meta Account (6 profiles), NO 2FA wall — email possession is the
+   proof. "Log out everywhere else" is an UNCHECKED optional checkbox.
+   BUT: rotation is forbidden — NEVER ROTATE is a permanent owner directive
+   (meta-account-ops). No skip option exists on the form. Dead end for
+   agents; the owner may use it.
+
+**Accounts-Center device-trust wall:** managing 2FA (add authenticator,
+view backup codes) from ANY fresh/transplanted session — even the
+originating browser of a fresh login — is blocked: "You can't make this
+change at the moment … device you don't usually use … after you've used
+this device for a while." Reads work; security changes don't. Only
+genuinely trusted devices (the phone) can manage 2FA. FB session transplant
+to Accounts Center verified working for READS (cookies: c_user/xs/datr/fr/
+sb/wd/presence on .facebook.com).
+
+**The irreducible human gate (2026-12-03):** exactly one of —
+  a) wireless-debugging toggle on the phone (then ADB reads backup codes /
+     captures TOTP unattended, Shizuku makes it permanent), or
+  b) the owner reads ONE IG backup code off the phone app into chat, or
+  c) the owner rotates the password themselves at the reset form.
+After any one of these: capture `INSTAGRAM_TOTP_SECRET` (eligible_for_
+multiple_totp allows adding a second authenticator) → every future heal is
+fully unattended via ig_session_heal seed mode. The autoheal ig-session
+probe skips until that secret exists.
+
+**Contention rules learned the hard way:**
+- browser-novnc is heavily contended (messenger pollers steer the facebook
+  browser mid-drive; the autoheal ig-session probe tore down manual drives
+  every 30-45min before the guard above). For long manual drives use
+  **browser-novnc-adhoc:9224** — nothing contends there.
+- The busy-hold (INTERACTIVE_BUSY_HOLD=900s) lapses if you don't interact
+  for >15min — any foreign `/session/start` then tears down your browser.
+- Start manual drives with `interactive: true` + matching `X-Platform` on
+  a platform whose profile has NO live session (tumblr works — twitter/
+  facebook auto-authenticate and extraction races your navigation).

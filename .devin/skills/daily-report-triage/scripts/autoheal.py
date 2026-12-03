@@ -207,6 +207,19 @@ def ig_session(dry: bool, st: dict) -> int:
         return 0
     if time.time() - st.get("ig_transplant_at", 0) < 45 * 60:
         return 0
+    # 2026-12-03 ground truth: the transplant lane is dead — the debug
+    # Chrome IG session is expired AND transplanted sessions hit the
+    # device-trust picker / Accounts-Center change wall. The only
+    # unattended heal is the TOTP seed chain, which needs an IG-scoped
+    # INSTAGRAM_TOTP_SECRET captured once from a trusted device (phone).
+    # Skip quietly until that secret exists instead of tearing down
+    # bridge sessions every 45min.
+    have_totp = pg("SELECT count(*) FROM social_secrets WHERE key='INSTAGRAM_TOTP_SECRET';")
+    if have_totp in ("", "0"):
+        if time.time() - st.get("ig_needseed_alerted_at", 0) > 24 * 3600:
+            st["ig_needseed_alerted_at"] = time.time()
+            tg("autoheal ig: threads/ig rows unhealthy but no INSTAGRAM_TOTP_SECRET — needs one-time phone seed (backup code or wireless-debugging toggle); see meta-web-auth-ops")
+        return 0
     script = REPO / ".devin/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
     if not script.exists():
         return 0
