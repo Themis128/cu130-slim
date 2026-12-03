@@ -73,6 +73,20 @@ def test_engagement_signals():
     assert D.compute_engagement_signals([])["top_post"] is None
 
 
+def test_engagement_signals_uuid_post_id_is_json_safe():
+    # post_id arrives as uuid.UUID from PostAnalyticsSnapshot (UUID column) —
+    # it must be stringified before landing in the JSONB meta_data payload.
+    import json
+    import uuid as _uuid
+
+    pid = _uuid.uuid4()
+    out = D.compute_engagement_signals(
+        [{"platform": "linkedin", "engagement_rate": 0.2, "post_id": pid, "platform_post_id": "p1"}]
+    )
+    assert out["top_post"]["post_id"] == str(pid)
+    json.dumps(out)
+
+
 def test_growth_signals_velocity_and_single_snap():
     now = datetime.now(UTC)
     snaps = [
