@@ -2045,13 +2045,7 @@ async def oauth_callback(
             account.meta_data = {
                 **(account.meta_data or {}),
                 "account_type": _acct_type,
-                "login_type": (
-                    "unified_login"
-                    if is_ig_unified
-                    else "fb_onboarding"
-                    if is_ig_onboarding
-                    else (account.meta_data or {}).get("login_type")
-                ),
+                "login_type": ("unified_login" if is_ig_unified else "fb_onboarding" if is_ig_onboarding else (account.meta_data or {}).get("login_type")),
                 **(locals().get("scope_meta") or {}),
                 **(locals().get("unified_login_meta") or {}),
             }

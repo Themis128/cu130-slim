@@ -205,11 +205,7 @@ async def seed_candidates(db: Any, candidates: list[GrowthCandidate]) -> dict[st
     ids = [c.post_id for c in candidates]
     if not ids:
         return {"inserted": 0, "duplicates": 0, "total": 0}
-    existing = set(
-        (
-            await db.execute(select(EngagementCandidate.post_id).where(EngagementCandidate.post_id.in_(ids)))
-        ).scalars().all()
-    )
+    existing = set((await db.execute(select(EngagementCandidate.post_id).where(EngagementCandidate.post_id.in_(ids)))).scalars().all())
     inserted = 0
     for cand in candidates:
         if cand.post_id in existing:

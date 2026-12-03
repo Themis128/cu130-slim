@@ -986,13 +986,7 @@ async def test_ig_fb_lane_client_filters_and_prefers_engagement_scope(monkeypatc
 
 @pytest.mark.asyncio
 async def test_ig_resolve_graph_media_id_edges():
-    client = _FakeIGClient(
-        discovery={
-            "business_discovery": {
-                "media": {"data": [{"id": "999", "permalink": "https://www.instagram.com/p/NOMATCH/"}]}
-            }
-        }
-    )
+    client = _FakeIGClient(discovery={"business_discovery": {"media": {"data": [{"id": "999", "permalink": "https://www.instagram.com/p/NOMATCH/"}]}}})
 
     cached = _action(target_post_id="ABCDE", target_author="author", meta_data={"graph_media_id": "12345"})
     assert await ig_actor._resolve_graph_media_id(client, cached) == "12345"

@@ -605,9 +605,7 @@ async def test_fallback_monetization_body(monkeypatch):
     monkeypatch.setattr(mr, "run_monetization_report_for_all_teams", run)
     out = await NR._fallback_monetization({"insight_days": 14}, send=False)
     assert out == {"reports": 2}
-    run.assert_awaited_once_with(
-        "db", insight_days=14, send=False, execute=True, dedupe_report="monetization_daily"
-    )
+    run.assert_awaited_once_with("db", insight_days=14, send=False, execute=True, dedupe_report="monetization_daily")
 
 
 def test_notebook_report_finally_swallows_redis_errors(monkeypatch, tmp_path):

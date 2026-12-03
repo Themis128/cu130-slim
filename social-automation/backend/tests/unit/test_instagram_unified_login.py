@@ -121,9 +121,7 @@ class TestExchangeAndInspect:
             await ul.inspect_access_token(http, access_token="t", settings=_settings())
 
     async def test_inspect_token_wrong_app_raises(self):
-        http = _HTTP(
-            {f"{FB}/debug_token": _Resp(200, {"data": {"is_valid": True, "app_id": "other-app"}})}
-        )
+        http = _HTTP({f"{FB}/debug_token": _Resp(200, {"data": {"is_valid": True, "app_id": "other-app"}})})
         with pytest.raises(UnifiedLoginError, match="different Meta app"):
             await ul.inspect_access_token(http, access_token="t", settings=_settings())
 
@@ -196,9 +194,7 @@ class TestCompleteLogin:
         debug = {"is_valid": True, "app_id": "fbid", "scopes": ["instagram_basic"]}
         http = _HTTP(self._routes(debug))
         with pytest.raises(UnifiedLoginError, match="Could not read the Meta system user"):
-            await ul.complete_unified_login(
-                http, code="c", redirect_uri="https://x/cb", settings=_settings(), access_token="t", system_user={}
-            )
+            await ul.complete_unified_login(http, code="c", redirect_uri="https://x/cb", settings=_settings(), access_token="t", system_user={})
 
     async def test_complete_login_result_metadata(self):
         debug = {
@@ -209,9 +205,7 @@ class TestCompleteLogin:
             "scopes": ["instagram_basic", "instagram_manage_engagement"],
         }
         http = _HTTP(self._routes(debug))
-        result = await ul.complete_unified_login(
-            http, code="c", redirect_uri="https://x/cb", settings=_settings(), access_token="t"
-        )
+        result = await ul.complete_unified_login(http, code="c", redirect_uri="https://x/cb", settings=_settings(), access_token="t")
         assert result.system_user_id == "sys-1"
         assert result.selected_account["username"] == "cloudless.gr"
         assert result.expires_in is None
@@ -223,9 +217,7 @@ class TestCompleteLogin:
     async def test_missing_basic_scope_warns(self):
         debug = {"is_valid": True, "app_id": "fbid", "user_id": "sys-1", "scopes": []}
         http = _HTTP(self._routes(debug))
-        result = await ul.complete_unified_login(
-            http, code="c", redirect_uri="https://x/cb", settings=_settings(), access_token="t"
-        )
+        result = await ul.complete_unified_login(http, code="c", redirect_uri="https://x/cb", settings=_settings(), access_token="t")
         assert "instagram_basic missing" in result.warnings[-1]
 
 
@@ -255,9 +247,7 @@ class TestAuthorizeEndpoint:
     async def test_unified_authorize_preferred_username_lands_in_state(self, monkeypatch):
         monkeypatch.setattr(auth.settings, "FACEBOOK_CLIENT_ID", "fbid")
         monkeypatch.setattr(auth.settings, "INSTAGRAM_CONFIG_ID", "cfg123")
-        out = await auth.instagram_unified_authorize(
-            uuid.uuid4(), SimpleNamespace(), preferred_username="@Cloudless.gr"
-        )
+        out = await auth.instagram_unified_authorize(uuid.uuid4(), SimpleNamespace(), preferred_username="@Cloudless.gr")
         state = parse_qs(urlsplit(out["authorization_url"]).query)["state"][0]
         payload = verify_oauth_state(state)
         assert payload["u"] == "cloudless.gr"
@@ -286,9 +276,7 @@ class TestDiscoveryEdgeCases:
     async def test_discover_skips_duplicate_and_empty_account_ids(self):
         http = _HTTP(
             {
-                f"{FB}/me/assigned_instagram_accounts": _Resp(
-                    200, {"data": [{"id": "ig-1"}, {"id": "ig-1"}, {"username": "noid"}]}
-                ),
+                f"{FB}/me/assigned_instagram_accounts": _Resp(200, {"data": [{"id": "ig-1"}, {"id": "ig-1"}, {"username": "noid"}]}),
                 f"{FB}/ig-1": _Resp(200, {"id": "ig-1", "username": "cloudless.gr"}),
             }
         )
@@ -313,9 +301,7 @@ class TestCompleteLoginEdgeCases:
             {
                 f"{FB}/oauth/access_token": _Resp(200, {"access_token": "tok"}),
                 f"{FB}/debug_token": _Resp(200, {"data": debug}),
-                f"{FB}/me/assigned_instagram_accounts": _Resp(
-                    200, {"data": [{"id": "ig-1", "username": "cloudless.gr"}]}
-                ),
+                f"{FB}/me/assigned_instagram_accounts": _Resp(200, {"data": [{"id": "ig-1", "username": "cloudless.gr"}]}),
                 f"{FB}/me": _Resp(200, {"id": "sys-1", "name": "sys user"}),
                 f"{FB}/ig-1": _Resp(200, {"id": "ig-1", "username": "cloudless.gr"}),
             }

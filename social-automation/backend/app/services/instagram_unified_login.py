@@ -53,14 +53,8 @@ class UnifiedLoginResult:
             "system_user_id": self.system_user_id,
             "system_user_name": self.system_user_name,
             "scopes_verified": True,
-            "permissions_state": (
-                "complete" if ENGAGEMENT_PERMISSION in self.scopes else f"missing_{ENGAGEMENT_PERMISSION}"
-            ),
-            "assigned_instagram_accounts": [
-                {"id": str(a.get("id") or ""), "username": a.get("username") or ""}
-                for a in self.assigned_accounts
-                if a.get("id")
-            ],
+            "permissions_state": ("complete" if ENGAGEMENT_PERMISSION in self.scopes else f"missing_{ENGAGEMENT_PERMISSION}"),
+            "assigned_instagram_accounts": [{"id": str(a.get("id") or ""), "username": a.get("username") or ""} for a in self.assigned_accounts if a.get("id")],
             "unified_login_warnings": self.warnings,
         }
 
@@ -207,11 +201,7 @@ async def discover_instagram_accounts(http: Any, *, access_token: str, settings:
     warnings: list[str] = []
     assigned = await get_assigned_instagram_accounts(http, access_token=access_token)
     if not assigned:
-        fallback_ids = [
-            part.strip()
-            for part in _setting(settings, "INSTAGRAM_FALLBACK_ACCOUNT_IDS").split(",")
-            if part.strip().isdigit()
-        ]
+        fallback_ids = [part.strip() for part in _setting(settings, "INSTAGRAM_FALLBACK_ACCOUNT_IDS").split(",") if part.strip().isdigit()]
         for account_id in fallback_ids:
             assigned.append({"id": account_id})
         if fallback_ids:
