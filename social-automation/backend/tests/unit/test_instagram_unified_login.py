@@ -4,15 +4,18 @@ The service module talks to Meta Graph through an injected async http
 client; tests swap it for a prefix-routed fake. No network, no database.
 """
 
+import time
 import uuid
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi import HTTPException
 
 from app.api import auth
+from app.core.security import verify_oauth_state
 from app.services import instagram_unified_login as ul
-from app.services.instagram_unified_login import UnifiedLoginError
+from app.services.instagram_unified_login import UnifiedLoginError, UnifiedLoginResult
 
 FB = "https://graph.facebook.com/v26.0"
 
@@ -248,3 +251,96 @@ class TestAuthorizeEndpoint:
             await auth.instagram_unified_authorize(uuid.uuid4(), SimpleNamespace())
         assert e.value.status_code == 400
         assert "not configured" in e.value.detail
+
+    async def test_unified_authorize_preferred_username_lands_in_state(self, monkeypatch):
+        monkeypatch.setattr(auth.settings, "FACEBOOK_CLIENT_ID", "fbid")
+        monkeypatch.setattr(auth.settings, "INSTAGRAM_CONFIG_ID", "cfg123")
+        out = await auth.instagram_unified_authorize(
+            uuid.uuid4(), SimpleNamespace(), preferred_username="@Cloudless.gr"
+        )
+        state = parse_qs(urlsplit(out["authorization_url"]).query)["state"][0]
+        payload = verify_oauth_state(state)
+        assert payload["u"] == "cloudless.gr"
+        assert payload["p"] == "instagram-unified"
+
+
+class TestResultProperties:
+    def test_expires_in_returns_remaining_seconds(self):
+        result = UnifiedLoginResult(
+            access_token="t",
+            scopes=[],
+            expires_at=int(time.time()) + 3600,
+            system_user_id="sys-1",
+            system_user_name="sys",
+            client_business_id=None,
+            assigned_accounts=[],
+            selected_account={},
+            config_id="cfg",
+        )
+        assert 3500 < result.expires_in <= 3600
+
+
+class TestDiscoveryEdgeCases:
+    pytestmark = pytest.mark.asyncio
+
+    async def test_discover_skips_duplicate_and_empty_account_ids(self):
+        http = _HTTP(
+            {
+                f"{FB}/me/assigned_instagram_accounts": _Resp(
+                    200, {"data": [{"id": "ig-1"}, {"id": "ig-1"}, {"username": "noid"}]}
+                ),
+                f"{FB}/ig-1": _Resp(200, {"id": "ig-1", "username": "cloudless.gr"}),
+            }
+        )
+        hydrated, _warnings = await ul.discover_instagram_accounts(http, access_token="t", settings=_settings())
+        assert [a["username"] for a in hydrated] == ["cloudless.gr"]
+        hydrate_hits = [c for c in http.calls if c.startswith(f"{FB}/ig-1")]
+        assert len(hydrate_hits) == 1
+
+
+class TestCompleteLoginEdgeCases:
+    pytestmark = pytest.mark.asyncio
+
+    async def test_exchange_code_runs_when_access_token_not_supplied(self):
+        debug = {
+            "is_valid": True,
+            "app_id": "fbid",
+            "user_id": "sys-1",
+            "expires_at": 0,
+            "scopes": ["instagram_basic"],
+        }
+        http = _HTTP(
+            {
+                f"{FB}/oauth/access_token": _Resp(200, {"access_token": "tok"}),
+                f"{FB}/debug_token": _Resp(200, {"data": debug}),
+                f"{FB}/me/assigned_instagram_accounts": _Resp(
+                    200, {"data": [{"id": "ig-1", "username": "cloudless.gr"}]}
+                ),
+                f"{FB}/me": _Resp(200, {"id": "sys-1", "name": "sys user"}),
+                f"{FB}/ig-1": _Resp(200, {"id": "ig-1", "username": "cloudless.gr"}),
+            }
+        )
+        result = await ul.complete_unified_login(http, code="c", redirect_uri="https://x/cb", settings=_settings())
+        assert result.access_token == "tok"
+        assert result.system_user_id == "sys-1"
+
+
+class TestFacebookTokenScopesHelper:
+    pytestmark = pytest.mark.asyncio
+
+    async def test_returns_introspected_scopes_when_debug_succeeds(self, monkeypatch):
+        async def _inspect(http, *, access_token, settings):
+            return {"scopes": ["instagram_basic", "instagram_manage_engagement"]}
+
+        monkeypatch.setattr(auth, "inspect_facebook_access_token", _inspect)
+        scopes, verified = await auth._facebook_token_scopes(object(), "t", ["legacy"])
+        assert verified is True
+        assert scopes == ["instagram_basic", "instagram_manage_engagement"]
+
+    async def test_empty_debug_scopes_falls_back_unverified(self, monkeypatch):
+        async def _inspect(http, *, access_token, settings):
+            return {"scopes": []}
+
+        monkeypatch.setattr(auth, "inspect_facebook_access_token", _inspect)
+        scopes, verified = await auth._facebook_token_scopes(object(), "t", ["legacy"])
+        assert scopes == ["legacy"] and verified is False
