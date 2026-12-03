@@ -5740,6 +5740,14 @@ low-level `git/refs` updates do NOT fire PR sync events: a close/reopen
 is required for the PR head sha to refresh after an API-authored merge
 commit.
 
+## 2026-12-03 evening — captions v2 + lane split + organic-post rescue
+
+- PR #3012 MERGED: word-group burned captions + fp16 v1.1 Kokoro models (create_timed + phoneme-span word reconstruction).
+- PR #3013 (media-lane split) + #3015 (redispatch TikTok default) open, auto-merge armed. After merge, pr-land-watch deploys automatically — VERIFY next session: media-fast + media-gpu lanes live, nothing stranded on retired `media` queue.
+- First organic-path rescue: tomorrow's 18:00 Athens TikTok post 2afcf4a5 now carries captioned narrated branded asset a661e4c1 (62s 1080x1920) instead of a failing 3s Wan2.2. WATCH: publish outcome Dec 4 evening — first real organic validation.
+- Timeline discovery: PR #3002 only merged 13:42 UTC Dec 3 — the morning's spam_risk TikTok failures (3 posts) were pre-merge Wan2.2 content, NOT a wiring bug. spam_risk cadence note: 4 TikTok posts in 2h is itself spammy — watch whether the brief keeps multi-action days; consider a per-platform daily cap in schedule_report_actions if TikTok keeps flagging.
+- Live evidence of the congestion class the lane split fixes: Wan2.2 QA-retry loop held conc=1 media lane 30+min, 19 tasks deep, incl. a branded dispatch.
+
 ## 2026-12-03 — Instagram business-growth orchestrator (Devin)
 
 Built and opened PR #2988 (`feat/ig-growth-orchestrator`) for the compliant
