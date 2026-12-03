@@ -1054,7 +1054,7 @@ async def avatar_story(body: AvatarStoryRequest, team_id: TeamId, current_user: 
             raise HTTPException(status_code=400, detail=f"music_url rejected: {exc}") from exc
     task = celery_app.send_task(
         "app.worker.tasks.avatar_video.generate_avatar_story",
-        queue="media",
+        queue="media-gpu",
         kwargs=dict(
             scenes=[s.model_dump() for s in body.scenes],
             filename=body.filename,

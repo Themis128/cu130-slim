@@ -1451,12 +1451,12 @@ services:
       - mail.cloudless.gr:${MAIL_HOST_LAN_IP:-192.168.1.130}
     depends_on: *worker-depends
     <<: *public-dns
-    # conc=1: GPU-bound tasks serialize on gpu:media_lock anyway (Wan2.2
-    # renders take 14-34min > the 600s acquire timeout) — a second worker
-    # only guarantees lock-timeout failures.  max-tasks-per-
+    # media-gpu lane, conc=1: GPU-bound tasks serialize on gpu:media_lock
+    # anyway (Wan2.2 renders take 14-34min > the 600s acquire timeout) — a
+    # second worker only guarantees lock-timeout failures.  max-tasks-per-
     # child=50: recycle processes more often to release fragmented Pillow/AI
     # memory on this 8GB-RAM host.
-    command: celery -A app.worker.celery_app worker -Q media --loglevel=info --concurrency=1 --max-tasks-per-child=50 --hostname=media@%h
+    command: celery -A app.worker.celery_app worker -Q media-gpu --loglevel=info --concurrency=1 --max-tasks-per-child=50 --hostname=media@%h
     healthcheck:
       test:
         [
@@ -1474,6 +1474,53 @@ services:
     # grace period SIGKILLs them mid-run and the task only redelivers after
     # the 3600s broker visibility timeout — stuck "STARTED" for an hour.
     stop_grace_period: 15m
+    mem_limit: 1280m
+    memswap_limit: 3072m
+    cpus: '4'
+    restart: unless-stopped
+
+  social-worker-media-fast:
+    profiles: ["dev"]
+    image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    pull_policy: always
+    build:
+      context: ./social-automation/backend
+      dockerfile: Dockerfile
+      args:
+        PYTHON_IMAGE: ${PYTHON_BASE_IMAGE:-mirror.gcr.io/library/python:3.11-slim}
+      target: worker
+      additional_contexts:
+        browser: ./browser-novnc
+    container_name: social-worker-media-fast
+    labels:
+      - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
+    networks:
+      - backend
+      - db
+    environment: *worker-env
+    volumes: *worker-volumes
+    extra_hosts:
+      - host.docker.internal:host-gateway
+      - mail.cloudless.gr:${MAIL_HOST_LAN_IP:-192.168.1.130}
+    depends_on: *worker-depends
+    <<: *public-dns
+    # media-fast lane: seconds-to-minutes CPU/IO tasks (auto-tag, branded
+    # slideshow video, enhance, nextcloud export). Split from the gpu lane so
+    # a 40-min Wan2.2 render can never starve them (2026-12-05 incident:
+    # one stuck task on the shared conc=1 lane blocked branded TikTok videos).
+    # conc=2: tasks are short, slots recycle quickly.
+    command: celery -A app.worker.celery_app worker -Q media-fast --loglevel=info --concurrency=2 --max-tasks-per-child=100 --hostname=mediafast@%h
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "celery -A app.worker.celery_app inspect ping -d mediafast@$$HOSTNAME | grep -q pong || exit 1",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+    stop_grace_period: 5m
     mem_limit: 1280m
     memswap_limit: 3072m
     cpus: '4'

@@ -765,7 +765,7 @@ async def test_avatar_story_enqueues_media_queue(monkeypatch):
     assert out.task_id == "task-av-1"
     assert out.poll_url == "/api/v1/media/generate-video/task-av-1"
     assert sent["name"] == "app.worker.tasks.avatar_video.generate_avatar_story"
-    assert sent["queue"] == "media"
+    assert sent["queue"] == "media-gpu"
     kw = sent["kwargs"]
     assert kw["scenes"][0]["clip"] == "happy" and kw["scenes"][0]["duration"] == 5
     assert kw["tags"] == "a,b"
