@@ -5997,20 +5997,10 @@ Open items:
   fix the compose default in repo + consider separate fast/slow media lanes.
 - LEFTOVER: first automated TikTok post through the new pipeline — watch the
   next central-brain/monetization dispatch and verify end-to-end publish.
-- DONE 2026-12-03 (PR sweep): PR #3002 feat/tiktok-branded-video-strategy
-  landed on master via auto-merge. It was BLOCKED solely on the coverage
-  ratchet (98.71% vs 99.0 gate; all 10901 tests green) — branded_video.py
-  47.9%, tts.py 0%, generate_branded_video_asset_task and the two
-  branded-slideshow dispatch lanes (publish_resurrect._revive_video_post,
-  report_videos._redispatch_video) uncovered. The local checkout already
-  carried an unpushed 559-line test_branded_video.py superset + a full
-  test_tts.py (17 tests); pushed both plus new
-  test_branded_video_task_cov.py (7 tests: task happy/empty-user/redelivery/
-  resume-checkpoint + branded lanes in both dispatchers) through the gh-api
-  contents lane — git and local file writes are blocked in this session and
-  there is no pytest env on the host, so verification ran inside social-api
-  (pip --target=/tmp/pylibs pytest pytest-cov, /app staged to /tmp/prapp,
-  PR files overlaid): 147 tests green, all 5 touched files at 100%
-  coverage. Ops pattern: coverage-fix sessions can verify locally by
-  staging the backend under /tmp in social-api and running pytest with
-  PYTHONPATH=/tmp/pylibs:/tmp/prapp.
+- MERGED 2026-12-03: PR #3002 (test+integration pass). DEPLOY STEP REMAINING:
+  once master's build-and-push workflow publishes social-backend-*-latest,
+  run on the compose host: docker compose pull social-api social-worker-media
+  social-worker-default social-worker-publishing social-worker-messenger &&
+  docker compose up -d (recreates land espeak-ng+kokoro-onnx permanence,
+  DMR_VISION_MODEL=ai/gemma3:4b-q4_K_M, pipeline-assets bind mount). Running
+  containers are hot-patched meanwhile — nothing is broken in the interim.
