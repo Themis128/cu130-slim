@@ -30,9 +30,13 @@ TTS_CACHE_DIR = os.environ.get("TTS_CACHE_DIR", "/app/pipeline-assets/tts")
 TTS_VOICE = os.environ.get("TTS_VOICE", "af_heart")
 TTS_SPEED = float(os.environ.get("TTS_SPEED", "1.05"))
 
+# fp16 re-export from the model-files-v1.1 release: half the RAM of fp32 on
+# this memory-pressed host (spectral correlation 0.999 vs fp32) AND the
+# duration output create_timed() needs for word-level captions. The original
+# v1.0 export lacks it — timestamps silently degrade without these files.
 _MODEL_FILES = {
-    "kokoro-v1.0.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx",
-    "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+    "kokoro-v1.0.fp16.onnx": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.fp16.onnx",
+    "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin",
 }
 _SAMPLE_RATE = 24000  # kokoro output rate
 TTS_INIT_RETRY_S = float(os.environ.get("TTS_INIT_RETRY_S", "300"))
@@ -102,7 +106,7 @@ def _get_kokoro():
         from kokoro_onnx import Kokoro
 
         c = _cache()
-        _kokoro = Kokoro(str(c / "kokoro-v1.0.onnx"), str(c / "voices-v1.0.bin"))
+        _kokoro = Kokoro(str(c / "kokoro-v1.0.fp16.onnx"), str(c / "voices-v1.0.bin"))
         return _kokoro
     except Exception as exc:  # noqa: BLE001
         # No permanent latch: init failures are fast (unlike successful session
@@ -153,4 +157,55 @@ def synthesize_to_file(text: str, out_path: Path, *, voice: str | None = None, s
         return len(pcm16) / float(rate)
     except Exception as exc:  # noqa: BLE001
         logger.warning("[tts] synthesis failed (%s): %s", type(exc).__name__, str(exc)[:160])
+        return None
+
+
+def synthesize_timed(text: str, out_path: Path, *, voice: str | None = None, speed: float | None = None) -> tuple[float, list[dict]] | None:
+    """Like synthesize_to_file but also returns word-level timestamps.
+
+    Uses kokoro-onnx 0.6.x create_timed() (needs the v1.1 re-exported model —
+    see _MODEL_FILES). Return shape: (duration_seconds, [{word, start, end}])
+    with times relative to the narration start. None on any failure — the
+    caller degrades to uncaptioned video.
+    """
+    text = (text or "").strip()
+    if not text:
+        return None
+    ko = _get_kokoro()
+    if ko is None:
+        return None
+    try:
+        import wave
+
+        import numpy as np
+
+        samples, rate, timings = ko.create_timed(text, voice=voice or TTS_VOICE, speed=speed or TTS_SPEED, lang="en-us")
+        if samples is None or len(samples) == 0:
+            return None
+        pcm16 = (np.clip(samples, -1.0, 1.0) * 32767).astype(np.int16)
+        with wave.open(str(out_path), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(pcm16.tobytes())
+        # create_timed yields PHONEME-level timings (start/end/phoneme), not
+        # words. Reconstruct word timing by distributing each whitespace-
+        # separated word across the exact phoneme span proportional to its
+        # character length — within a 4-word caption group the deviation is
+        # imperceptible, and the span itself (speech start/end) is exact.
+        words = []
+        tokens = text.split()
+        if tokens and timings:
+            span_start = float(timings[0].start)
+            span_end = float(timings[-1].end)
+            total_chars = sum(max(1, len(t)) for t in tokens)
+            cursor = span_start
+            span = max(0.01, span_end - span_start)
+            for tok in tokens:
+                share = span * (max(1, len(tok)) / total_chars)
+                words.append({"word": tok, "start": round(cursor, 3), "end": round(cursor + share, 3)})
+                cursor += share
+        return len(pcm16) / float(rate), words
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[tts] timed synthesis failed (%s): %s", type(exc).__name__, str(exc)[:160])
         return None

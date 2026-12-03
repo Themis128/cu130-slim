@@ -193,3 +193,66 @@ def test_available_false_without_onnxruntime():
          patch.dict(sys.modules, {"kokoro_onnx": kokoro_mod}), \
          patch("builtins.__import__", side_effect=fake_import):
         assert tts.available() is False
+
+
+def test_synthesize_timed_returns_word_times(tmp_path):
+    class T:
+        def __init__(self, s, e):
+            self.start = s
+            self.end = e
+            self.phoneme = "x"
+
+    rate = 24000
+    samples = np.zeros(rate, dtype=np.float32)
+    mod = types.ModuleType("kokoro_onnx")
+
+    class Kokoro:
+        def __init__(self, *a): pass
+        def create_timed(self, text, voice=None, speed=None, lang=None):
+            # phoneme span 0.1 → 1.1s
+            return samples, rate, [T(0.1, 0.6), T(0.6, 1.1)]
+
+    mod.Kokoro = Kokoro
+    with patch.dict(sys.modules, {"kokoro_onnx": mod}):
+        r = tts.synthesize_timed("hello big world", tmp_path / "o.wav")
+    assert r is not None
+    secs, words = r
+    assert secs == pytest.approx(1.0, abs=0.01)
+    assert len(words) == 3
+    assert words[0]["start"] == pytest.approx(0.1, abs=0.01)
+    assert words[-1]["end"] == pytest.approx(1.1, abs=0.01)
+    # proportional shares: "big" shorter span than "hello"
+    assert (words[1]["end"] - words[1]["start"]) < (words[0]["end"] - words[0]["start"])
+
+
+def test_synthesize_timed_failures(tmp_path):
+    assert tts.synthesize_timed("", tmp_path / "o.wav") is None
+    mod = _fake_kokoro_module(init_raises=RuntimeError("no"))
+    with patch.dict(sys.modules, {"kokoro_onnx": mod}):
+        assert tts.synthesize_timed("hi", tmp_path / "o.wav") is None
+    bad = types.ModuleType("kokoro_onnx")
+
+    class Kokoro:
+        def __init__(self, *a): pass
+        def create_timed(self, *a, **kw): raise RuntimeError("boom")
+
+    bad.Kokoro = Kokoro
+    if hasattr(tts._get_kokoro, "_last_fail"):
+        delattr(tts._get_kokoro, "_last_fail")
+    with patch.dict(sys.modules, {"kokoro_onnx": bad}):
+        assert tts.synthesize_timed("hi", tmp_path / "o.wav") is None
+
+
+def test_synthesize_timed_empty_samples_returns_none(tmp_path):
+    mod = types.ModuleType("kokoro_onnx")
+
+    class Kokoro:
+        def __init__(self, *a): pass
+        def create_timed(self, *a, **kw):
+            return np.array([], dtype=np.float32), 24000, []
+
+    mod.Kokoro = Kokoro
+    if hasattr(tts._get_kokoro, "_last_fail"):
+        delattr(tts._get_kokoro, "_last_fail")
+    with patch.dict(sys.modules, {"kokoro_onnx": mod}):
+        assert tts.synthesize_timed("hello", tmp_path / "o.wav") is None
