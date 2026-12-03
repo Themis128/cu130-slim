@@ -105,12 +105,22 @@ def test_get_kokoro_success_and_cache():
         assert tts._get_kokoro() is ko  # cached singleton
 
 
-def test_get_kokoro_init_failure_latches():
+def test_get_kokoro_init_failure_throttles_but_retries():
+    """No permanent latch: a transient init failure must not silence the
+    worker forever. Immediate retry is throttled; after TTS_INIT_RETRY_S
+    the init is attempted again."""
+    if hasattr(tts._get_kokoro, "_last_fail"):
+        delattr(tts._get_kokoro, "_last_fail")
     mod = _fake_kokoro_module(init_raises=RuntimeError("bad onnx"))
     with patch.dict(sys.modules, {"kokoro_onnx": mod}):
         assert tts._get_kokoro() is None
-        assert tts._kokoro_failed is True
-        assert tts._get_kokoro() is None  # latched — no retry
+        first_mark = tts._get_kokoro._last_fail
+        assert tts._get_kokoro() is None  # throttled — no new attempt
+        assert tts._get_kokoro._last_fail == first_mark
+        # simulate the retry window elapsing
+        tts._get_kokoro._last_fail = first_mark - tts.TTS_INIT_RETRY_S - 1
+        assert tts._get_kokoro() is None  # retried, failed again, re-throttled
+        assert tts._get_kokoro._last_fail > first_mark
 
 
 def test_synthesize_empty_text_returns_none(tmp_path):

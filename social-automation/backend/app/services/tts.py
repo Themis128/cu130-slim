@@ -35,6 +35,7 @@ _MODEL_FILES = {
     "voices-v1.0.bin": "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
 }
 _SAMPLE_RATE = 24000  # kokoro output rate
+TTS_INIT_RETRY_S = float(os.environ.get("TTS_INIT_RETRY_S", "300"))
 
 _kokoro = None
 _kokoro_failed = False
@@ -97,8 +98,6 @@ def _get_kokoro():
     global _kokoro, _kokoro_failed
     if _kokoro is not None:
         return _kokoro
-    if _kokoro_failed:
-        return None
     try:
         from kokoro_onnx import Kokoro
 
@@ -106,8 +105,20 @@ def _get_kokoro():
         _kokoro = Kokoro(str(c / "kokoro-v1.0.onnx"), str(c / "voices-v1.0.bin"))
         return _kokoro
     except Exception as exc:  # noqa: BLE001
+        # No permanent latch: init failures are fast (unlike successful session
+        # loads) and almost always transient — model files mid-download, host
+        # RAM pressure while a big LLM loads. Latching forever turned one bad
+        # moment into a silent worker for its whole lifetime (verified live
+        # 2026-12-03: celery-path videos lost narration after a first-attempt
+        # failure). Throttle retries instead: at most one init attempt per
+        # TTS_INIT_RETRY_S seconds.
+        import time as _t
+
+        now = _t.monotonic()
+        if now - float(getattr(_get_kokoro, "_last_fail", 0.0)) < TTS_INIT_RETRY_S:
+            return None
+        _get_kokoro._last_fail = now
         logger.warning("[tts] kokoro init failed: %s", str(exc)[:160])
-        _kokoro_failed = True
         return None
 
 
