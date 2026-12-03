@@ -6004,3 +6004,17 @@ Open items:
   docker compose up -d (recreates land espeak-ng+kokoro-onnx permanence,
   DMR_VISION_MODEL=ai/gemma3:4b-q4_K_M, pipeline-assets bind mount). Running
   containers are hot-patched meanwhile — nothing is broken in the interim.
+
+## 2026-12-03 — WhatsApp number decision (USER DIRECTIVE — standing)
+
+**Leave it exactly as is: the number +30 697 777 7838 stays on the Cloud
+API. Do NOT register/migrate it into the consumer or Business phone app.**
+Registering the consumer app steals the number off the Cloud API and breaks
+the SocialAuto messaging surface. The Cloud API side is the higher-value
+one (automation revenue asset; the user doesn't use manual WhatsApp —
+Greece is a Viber market anyway). If manual WhatsApp is ever wanted, use
+a second prepaid number — never migrate this one. Note: Meta's coexistence
+program (app+API on one number) only onboards app-first → API-second,
+so it is closed to this number without a disruptive re-migration. Verified
+registered + VERIFIED this session (PIN in secret store
+`WHATSAPP_TWO_STEP_PIN`).
