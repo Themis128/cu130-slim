@@ -165,34 +165,78 @@ def notebook_output(dry: bool) -> int:
 
 
 def bsky_rotate(dry: bool, st: dict) -> int:
+    """Recover a revoked bluesky account via the email-token reset lane
+    (bluesky_recover.py — no captcha, no browser, proven 2026-12-03).
+    NEVER retry-loop createSession: the limit is 10/day (policy 10;w=86400)
+    and the 75min retry storm of 2026-12-02/03 was self-inflicted. This
+    lane only burns ONE createSession per recovery, cadenced 12h."""
     dead = pg("SELECT count(*) FROM social_accounts WHERE platform='bluesky' AND status='revoked';")
     if dead in ("", "0"):
         return 0
     last = st.get("bsky_rotate_at", 0)
-    if time.time() - last < 75 * 60:
-        log("bsky-rotate: backoff window (75min) not elapsed")
+    if time.time() - last < 12 * 3600:
+        log("bsky-recover: backoff window (12h) not elapsed")
         return 0
-    log("bsky-rotate: attempting app-password rotation")
-    actions = 0
-    if not dry:
-        st["bsky_rotate_at"] = time.time()
-        env = dict(os.environ)
-        for line in (REPO / ".env").read_text().splitlines():
-            if line.startswith("BSKY_MAIN_PASSWORD="):
-                env["BSKY_MAIN_PASSWORD"] = line.split("=", 1)[1]
-        r = subprocess.run(
-            ["docker", "exec", "-e", f"BSKY_MAIN_PASSWORD={env.get('BSKY_MAIN_PASSWORD','')}",
-             "social-api", "python3", "/app/scripts/bluesky_tool.py", "rotate"],
-            capture_output=True, text=True, timeout=90)
-        tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
-        if r.returncode == 0:
-            tg("autoheal bsky: app password rotated — bluesky lane healing")
-            actions = 1
-        elif "429" in tail[0]:
-            log("bsky-rotate: still 429 — next attempt in 75min")
-        else:
-            tg(f"autoheal bsky rotate failed: {tail[0][:200]}")
-    return actions
+    script = REPO / ".devin/skills/bluesky-ops/scripts/bluesky_recover.py"
+    if not script.exists():
+        return 0
+    log("bsky-recover: attempting email-token recovery")
+    if dry:
+        return 0
+    st["bsky_rotate_at"] = time.time()
+    r = subprocess.run(["timeout", "420", "python3", str(script)],
+                       capture_output=True, text=True, timeout=440)
+    if r.returncode != 0:
+        tg(f"autoheal bsky recover failed: {(r.stdout + r.stderr).strip().splitlines()[-1][:180]}")
+        return 0
+    # apply the recovered bundle: row + .env + secrets
+    applier = (
+        "import asyncio, json\n"
+        "async def main():\n"
+        "    from sqlalchemy import select\n"
+        "    from app.db.session import async_session_maker\n"
+        "    from app.models.social_account import SocialAccount\n"
+        "    from app.core.security import encrypt_token\n"
+        "    rec = json.load(open('/tmp/bsky_recovered.json'))\n"
+        "    async with async_session_maker() as db:\n"
+        "        res = await db.execute(select(SocialAccount).where(SocialAccount.platform=='bluesky'))\n"
+        "        for a in res.scalars().all():\n"
+        "            a.username = rec['handle']\n"
+        "            a.access_token_enc = encrypt_token(rec['app_password'])\n"
+        "            a.status = 'active'\n"
+        "            md = dict(a.meta_data or {}); md['did'] = rec['did']\n"
+        "            md['recovery_note'] = 'autoheal email-token reset'\n"
+        "            a.meta_data = md\n"
+        "        await db.commit()\n"
+        "        print('row updated')\n"
+        "asyncio.run(main())\n"
+    )
+    subprocess.run(["docker", "cp", "/tmp/bsky_recovered.json", "social-api:/tmp/bsky_recovered.json"],
+                   capture_output=True, timeout=30)
+    r2 = subprocess.run(["docker", "exec", "social-api", "python3", "-c", applier],
+                        capture_output=True, text=True, timeout=90)
+    if "row updated" in r2.stdout:
+        # sync .env credential lines
+        try:
+            import json as _json, re as _re
+            rec = _json.load(open("/tmp/bsky_recovered.json"))
+            envp = REPO / ".env"
+            env = envp.read_text()
+            for key, secret in (("BSKY_CREDENTIALS", rec["app_password"]), ("BSKY_RAW", rec["password"])):
+                m = _re.search(rf"^{key}='([^']*)'$", env, _re.M)
+                if m:
+                    parts = m.group(1).split()
+                    parts[0] = rec["handle"]
+                    parts[-1] = secret
+                    env = env[:m.start(1)] + " ".join(parts) + env[m.end(1):]
+            env = _re.sub(r"^BSKY_MAIN_PASSWORD=.*$", "BSKY_MAIN_PASSWORD=" + rec["password"], env, flags=_re.M)
+            envp.write_text(env)
+        except Exception as e:
+            log(f"bsky-recover: .env sync partial: {e}")
+        tg("autoheal bsky: account recovered via email-token reset — lane active")
+        return 1
+    tg(f"autoheal bsky apply failed: {(r2.stdout + r2.stderr).strip().splitlines()[-1][:180]}")
+    return 0
 
 
 def ig_session(dry: bool, st: dict) -> int:
@@ -204,6 +248,15 @@ def ig_session(dry: bool, st: dict) -> int:
     Full background: meta-web-auth-ops SKILL.md (2026-12-03)."""
     bad = pg("SELECT count(*) FROM social_accounts WHERE platform IN ('instagram','threads') AND status IN ('revoked','expired');")
     if bad in ("", "0"):
+        return 0
+    # The transplant lane is proven dead (debug-Chrome IG session deceased,
+    # picker is a device-trust wall). Until an IG-scoped TOTP secret exists
+    # every attempt is futile churn — skip and alert once/day instead.
+    seed = pg("SELECT count(*) FROM social_secrets WHERE key='INSTAGRAM_TOTP_SECRET';")
+    if seed in ("", "0"):
+        if time.time() - st.get("ig_seed_alert_at", 0) > 24 * 3600:
+            st["ig_seed_alert_at"] = time.time()
+            tg("autoheal ig: recovery blocked on one human seed — a phone IG backup code or the wireless-debugging toggle (see meta-web-auth-ops). Probe dormant until INSTAGRAM_TOTP_SECRET exists.")
         return 0
     if time.time() - st.get("ig_transplant_at", 0) < 45 * 60:
         return 0

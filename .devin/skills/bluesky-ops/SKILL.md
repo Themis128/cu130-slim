@@ -121,3 +121,35 @@ retries all 429. Correct pattern: (a) once a session exists, REUSE it
 (access JWT ~2h, refresh JWT ~90 days — refresh, don't re-login); (b) if
 revoked, rotate at most a few times per day; (c) the autoheal bsky-rotate
 probe self-recovers once the daily window resets — do not hammer manually.
+
+## 2026-12-03 — email-token recovery lane (proven live, fully unattended)
+
+`scripts/bluesky_recover.py` recovers a revoked/lost bluesky account with
+ZERO browser, captcha, or human input:
+
+1. `com.atproto.server.requestPasswordReset` — no session needed, no real
+   rate limit, always 200 (anti-enumeration).
+2. Poll Gmail for "Password Reset Requested" from noreply@bsky.social —
+   the token is `[A-Z0-9]{5}-[A-Z0-9]{5}` in the PLAINTEXT part.
+3. `com.atproto.server.resetPassword` → `createSession` →
+   `createAppPassword` → update row + .env + social_secrets.
+
+Hard-won facts:
+- **createSession is limited to 10/DAY** (`RateLimit-Policy: 10;w=86400`,
+  visible in response headers on a 401 — a wrong-password probe is the
+  cheap way to read the bucket). The Dec-2/3 permanent-429 incident was
+  SELF-INFLICTED: a 75min retry loop (~19+/day, 2-3 sessions each)
+  saturated the bucket. Never retry-loop createSession — backoff must
+  be ≥12h.
+- **Handles get renamed**: the DB row carried `tbaltzakis.bsky.social`
+  which no longer resolves (HandleNotFound) — the account is now
+  `cloudless.gr` (did:plc:isl4yqjzxu3s7qwah24cb5xv). Before any rotation,
+  `resolveHandle` the stored username; a stale handle produces misleading
+  "Invalid identifier or password" on every attempt.
+- Reset tokens expire in minutes — the whole chain must run in one script.
+- The registered email for cloudless.gr is baltzakis.themis@gmail.com
+  (readable via the gmail-token.json OAuth lane).
+- Recovered live 2026-12-03: reset → fresh app password → row active,
+  session verified, .env + social_secrets (`BSKY_MAIN_PASSWORD`,
+  `BSKY_APP_PASSWORD`) synced. autoheal `bsky-rotate` probe now uses this
+  lane at 12h cadence instead of hammering rotation.
