@@ -362,20 +362,26 @@ celery_app.conf.update(
         "app.worker.tasks.publishing.process_meta_publish_queue": {"queue": "meta"},
         "app.worker.tasks.publishing.reconcile_instagram_publish": {"queue": "meta"},
         "app.worker.tasks.token_refresh.refresh_expiring_tokens": {"queue": "publishing"},
-        # ── media queue: CPU-intensive, long-running ───────────────────────
-        "app.worker.tasks.media.auto_tag_asset_task": {"queue": "media"},
-        "app.worker.tasks.media.generate_video_asset_task": {"queue": "media"},
-        "app.worker.tasks.media.generate_branded_video_asset_task": {"queue": "media"},
-        "app.worker.tasks.media_enhance.batch_enhance_task": {"queue": "media"},
-        # FLUX img2img + ffmpeg — belongs on the media worker, not the
-        # default queue with analytics/digest/agency sweeps.
-        "app.worker.tasks.avatar_video.generate_avatar_story": {"queue": "media"},
-        "app.worker.tasks.nextcloud.export_media_to_nextcloud": {"queue": "media"},
+        # ── media lanes: split by resource class (celery long/short-task ───
+        # guidance). media-gpu serializes everything that contends for the
+        # host GPU/RAM lock — queue order then matches the gpu lock order,
+        # so a 40-min Wan2.2 render can no longer starve fast media tasks
+        # (observed 2026-12-05: one stuck auto_tag wedged the conc=1 lane
+        # and blocked branded-video generation behind it).
+        # media-gpu: Wan2.2/FLUX renders + DMR lock holders ────────────────
+        "app.worker.tasks.media.generate_video_asset_task": {"queue": "media-gpu"},
+        # FLUX img2img + ffmpeg — GPU-adjacent, belongs on the gpu lane.
+        "app.worker.tasks.avatar_video.generate_avatar_story": {"queue": "media-gpu"},
         # DMR keep-warm/health fire every 90s and can hold a worker slot ~10min
-        # via gpu:dmr_lock — on the 2-slot default worker they starve all
-        # default/celery queue tasks (observed 2026-10-27: llen=20 stuck).
-        "app.worker.tasks.dmr_health.keep_warm_dmr_models": {"queue": "media"},
-        "app.worker.tasks.dmr_health.check_dmr_health": {"queue": "media"},
+        # via gpu:dmr_lock — they serialize on the same host resource as the
+        # renders, so the gpu lane is the semantically correct home.
+        "app.worker.tasks.dmr_health.keep_warm_dmr_models": {"queue": "media-gpu"},
+        "app.worker.tasks.dmr_health.check_dmr_health": {"queue": "media-gpu"},
+        # media-fast: seconds-to-minutes CPU/IO tasks ──────────────────────
+        "app.worker.tasks.media.auto_tag_asset_task": {"queue": "media-fast"},
+        "app.worker.tasks.media.generate_branded_video_asset_task": {"queue": "media-fast"},
+        "app.worker.tasks.media_enhance.batch_enhance_task": {"queue": "media-fast"},
+        "app.worker.tasks.nextcloud.export_media_to_nextcloud": {"queue": "media-fast"},
         # ── reports queue: email-producing reports — isolated from the ─────
         # beat flood on `default`/`celery` so multi-minute papermill runs and
         # report sends are never starved (observed 2026-11-28: ~2.9k backlog

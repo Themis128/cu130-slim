@@ -3327,7 +3327,7 @@ Resolved this pass (details inline above):
   throwaway container — verify `COMFYUI_*` env in live `.env` vs the
   ComfyUI container's actual auth (may also be rotation drift).
 
-## 2026-11-17 — Windows cmd/conhost popup remediation (winrun lane)
+~~## 2026-11-17 — Windows cmd/conhost popup remediation (winrun lane)~~ — DONE 2026-12-03 (feat/media-lane-split): media-gpu conc=1 keeps Wan2.2/FLUX+DMR-lock tasks, media-fast conc=2 takes auto-tag/branded-video/enhance/nextcloud-export; nothing remains on the retired `media` queue (test-enforced).
 - [x] Audited all 178 scheduled tasks — `popup_task_audit.ps1` reports risky=0;
       the task layer was never the flash source.
 - [x] Fresh `_popup-watch` capture identified the real sources: bare WSL→Windows

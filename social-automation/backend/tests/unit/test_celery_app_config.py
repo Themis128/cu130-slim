@@ -55,12 +55,13 @@ def test_default_queue_and_serializer():
 
 def test_avatar_story_routed_to_media_queue():
     """generate_avatar_story runs FLUX img2img + ffmpeg — it must stay on
-    the media worker, not fall through to the default queue."""
+    the media-gpu lane (FLUX img2img contends for the host GPU lock),
+    not fall through to the default queue."""
     from app.worker.celery_app import celery_app
 
     task = "app.worker.tasks.avatar_video.generate_avatar_story"
     routes = celery_app.conf.task_routes or {}
-    assert routes.get(task, {}).get("queue") == "media"
+    assert routes.get(task, {}).get("queue") == "media-gpu"
     annotations = celery_app.conf.task_annotations or {}
     limits = annotations.get(task, {})
     assert limits.get("soft_time_limit") and limits.get("time_limit"), (
@@ -98,3 +99,33 @@ def test_datalake_sweeps_have_expiry_and_export_retries():
     task = celery_app.tasks["app.worker.tasks.datalake_export.export_datalake"]
     assert task.autoretry_for, "export_datalake must autoretry transient failures"
     assert task.retry_backoff and task.retry_jitter
+
+
+
+def test_media_lane_split_routes():
+    """The media lanes split by resource class: long GPU-lock holders on
+    media-gpu, seconds-to-minutes CPU/IO tasks on media-fast — a Wan2.2
+    render must never starve auto-tag/branded-video again."""
+    from app.worker.celery_app import celery_app
+
+    routes = celery_app.conf.task_routes or {}
+    gpu_lane = {
+        "app.worker.tasks.media.generate_video_asset_task",
+        "app.worker.tasks.avatar_video.generate_avatar_story",
+        "app.worker.tasks.dmr_health.keep_warm_dmr_models",
+        "app.worker.tasks.dmr_health.check_dmr_health",
+    }
+    fast_lane = {
+        "app.worker.tasks.media.auto_tag_asset_task",
+        "app.worker.tasks.media.generate_branded_video_asset_task",
+        "app.worker.tasks.media_enhance.batch_enhance_task",
+        "app.worker.tasks.nextcloud.export_media_to_nextcloud",
+    }
+    for task in gpu_lane:
+        assert routes.get(task, {}).get("queue") == "media-gpu", f"{task} must be on the gpu lane"
+    for task in fast_lane:
+        assert routes.get(task, {}).get("queue") == "media-fast", f"{task} must be on the fast lane"
+    # nothing may remain on the unsplit `media` queue — a task routed there
+    # would have no consumer.
+    leftover = {t: r for t, r in routes.items() if r.get("queue") == "media"}
+    assert not leftover, f"tasks still routed to the retired media queue: {leftover}"
