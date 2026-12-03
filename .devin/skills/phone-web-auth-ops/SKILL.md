@@ -173,6 +173,13 @@ runs the instagram.com SSO profile-card bridge, then hands off to the
 same consent+callback loop. Exit 3 = IG session dead → run
 `ig-business-login-ops/scripts/ig_phone_credential_login.py` first.
 
+`phone_fb_login.py` is the credential-login + OAuth-consent driver for
+web-only Meta consent surfaces when the trusted phone session is cold.
+It reads `FB_LOGIN_EMAIL`/`FB_LOGIN_PASSWORD` and optional Meta TOTP
+secrets from env only, never prints them, uses trusted CDP touch events
+for Bloks controls, redacts OAuth callback codes, and returns exit 3 for
+number-match/device-approval gates that need the phone-app approval lane.
+
 ## Gotchas
 
 - Threads app CANNOT consume OAuth authorize URLs — opens feed. OAuth
