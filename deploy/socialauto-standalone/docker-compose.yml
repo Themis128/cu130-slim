@@ -114,7 +114,7 @@ services:
     container_name: social-worker-media
     volumes:
       - pipeline-assets:/app/pipeline-assets
-    command: celery -A app.worker.celery_app worker -Q media --loglevel=info --concurrency=1 --max-tasks-per-child=50 --hostname=media@%h
+    command: celery -A app.worker.celery_app worker -Q media-gpu --loglevel=info --concurrency=1 --max-tasks-per-child=50 --hostname=media@%h
     env_file:
       - path: .env
         required: false
@@ -143,6 +143,43 @@ services:
     networks:
       - default
       - cu130-backend
+
+  social-worker-media-fast:
+    image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    pull_policy: never
+    container_name: social-worker-media-fast
+    volumes:
+      - pipeline-assets:/app/pipeline-assets
+    command: celery -A app.worker.celery_app worker -Q media-fast --loglevel=info --concurrency=2 --max-tasks-per-child=100 --hostname=mediafast@%h
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
+      - MESSENGER_REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/1
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD}@redis/0
+      - PYTHONPATH=/app
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ROOT_USER:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
+      - MINIO_SECURE=false
+      - LOKI_URL=${LOKI_URL:-http://192.168.1.200:30100}
+      - LOKI_PUSH_URL=${LOKI_PUSH_URL:-http://192.168.1.200:30100}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+      # mail.cloudless.gr has a valid LE cert but no public :587 —
+      # map the LAN postfix IP so STARTTLS hostname verification
+      # passes with SMTP_SSL_VERIFY=true.
+      - mail.cloudless.gr:${MAIL_HOST_LAN_IP:-192.168.1.130}
+    depends_on:
+      - social-postgres
+      - redis
+    restart: unless-stopped
+    networks:
+      - default
+      - cu130-backend
+
 
   social-worker-default:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
