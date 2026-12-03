@@ -28,7 +28,7 @@ from app.core.config import settings  # noqa: E402
 logger = logging.getLogger("sidecar_landscape_audit")
 
 NOTE_TITLE = "Sidecar Landscape Audit"
-NOTE_CATEGORY = "Ops"
+NOTE_CATEGORY = "ops"
 STATE_RE = re.compile(r"<!--\s*sidecar-landscape-state\s*(\{.*?\})\s*-->", re.S)
 
 GH_API = "https://api.github.com"
