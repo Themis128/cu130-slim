@@ -110,3 +110,39 @@ table, then the action list.
 - **Advisory-check failures don't block** — LanguageTool 503
   (`stack-ops:8010`), DMR cold-start, Slack notify `channel_not_found` are
   noise for publish success but belong on `.devin/BACKLOG.md` as ops items.
+
+## autoheal.py — consolidated self-healing worker (cron every 30min)
+
+`scripts/autoheal.py` covers the 2026-12-03 failure classes, idempotent
+with `~/.local/state/autoheal/state.json` backoff state:
+
+- `dup-binds` — active duplicate (platform, account_id) binds under E2E
+  teams → auto-revoke; non-E2E dupes → TG alert.
+- `video-stale` — `pending_video_task` >3h + empty media_ids → re-dispatch
+  once per post, TG alert if the retry also dies.
+- `notebook-output` — `/notebooks/output` symlink/dangling inside workers
+  → fixed host-side (papermill crash prevention).
+- `bsky-rotate` — bluesky app-password rotation with 75min backoff
+  (the createSession 429 window).
+
+Cron: `*/30 * * * * ... autoheal.py >> ~/logs/autoheal.log` (installed
+2026-12-03). `--dry-run` reports without acting; single-probe arg runs
+one class.
+
+## Open: IG/threads session-heal chain (design captured 2026-12-03)
+
+Full automation of Meta re-auth — build order:
+1. Bridge login must use username `t_baltzakis` (the Meta ACCOUNT), not
+   `cloudless.gr` (a profile — rejected as "incorrect credentials").
+   Meta password works on instagram.com/accounts/login but NOT on
+   threads.com's IG-native form (phone-web-auth-ops lane 2).
+2. Passwordless fallback: password-reset → emaillogin link → extract
+   `/_n/web_emaillogin` from Gmail (extend mail-code-fetch for links) →
+   backup code (capture from phone app once, store in social_secrets,
+   replenish when low).
+3. threads.com re-auths password-free via the IG→threads OIDC SSO bridge
+   once ANY instagram.com session exists on the bridge.
+4. Bloks forms ignore JS clicks — submit needs Enter (keyevent 66 on
+   phone; trusted clickxy on bridge).
+5. Watch: the bridge browser dies on session/start transitions —
+   re-probe `/session/page-info` and restart before driving.
