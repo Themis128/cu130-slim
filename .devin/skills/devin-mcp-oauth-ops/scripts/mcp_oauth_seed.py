@@ -5,18 +5,18 @@ built-in `devin mcp login` flow cannot complete.
   python3 mcp_oauth_seed.py gmail \
       --url https://gmailmcp.googleapis.com/mcp/v1 \
       --scopes-file scopes.txt          # one scope per line (or --scope x --scope y)
-      [--account themis.baltzakis@gmail.com]
+      [--account baltzakis.themis@gmail.com]
       [--cdp-host 192.168.96.1:9229]
 
 Why this exists
 ---------------
 `devin mcp login <name>` mints an authorize URL with
-redirect_uri=http://localhost:8765/callback. Google OAuth clients reject
-both `localhost` AND loopback IPs unless the URI is *registered* on the
-client (Error 400 redirect_uri_mismatch). The plugin's expected callback
-is NOT the CLI's port — the allow-listed URI on our client is
-http://localhost:50000/auth/callback. So instead of fighting the CLI's
-listener, we run the full flow ourselves:
+redirect_uri=http://localhost:8765/callback. Google answers
+"Error 400 redirect_uri_mismatch" because only URIs literally
+*registered* on the OAuth client pass — localhost is not auto-trusted.
+The registered set on our client includes
+`http://localhost:50000/auth/callback`, so instead of fighting the CLI's
+listener we run the full flow ourselves:
 
   1. mint an authorize URL with the REGISTERED redirect URI
   2. drive it on the CDP debug Chrome (host IP, not 127.0.0.1 — WSL2)
@@ -26,15 +26,18 @@ listener, we run the full flow ourselves:
      in the exact shape `devin mcp login` produces:
      {server_name, url, client_id, access_token, refresh_token, expires_at}
 
-Client creds come from ~/cu130-slim/.env (GMAIL_OAUTH_CLIENT_ID /
+Client creds come from the repo .env (GMAIL_OAUTH_CLIENT_ID /
 GMAIL_OAUTH_CLIENT_SECRET) or --client-id/--client-secret.
 
+Handles: account chooser, unverified-app interstitial (Advanced ->
+"Go to <app> (unsafe)"), scope consent ("Continue"/"Select all"),
+redirect to the loopback listener.
+
 Requires websocket-client (`import websocket`). Exits 0 on store seeded,
-3 on human gate, 4 on timeout.
+3 on human gate, 4 on timeout, 5 on redirect_uri_mismatch.
 """
 import hashlib
 import json
-import re
 import sys
 import threading
 import time
@@ -120,11 +123,12 @@ def main():
     deadline = time.time() + 600
     drive.nav(auth_url)
     last_state = ""
+    signin_attempted = False
     while time.time() < deadline:
         if _H.code:
             break
         cur = drive.ev("location.href") or ""
-        body = (drive.ev("document.body ? document.body.innerText.slice(0,300) : ''") or "")
+        body = (drive.ev("document.body ? document.body.innerText.slice(0,400) : ''") or "")
         state = f"{cur[:70]} | {body[:80].replace(chr(10),' ')}"
         if state != last_state:
             print(f"[seed] {state}", flush=True)
@@ -139,20 +143,39 @@ def main():
             return 5
         if "choose an account" in low or "select an account" in low:
             r = drive.click_account(account) if account else None
-            print(f"[seed] chooser -> {r}", flush=True)
             if not r:
-                print("[seed] HUMAN-GATE: pick the account manually", flush=True)
+                r = drive.click_text("gmail.com")
+            print(f"[seed] chooser -> {r}", flush=True)
+            if not r and not signin_attempted:
+                signin_attempted = True
+                res = drive.signin_with_stored_password(account) if account else "no-account"
+                print(f"[seed] signin attempt -> {res}", flush=True)
+                if res in ("wrong-password", "human-gate", "no-password"):
+                    print("[seed] HUMAN-GATE: pick the account manually", flush=True)
+        elif "hasn't verified this app" in low or "hasn’t verified" in low:
+            # unverified-app interstitial: expand Advanced -> click "Go to <app> (unsafe)"
+            drive.click_text("advanced")
+            time.sleep(1.5)
+            r = drive.click_text("unsafe")
+            print(f"[seed] unverified-app -> {r}", flush=True)
         elif ("/challenge/" not in cur and "accountchooser" not in cur
               and "identifier" not in cur
-              and any(k in low for k in ("wants to access", "continue", "allow"))):
-            r = drive.click_text("continue", "allow", "next", "approve", "confirm")
+              and any(k in low for k in ("wants to access",
+                                         "wants additional access",
+                                         "continue", "allow"))):
+            # granular consent: every scope is a checkbox; tick all then Continue
+            drive.ev("""(()=>{const b=[...document.querySelectorAll('input[type=checkbox]')];
+                         b.forEach(i=>{if(!i.checked)i.click()});return b.length})()""")
+            time.sleep(1)
+            r = drive.click_text("continue", "allow", "next", "approve", "confirm",
+                                 "select all")
             if r:
                 print(f"[seed] consent -> {r}", flush=True)
         elif any(k in low for k in ("enter your password", "verify it", "2-step",
                                     "phone number")):
             print("[seed] HUMAN-GATE: credentials/2FA required", flush=True)
             return 3
-        time.sleep(5)
+        time.sleep(4)
 
     if not _H.code:
         print("[seed] TIMEOUT waiting for consent", flush=True)

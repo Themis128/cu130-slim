@@ -1,104 +1,111 @@
 ---
 name: devin-mcp-oauth-ops
-description: >
-  Repair Devin CLI plugin MCP OAuth logins that fail `devin mcp login`
-  (e.g. the `gmail` plugin → gmailmcp.googleapis.com). Covers the token
-  store at ~/.local/share/devin/mcp/oauth/<sha256(server_name+url)[:16]>.json,
-  the redirect_uri_mismatch trap (the CLI advertises localhost:8765/callback
-  which Google clients reject — even 127.0.0.1 fails because only
-  *registered* URIs pass), and scripts/mcp_oauth_seed.py which completes
-  the flow against the client's REGISTERED redirect URI and writes the
-  store entry directly. Use when an MCP server shows "Failed to connect" /
-  auth-required, `devin mcp login` hits Error 400 redirect_uri_mismatch,
-  or a plugin server needs manual OAuth.
+description: Fix Devin CLI MCP OAuth login when `devin mcp login` hits Google
+  "Error 400 redirect_uri_mismatch" — the CLI advertises http://localhost:8765/callback
+  which is not a registered URI on our web-type OAuth client, so consent dies
+  before any code is issued. This skill mints the consent URL against a
+  *registered* redirect URI (http://localhost:50000/auth/callback), drives it on
+  the CDP debug Chrome, exchanges the code, and writes the CLI's token-store JSON
+  directly (~/.local/share/devin/mcp/oauth/sha256(name+url)[:16].json) so `devin
+  mcp list` shows the server authenticated. Use for any `devin mcp login`
+  redirect_uri_mismatch, a plugin MCP server stuck unauthenticated, or seeding
+  tokens for remote MCP servers whose OAuth client can't loopback to :8765.
 ---
 
-# Devin MCP OAuth Ops — repair plugin `mcp login` failures
+# devin-mcp-oauth-ops
 
-## The failure this skill fixes
+## The failure
 
-`devin mcp login <name>` mints a Google authorize URL with
-`redirect_uri=http://localhost:8765/callback`. Google answers
-**Error 400 redirect_uri_mismatch** because:
+`devin mcp login <name>` builds an authorize URL with
+`redirect_uri=http://localhost:8765/callback` and a PKCE challenge, then listens
+on :8765 for the code. Google's answer is **Error 400 redirect_uri_mismatch**
+because the OAuth client (web application type, project `credentials-462313`,
+id `252848180858-…tc4rq6`) only accepts its **literally registered** redirect
+URIs — Google does not special-case `localhost` for web clients.
 
-- Google Desktop ("installed") clients allow *any loopback IP* port but
-  our client is registered as **Web application**-style with an explicit
-  allow-list — `localhost` is never auto-trusted.
-- Even patching the binary to `127.0.0.1` fails: only the URIs literally
-  registered on the client pass. Ours are:
-  `http://localhost:50000/auth/callback`, `http://localhost:3000/auth/callback`,
-  `https://claude.ai/api/mcp/auth_callback`, `https://cloudless.gr/auth/callback`, …
-  (see `/mnt/c/Users/tbaltzakis/.config/google-calendar-mcp/gcp-oauth.keys.json`).
+Binary-patching `localhost`→`127.0.0.1` does NOT help: `:8765/callback` isn't
+registered under any host form. Registered URIs that DO exist include
+`http://localhost:50000/auth/callback` (the gmail-ops lane), so we mint our own
+URL against that and seed the token store — same end state as a completed
+`devin mcp login`.
 
-## The token store
+## Token store layout
 
-`devin mcp login` persists credentials as plain JSON:
+`~/.local/share/devin/mcp/oauth/<sha256(server_name + url)[:16]>.json`
 
-```
-~/.local/share/devin/mcp/oauth/<sha256(server_name + url)[:16]>.json
-{
-  "server_name": "gmail",
-  "url": "https://gmailmcp.googleapis.com/mcp/v1",
-  "client_id": "<oauth client id>",
-  "access_token": "...",
-  "refresh_token": "...",
-  "expires_at": <unix epoch>
-}
+```json
+{"server_name":"gmail","url":"https://gmailmcp.googleapis.com/mcp/v1",
+ "client_id":"…apps.googleusercontent.com","access_token":"ya29.…",
+ "refresh_token":"1//…","expires_at":<epoch>}
 ```
 
-`devin mcp logout <name>` deletes the file. No encryption, no keyring —
-seeding the file IS completing the login.
+`expires_at` = now + expires_in. server_name and url must match `devin mcp
+list` exactly (the hash is computed over their concatenation).
 
-## The fix — mcp_oauth_seed.py
+## The seed tool — `scripts/mcp_oauth_seed.py`
 
 ```bash
-cd ~/cu130-slim
-python3 .devin/skills/devin-mcp-oauth-ops/scripts/mcp_oauth_seed.py gmail \
-    --url https://gmailmcp.googleapis.com/mcp/v1 \
-    --scopes-file .devin/skills/devin-mcp-oauth-ops/scripts/gmail-scopes.txt \
-    --account themis.baltzakis@gmail.com
+python3 scripts/mcp_oauth_seed.py <server_name> \
+    --url <mcp_server_url> \
+    --scopes-file scopes.txt | --scope X --scope Y \
+    [--account you@gmail.com] [--cdp-host 192.168.96.1:9229]
 ```
 
-It runs the whole flow itself: mints an authorize URL with the
-**registered** `http://localhost:50000/auth/callback`, drives consent on
-the CDP debug Chrome (`192.168.96.1:9229` — the Windows host IP from WSL,
-NOT `127.0.0.1`), catches the code on `127.0.0.1:50000`, exchanges at
-`oauth2.googleapis.com/token`, writes the store entry.
+Pipeline: kill stale :50000 listener → bind 127.0.0.1:50000 `/auth/callback`
+→ mint authorize URL (access_type=offline, prompt=consent) → CDP-drive the
+consent on the debug Chrome → catch `?code=` → POST oauth2.googleapis.com/token
+→ write the store JSON. Exit 0 = seeded, 3 = human gate (2FA), 4 = timeout,
+5 = redirect_uri_mismatch (means :50000 isn't registered either — register it
+or pick another registered URI via `--redirect`).
 
-Client creds come from `~/cu130-slim/.env`
-(`GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET`) — same client the
-`gmail-ops` scripts use. Scopes: `gmail-scopes.txt` mirrors the set the
-plugin's authorize URL requested.
+Consent screens handled: account chooser (matches `--account`, falls back to
+any `gmail.com` entry, then stored-password sign-in), the **unverified-app
+interstitial** ("Advanced" → "Go to <app> (unsafe)"), and the scope-consent
+screen ("Continue"/"Allow"/"Select all").
 
-## Verify
+For gmail: `--scopes-file gmail-scopes.txt` holds the 20 gmail scopes the CLI
+requests (captured from its authorize URL).
 
-```bash
-devin mcp list                    # gmail should lose the auth-required mark
-# or from an agent session:
-mcp_list_tools / mcp_call_tool on server "gmail"
-```
+## CDP prerequisites
 
-If a tool call 401s, `devin mcp logout gmail` then re-run the seed.
+- Debug Chrome on `192.168.96.1:9229` (WSL→Windows host IP, NOT 127.0.0.1).
+  Bound by the `CloudlessDebugChrome` Windows task; the consent-root-ops /
+  cdp-bind-pattern skills cover the launcher. Signed into the Google account.
+- Python `websocket-client` in the WSL env (`import websocket`).
+- Client creds: `GMAIL_OAUTH_CLIENT_ID` / `GMAIL_OAUTH_CLIENT_SECRET` in repo
+  `.env`, or `--client-id`/`--client-secret`.
 
-## WSL → Windows CDP gotcha (learned 2026-12-03)
+## Gotchas hit while building this
 
-From WSL2, `127.0.0.1` is the WSL loopback — the Windows debug Chromes
-are NOT there. Reach them via the WSL gateway IP
-(`ip route | awk '/default/{print $3}'` → `192.168.96.1`):
+- **Two CDP clients on one tab drop each other's WS.** The seed script holds
+  one connection; don't open a second `click_text` session against the same tab
+  mid-flow or both die. Do manual probing between script runs, or extend the
+  script's needles.
+- **The "Go to <app> (unsafe)" link is `href="#"`** — it only works as a real
+  click after "Advanced" expands the section (its width is 0 before). The
+  script clicks the text node, which handles this; a raw `el.click()` on the
+  anchor does nothing.
+- **The scope-consent screen needs the checkbox state, not just Continue.**
+  19/19 `input[type=checkbox]` must be ticked or Continue bounces back.
+  `click_text("select all")` can fail to toggle — the seed loop clicks
+  "continue" which Google accepts once boxes are checked; if you see the
+  consent screen stall, eval a select-all-then-Continue pass.
+- **Don't run a second `devin mcp login` while seeding** — its :8765 listener
+  and our :50000 listener coexist, but two consent tabs confuse the drive.
+- **Verify**: `devin mcp list` shows the server without a "(login required)"
+  mark, and `mcp_call_tool` on it works. If tools connect but calls 401, the
+  token's scopes were wrong — reseed with the full list.
 
-| Port | Browser |
-|---|---|
-| `192.168.96.1:9229` | chrome-debug-profile (`start-chrome-debug.bat`) |
-| `192.168.96.1:9223` | browser-novnc shared bridge |
-| `192.168.96.1:9222` | claimed by a Lenovo WebView2 — do NOT use |
+## Cleaner alternative (when you have console access)
 
-`/json/new?<url>` (PUT) opens a tab; `webSocketDebuggerUrl` +
-`websocket-client` drives it (`gmail_consent_drive.py` helpers reused).
+Register Devin's real callback on the OAuth client — add
+`http://localhost:8765/callback` to the client's authorized redirect URIs in
+Google Cloud console → `devin mcp login gmail` works unmodified. That is the
+plugin's documented setup step; seeding is the no-console-access path.
 
-## Binary patch trick (kept for reference, not the fix)
+## Files
 
-`localhost` and `127.0.0.1` are both 9 bytes — you CAN in-place patch the
-devin binary copy (`data.replace(b'localhost', b'127.0.0.1')`) to change
-the advertised redirect. Verified working: the patched CLI does mint a
-`127.0.0.1:8765` URL. It still fails at Google because the URI isn't
-registered — that's why `mcp_oauth_seed.py` exists.
+- `scripts/mcp_oauth_seed.py` — the generic seeder (any MCP server + scopes).
+- `scripts/gmail-scopes.txt` — the 20-scope list for the gmail plugin server.
+- Reuses `gmail-ops/scripts/gmail_consent_drive.py` (CDP machinery, loopback
+  listener helpers) and `gmail-ops/scripts/gmail.py` (env + `_post`).
