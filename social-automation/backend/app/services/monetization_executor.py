@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import os
 import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
@@ -55,6 +56,16 @@ _NON_POSTING = {"whatsapp", "messenger", "viber"}
 # satisfy them, so actions land as drafts instead of scheduling a post that
 # would fail publish validation.
 _VIDEO_ONLY = {"tiktok", "youtube", "snapchat"}
+# Per-platform daily post caps (Athens calendar day, per account). TikTok's
+# spam_risk_too_many_posts = the creator hit the daily API post cap
+# (typically ~15/day but varies per creator and is shared across ALL API
+# clients — a new/low-trust account trips it far earlier; observed
+# 2026-12-03: 3 rejects in one morning). Behaviourally, bursts also read as
+# spam to the ranking system regardless of the hard cap. Conservative
+# default 2/day, env-overridable.
+_PLATFORM_DAILY_CAP: dict[str, int] = {
+    "tiktok": int(os.environ.get("TIKTOK_DAILY_POST_CAP", "2")),
+}
 
 _PLATFORM_ALIASES = {"x": "twitter"}
 
@@ -418,6 +429,28 @@ async def _generate_media(
     return asset.id if asset else None
 
 
+async def _posts_toward_daily_cap(db: AsyncSession, team_id: uuid.UUID, account_id: uuid.UUID, when: datetime) -> int:
+    """Posts already occupying the same Athens calendar day for this account —
+    SCHEDULED plus DRAFT (drafts with a pending render become scheduled)."""
+    athens_day = when.astimezone(_ATHENS).date()
+    start = datetime(athens_day.year, athens_day.month, athens_day.day, tzinfo=_ATHENS).astimezone(UTC)
+    end = start + timedelta(days=1)
+    return int(
+        await db.scalar(
+            select(func.count(Post.id))
+            .join(PostTarget, PostTarget.post_id == Post.id)
+            .where(
+                Post.team_id == team_id,
+                Post.status.in_([PostStatus.SCHEDULED, PostStatus.DRAFT]),
+                PostTarget.social_account_id == account_id,
+                Post.scheduled_at >= start,
+                Post.scheduled_at < end,
+            )
+        )
+        or 0
+    )
+
+
 async def schedule_report_actions(
     db: AsyncSession,
     team: Team,
@@ -491,6 +524,25 @@ async def schedule_report_actions(
                 break
             when += timedelta(minutes=30)
         entry["scheduled_at"] = when.astimezone(_ATHENS).strftime("%Y-%m-%d %H:%M %Z")
+
+        cap = _PLATFORM_DAILY_CAP.get(canon)
+        if cap is not None:
+            taken = await _posts_toward_daily_cap(db, team.id, account.id, when)
+            same_run = sum(
+                1
+                for r in results
+                if r.get("platform") == platform
+                and r.get("status") in {"scheduled", "drafted", "pending"}
+                and r.get("scheduled_at", "")[:10] == entry["scheduled_at"][:10]
+            )
+            if taken + same_run >= cap:
+                entry.update(
+                    status="skipped",
+                    reason=f"{canon} daily cap ({cap}/day — TikTok spam_risk_too_many_posts guard)",
+                    scheduled_at=None,
+                )
+                results.append(entry)
+                continue
 
         try:
             content, hashtags, seo = await _generate_copy(db, team, action, brand_ctx)
