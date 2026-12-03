@@ -169,6 +169,7 @@ _PLATFORM_HINTS: dict[str, dict[str, int | tuple[int, int] | None]] = {
     "facebook": {"max_chars": 63206, "ideal_hashtags": (1, 3), "title_len": (40, 70), "meta_desc_len": (120, 160)},
     "threads": {"max_chars": 500, "ideal_hashtags": (0, 2), "title_len": (0, 0), "meta_desc_len": (0, 0)},
     "tiktok": {"max_chars": 2200, "ideal_hashtags": (3, 5), "title_len": (0, 0), "meta_desc_len": (0, 0)},
+    "email": {"max_chars": 2500, "ideal_hashtags": (0, 0), "title_len": (0, 0), "meta_desc_len": (0, 0)},
 }
 
 
@@ -279,7 +280,11 @@ def score_content(text: str, platform: str = "linkedin") -> ContentScoreReport:
 
     # Link score: one link is ideal for LinkedIn/Facebook, none for Twitter/Threads/Instagram/TikTok.
     l_count = _count_links(text)
-    if platform in ("twitter", "threads", "instagram", "tiktok"):
+    if platform == "email":
+        report.links = 100 if l_count <= 1 else 60
+        if l_count > 1:
+            report.recommendations.append("Use at most one link in an email to keep focus.")
+    elif platform in ("twitter", "threads", "instagram", "tiktok"):
         report.links = 100 if l_count == 0 else 50
     else:
         if l_count == 1:
