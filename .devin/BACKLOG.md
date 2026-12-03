@@ -3327,7 +3327,7 @@ Resolved this pass (details inline above):
   throwaway container — verify `COMFYUI_*` env in live `.env` vs the
   ComfyUI container's actual auth (may also be rotation drift).
 
-~~## 2026-11-17 — Windows cmd/conhost popup remediation (winrun lane)~~ — DONE 2026-12-03 (feat/media-lane-split): media-gpu conc=1 keeps Wan2.2/FLUX+DMR-lock tasks, media-fast conc=2 takes auto-tag/branded-video/enhance/nextcloud-export; nothing remains on the retired `media` queue (test-enforced).
+## 2026-11-17 — Windows cmd/conhost popup remediation (winrun lane)
 - [x] Audited all 178 scheduled tasks — `popup_task_audit.ps1` reports risky=0;
       the task layer was never the flash source.
 - [x] Fresh `_popup-watch` capture identified the real sources: bare WSL→Windows
@@ -5740,6 +5740,17 @@ low-level `git/refs` updates do NOT fire PR sync events: a close/reopen
 is required for the PR head sha to refresh after an API-authored merge
 commit.
 
+## 2026-12-03 — Bluesky rotation pending rate-window (watch)
+
+- `tbaltzakis.bsky.social` revoked — stored app password invalid; rotate
+  lane (`bluesky_tool.py rotate` + `BSKY_MAIN_PASSWORD`) blocked by
+  bsky.social createSession cap (30/5min, 300/day keyed on handle+IP —
+  prior debugging sessions exhausted the daily bucket).
+- A retry loop (`/tmp/bsky_retry_loop.sh` on the office host, 10-min
+  backoff, logs to `/tmp/bsky_retry.log`) fires unattended until the
+  window refills. If still 429 after 24h: manual fallback = mint app
+  password in bsky.app settings → store via `POST /api/v1/secrets`.
+  Low priority — funnel surface only, no monetization.
 ## 2026-12-03 evening — captions v2 + lane split + organic-post rescue
 
 - PR #3012 MERGED: word-group burned captions + fp16 v1.1 Kokoro models (create_timed + phoneme-span word reconstruction).
@@ -6002,7 +6013,7 @@ Open items:
   that congested the media queue (stuck task, prefetch exhaustion — celery
   research: split long/short tasks across worker nodes). Set
   DMR_VISION_MODEL=ai/gemma3:4b-q4_K_M in .env + pulled gemma3. LEFTOVER:
-  fix the compose default in repo + consider separate fast/slow media lanes.
+  fix the compose default in repo + consider separate fast/slow media lanes. — DONE 2026-12-03: compose default fixed in #3011; lanes split in #3013 (media-gpu conc=1 renders+DMR-lock, media-fast conc=2 auto-tag/branded/enhance/nextcloud; nothing on retired `media` queue, test-enforced).
 - LEFTOVER: first automated TikTok post through the new pipeline — watch the
   next central-brain/monetization dispatch and verify end-to-end publish.
 - MERGED 2026-12-03: PR #3002 (test+integration pass). DEPLOY STEP REMAINING:
