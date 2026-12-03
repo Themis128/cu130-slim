@@ -827,7 +827,18 @@ async def _export_monetization(db: AsyncSession) -> list[dict]:
     accounts = (await db.execute(select(SocialAccount).where(SocialAccount.status == "active"))).scalars().all()
     now = datetime.now(UTC).isoformat()
     rows: list[dict] = []
+    # One gate row per real account: retired-merge leftovers can stay
+    # status='active' (meta.retired_at set) and lane reconnects can leave
+    # two rows for the same platform+username — both collapse to one here.
+    seen_accounts: set[tuple[str, str]] = set()
     for a in accounts:
+        meta = getattr(a, "meta_data", None) or {}
+        if meta.get("retired_at"):
+            continue
+        dedup_key = (a.platform, a.username or a.account_id)
+        if dedup_key in seen_accounts:
+            continue
+        seen_accounts.add(dedup_key)
         try:
             metrics = await gather_account_metrics(db, a)
         except Exception as exc:  # noqa: BLE001 — skip, don't abort the export
