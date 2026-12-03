@@ -20,7 +20,7 @@ Official docs (Context7 `/websites/developers_tiktok` or developers.tiktok.com):
 - Content Posting get-started / media transfer — `PULL_FROM_URL` needs verified domain
 - Photo posts require `PULL_FROM_URL` (domain verify mandatory)
 - Videos can use `FILE_UPLOAD` (no domain verify) or `PULL_FROM_URL`
-- `DIRECT_POST` pending — app approved 2026-09-29, but the separate Direct Post audit is **under review** (submitted 2026-09-29 via `/application/content-posting-api`). Until it clears, init returns `unaudited_client_can_only_post_to_private_accounts` and code auto-falls back to `MEDIA_UPLOAD`; per-post override stays available (`platform_specific.tiktok.publish_mode`)
+- `DIRECT_POST` pending — app approved 2026-09-29; the separate Direct Post audit lapsed to **Reapply** and was **resubmitted 2026-12-03** via `/application/content-posting-api` (console confirms "under review", TikTok quotes 2–4 weeks). Until it clears, init returns `unaudited_client_can_only_post_to_private_accounts` and code auto-falls back to `MEDIA_UPLOAD`; per-post override stays available (`platform_specific.tiktok.publish_mode`). Note the `MEDIA_UPLOAD` lane is itself capped at 5 pending inbox shares per creator per 24h (`spam_risk_too_many_pending_share`) — cancel stale drafts via `/api/v1/tiktok/accounts/{id}/publish/cancel` to free slots
 - Login Kit: `client_key`, PKCE S256, comma-separated scopes, HTTPS redirect only
 
 ### Cloudless defaults
@@ -70,8 +70,10 @@ Audit-fix helpers (Playwright Docker, under `scripts/lib/`):
 Public `DIRECT_POST` needs a **separate audit** beyond app approval — the
 "Apply" link beside the Direct Post toggle opens a 4-step wizard at
 `/application/content-posting-api`. `cp-audit-application.py` fills it;
-`--submit` finalizes (declaration checkboxes + Next). Verified submitted
-2026-09-29 → console shows **Under review** beside Direct Post.
+`--submit` finalizes (declaration checkboxes + Next). First submitted
+2026-09-29, but the application later lapsed back to **Reapply**;
+resubmitted 2026-12-03 → console shows **Under review** beside Direct Post
+(TikTok quotes a 2–4 week review).
 
 Wizard gotchas (script handles all):
 
@@ -313,7 +315,8 @@ Find the current account ID with:
 | `MEDIA_UPLOAD` | Sends video to TikTok inbox for creator to post manually | No |
 | `DIRECT_POST` | Posts directly to the creator's profile | Yes — app must be audited |
 
-**Direct Post audit: under review (submitted 2026-09-29)** — the default
+**Direct Post audit: under review (resubmitted 2026-12-03; first submission
+2026-09-29 lapsed to Reapply — expect 2–4 weeks)** — the default
 is `DIRECT_POST` with `privacy_level: PUBLIC_TO_EVERYONE` (validated
 against `creator_info`'s `privacy_level_options` at publish time). While
 the audit is pending, init returns
