@@ -201,3 +201,19 @@ docker run --rm --network cu130-db --env-file .env \
 - `db-env` — DATABASE_URL vs `social-postgres` container creds; reports
   MATCH/MISMATCH per field only (never prints secrets). Catches the
   rotated-password drift that broke the seed run.
+
+## Nurture recipient suppression
+
+`nurture_sweep` emails every `Lead` row with an address — the opt-out
+levers are `leads.meta_data` flags (`unsubscribed`, `nurture_opted_out`,
+`quiet_opted_out` — checked per-sequence in nurture_sequence.py) plus
+`funnel_persons.marketing_ok` for the funnel side. To suppress an
+address (e.g. a 550-bouncing test mailbox):
+
+    UPDATE leads SET meta_data = coalesce(meta_data,'{}'::jsonb)
+      || '{"unsubscribed":true,"nurture_opted_out":true,"quiet_opted_out":true}'::jsonb
+    WHERE email='<addr>';
+    UPDATE funnel_persons SET marketing_ok=false WHERE email='<addr>';
+
+Verified 2026-12-03 on `devin-test-audit@cloudless.gr` (stage `lost`
+still mailed until suppressed).

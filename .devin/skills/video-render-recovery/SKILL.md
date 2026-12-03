@@ -92,3 +92,19 @@ Flags: `--team-id/--user-id` (asset-only, no post), `--prompt`,
   real QA run `media-qa-jupyter` on the asset afterwards.
 - If `pending_video_task` points at a LIVE task, wait — the render is
   still legitimately in flight.
+
+## Variant: node-not-found failures (no rendered file to recover)
+
+If `posts.last_error` shows a ComfyUI node missing (e.g.
+`UnetLoaderGGUF not found`), there is no orphan mp4 — the render never
+ran. First verify the node is registered NOW (`curl comfy:8188
+/object_info/<Node>`) — failures often predate a container recreate.
+Then re-dispatch instead of recovering:
+
+    generate_video_asset_task.delay(team_id, user_id, prompt[:2000], {"model":"wan22"})
+    # then on the post row:
+    status='draft', meta.pending_video_task=<task_id>,
+    meta.video_render_dispatched_at=now()
+
+The `materialize_report_videos` sweep re-attaches the asset when the
+task completes (mirrors `report_videos.py::_redispatch_video`).

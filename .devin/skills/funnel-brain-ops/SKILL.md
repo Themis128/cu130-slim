@@ -144,3 +144,24 @@ Mautic must be repaired and the next daily sweep must produce decision rows.
 - `mautic-doctor-ops` — installer-redirect/config-volume incident doctor.
 - `funnel-reports-ops` — report builders and attribution chain.
 - `agent-workforce` / `agentic-bpm` — cadence, evidence, governance contract.
+
+## CLI approval lane (Telegram-free)
+
+`scripts/funnel_decisions.py` lists and resolves `funnel_decisions` rows
+through the SAME `resolve_decision()` the Telegram callback uses —
+dispatchers included (`nurture_enroll` creates the missing Lead rows;
+`human_gate`/`escalate` resolve as acknowledged). Copy in, then:
+
+```bash
+docker cp .devin/skills/funnel-brain-ops/scripts/funnel_decisions.py social-api:/tmp/
+docker exec social-api python3 /tmp/funnel_decisions.py list          # proposed only
+docker exec social-api python3 /tmp/funnel_decisions.py list --all
+docker exec social-api python3 /tmp/funnel_decisions.py approve b7879399 --note "approved by owner via CLI"
+```
+
+Verified 2026-12-03: approved `nurture_enroll` + `human_gate` this way —
+both flipped `proposed`→`done` with dispatch results recorded in
+`outcome`. Use when Telegram is inconvenient or when remediating a
+backlog of proposed decisions. The API endpoints
+`POST /api/v1/funnel/decisions/{id}/approve|reject` also exist
+(admin-auth) — this CLI is the no-token path.

@@ -83,3 +83,32 @@ morning batch, midday stragglers, and an evening final pass.
   skip in logs is therefore not final — the requeued copy retries after
   Redis recovers; only after 6 attempts does the watcher's daily resend
   remain the last resort.
+
+## Duplicate reports (per-team fanout) — the other half
+
+This skill's watcher covers MISSING reports; the opposite failure is the
+same report arriving N times. Root cause pattern verified 2026-12-03:
+
+Every per-team report iterates `select(Team)` and emails the configured
+mailbox once per team passing its active-account gate (daily digest:
+`connected_accounts>0 or impressions>0`; strategy brief/monetization:
+`>=1 status='active'` social_account). A second "team" with an active
+account = a second copy of every report.
+
+The DB held ~255 teams (mostly E2E junk) but only `Admin User's Team`
+emailed — because the same TikTok account
+(`-0008cAvjhaTErZRUzxvdAoPYUhtsa38lg-5`) was connected under BOTH it and
+the real `Baltzakis Themistoklis's Team` (an E2E/re-auth mis-bind created
+the row a day later).
+
+Diagnose: `scripts/report_fanout.py` — prints each team's gate inputs +
+duplicate account binds (active-only and all-status views).
+
+Fix: revoke the duplicate account row under the non-canonical team —
+team drops to 0 active accounts → both report gates skip it:
+
+    UPDATE social_accounts SET status='revoked' WHERE id='<dup row>';
+
+Alternative policy if the team itself should die: merge accounts/posts
+into the canonical team, or add a per-team report opt-out (none exists —
+gates are account-count only, as of 2026-12-03).

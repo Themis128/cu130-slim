@@ -72,3 +72,18 @@ list via `GET /Lead?select=source` on existing rows.
 
 - `check-mount-drift.sh` — diff a host file against its container copy
 - `espo-source-check.sh` — print the valid `source` enum values
+
+## N. Notebook reports crash on dangling `/notebooks/output` symlink
+**Symptom:** daily/strategy/monetization/ops-verification emails arrive
+with fallback-rendered bodies (or duplicated-looking content), papermill
+path never used.
+**Root cause (2026-12-03):** `notebook_runner.py:55` does
+`OUTPUT_DIR.mkdir(exist_ok=True)` — raises `FileExistsError` when
+`/notebooks/output` is a DANGLING symlink. The deploy bind-mount source
+(`~/cu130-slim-deploy/notebooks/output`) was a symlink pointing at the
+WSL checkout path `/home/tbaltzakis/cu130-slim/notebooks/output` — not
+mounted inside workers.
+**Fix:** replace the symlink on the HOST side of the deploy mount with a
+real dir (`rm output && mkdir output`) — propagates live, no restart.
+If Jupyter must browse worker output too, bind-mount the canonical dir
+inside the workers at the symlink target instead of symlinking.

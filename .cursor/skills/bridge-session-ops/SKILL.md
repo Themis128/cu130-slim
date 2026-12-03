@@ -67,3 +67,44 @@ selector via input+change events → clicks submit when all fields land.
 Use for Qualtrics verification forms, dev-portal request forms, or any
 unauthenticated web form — the field-map is a JSON object of
 selector->value pairs.
+
+## Credential-login runbook (verified 2026-12-03, threads.com→IG)
+
+When a platform's bridge session is logged out and cookie seeding can't
+help (`IG_COOKIES_JSON` has no `sessionid` — injection alone never
+authenticates), drive a real credential login on the bridge:
+
+```bash
+B=/tmp/bridge_sessions.py
+docker exec social-api python3 $B nav https://www.threads.com/login/
+docker exec social-api python3 $B click 'a' 'Use your Instagram account'   # SPA → IG-style form
+docker exec social-api python3 $B fill 'input[placeholder*="Username"]' <user>
+docker exec social-api python3 $B fill 'input[placeholder="Password"]' <pw>
+docker exec social-api python3 $B click 'div[role=button]:has-text("Log in")'
+# IG usually bounces to instagram.com/accounts/login (real named inputs):
+echo "$PW" | docker exec -i social-api python3 $B login <user>
+docker exec social-api python3 $B shot /tmp/shot.png && docker cp social-api:/tmp/shot.png .
+```
+
+Gotchas that cost time:
+
+- **`/session/login` helper fails on threads.com** — its inputs carry
+  `placeholder` only, no `name`/`id`. Fill via placeholder selectors.
+- **`input[type=submit]` is invisible** on Meta surfaces — the visible
+  submit is a `div[role=button]`; `:has-text("Log in")` is a SUBSTRING
+  match and hits "Log in with Instagram" first. Prefer `clickxy` on the
+  element's `getBoundingClientRect()` center (eval to compute it) — React
+  ignores synthetic `el.click()`/Enter events (`isTrusted` gate).
+- **IG saved-profile picker** (`t_baltzakis / Continue / Use another
+  profile`): click Continue → a *transient* password field appears on the
+  LEFT of the viewport (x≈368) — fill THAT one (there may be a hidden
+  `input[type=password]` decoy; verify `getBoundingClientRect().width>0`)
+  → click the adjacent "Log in" (x≈633,y≈510).
+- **Passwords**: canonical values live in `social_secrets`
+  (`secret_store.get('INSTAGRAM_PASSWORD')` inside social-api) — `.env`
+  is a mirror and CAN be stale (verified 2026-12-03: env held an old
+  password, store's `mn12qw34` was also rejected → owner checkpoint).
+  Strip quotes off .env values before filling.
+- `click`/`fill`/`clickxy`/`shot`/`login` are now bridge_sessions.py
+  commands — `fill` masks the value in output; `login` reads the
+  password from stdin.

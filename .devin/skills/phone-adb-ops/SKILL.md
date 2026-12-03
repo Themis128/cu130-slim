@@ -83,3 +83,25 @@ reboot or the wireless-debugging toggle is switched.
 - Phone battery: wireless ADB dies with doze; USB is the reliable lane
   for long sessions. Keep the cable for login/2FA flows.
 - Never commit serials/keys — `~/.android/adbkey*` stays on the host.
+
+## Termux SSH fallback (all ADB lanes dead)
+
+When net+tls+usb all refuse (wireless debugging toggled off), Termux's
+SSH daemon still answers — `~/.ssh/config` has Host blocks:
+
+    ssh -p 8022 -i ~/.ssh/id_ed25519_phone u0_a357@100.84.31.85   # tailnet
+    ssh -p 8022 -i ~/.ssh/id_ed25519_phone u0_a357@192.168.1.77   # LAN
+
+What Termux CAN do: `am start` intents, read files, run `termux-*`
+helpers. What it CANNOT do (no root, uid-gated): toggle wireless
+debugging (`settings put global adb_wifi_enabled` → SecurityException),
+`setprop service.adb.tcp.port`, `su`.
+
+To minimize the human step, pre-open the right Settings page for the
+user — verified working intents on One UI (S22+, 2026-12-03):
+
+    am start -a android.settings.APPLICATION_DEVELOPMENT_SETTINGS   # Dev options (wireless debugging lives here)
+    # NOT android.settings.WIRELESS_DEBUGGING_SETTINGS — unresolved on One UI
+
+Then the user only scrolls to "Wireless debugging" and taps. After the
+toggle, run `adb_wireless.py discover`/`connect` — the TLS port rotates.
