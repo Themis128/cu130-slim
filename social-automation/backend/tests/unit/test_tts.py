@@ -84,13 +84,16 @@ def test_ensure_models_failure_returns_false():
 def test_espeak_ok_binary_and_fallback():
     with patch.object(tts.shutil, "which", return_value="/usr/bin/espeak-ng"):
         assert tts._espeak_ok() is True
-    with patch.object(tts.shutil, "which", return_value=None):
-        # no binary — depends on espeakng_loader import, absent in test env
+    # sys.modules value None forces ImportError on import regardless of
+    # whether espeakng_loader is really installed in the test env
+    with patch.object(tts.shutil, "which", return_value=None), \
+         patch.dict(sys.modules, {"espeakng_loader": None}):
         assert tts._espeak_ok() is False
 
 
 def test_available_false_without_espeak():
-    with patch.object(tts.shutil, "which", return_value=None):
+    with patch.object(tts.shutil, "which", return_value=None), \
+         patch.dict(sys.modules, {"espeakng_loader": None}):
         assert tts.available() is False
 
 
