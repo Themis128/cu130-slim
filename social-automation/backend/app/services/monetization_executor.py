@@ -507,20 +507,36 @@ async def schedule_report_actions(
         video_only = action.format in {"video", "reel"} or platform in _VIDEO_ONLY
         media_id = None
         pending_video_task: str | None = None
+        video_pipeline: str | None = None
         if video_only:
-            # Dispatch the real video pipeline (ComfyUI Wan2.2) — the
-            # materialize_report_videos beat attaches the asset + schedules
-            # once the render lands (~15-35 min on the 8GB card).
+            # TikTok company-voice video goes through the branded slideshow
+            # pipeline (PIL + ffmpeg, zero GPU, ~1 min, vertical 9:16, ≥60s) —
+            # the LinkedIn-proven path: corporate angles + real numbers with
+            # cloudless.gr branding baked into every frame. ComfyUI Wan2.2
+            # stays the pipeline for the other video platforms.
+            use_branded = platform == "tiktok"
             try:
-                from app.worker.tasks.media import generate_video_asset_task
-
                 prompt = _media_subject(content) or action.instruction
-                res = generate_video_asset_task.delay(  # type: ignore[union-attr]
-                    str(team.id),
-                    str(owner.id) if owner else "",
-                    prompt,
-                    {"model": "wan22"},
-                )
+                if use_branded:
+                    from app.worker.tasks.media import generate_branded_video_asset_task
+
+                    res = generate_branded_video_asset_task.delay(  # type: ignore[union-attr]
+                        str(team.id),
+                        str(owner.id) if owner else "",
+                        prompt,
+                        {"platform": "tiktok", "content": content[:2500]},
+                    )
+                    video_pipeline = "branded-slideshow"
+                else:
+                    from app.worker.tasks.media import generate_video_asset_task
+
+                    res = generate_video_asset_task.delay(  # type: ignore[union-attr]
+                        str(team.id),
+                        str(owner.id) if owner else "",
+                        prompt,
+                        {"model": "wan22"},
+                    )
+                    video_pipeline = "comfyui-wan22"
                 pending_video_task = res.id
                 entry["reason"] = "video render dispatched — schedules when the asset lands"
             except Exception as exc:  # noqa: BLE001
@@ -570,6 +586,7 @@ async def schedule_report_actions(
                 "report_date": report_date,
                 "instruction": action.instruction,
                 "seo_score": seo,
+                **({"video_pipeline": video_pipeline} if video_pipeline else {}),
                 **({"pending_video_task": pending_video_task} if pending_video_task else {}),
             },
         )

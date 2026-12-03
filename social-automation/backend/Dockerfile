@@ -51,11 +51,14 @@ FROM ${PYTHON_IMAGE} AS runtime-common
 WORKDIR /app
 
 # Runtime system deps + OS security patches.
+# espeak-ng: G2P backend for Kokoro TTS narration (branded video pipeline) —
+# the pip espeakng-loader covers most cases, the system binary is belt+braces.
 RUN apt-get update && apt-get update --fix-missing && \
     apt-get install -y --no-install-recommends \
     openssl \
     poppler-utils \
     ffmpeg \
+    espeak-ng \
     && apt-get full-upgrade -y && \
     apt-get autoremove -y && \
     rm -rf /var/lib/apt/lists/*

@@ -20,7 +20,8 @@ capabilities and routing.
 |---|---|---|---|
 | Branded static image | `cloudless-carousel-pipeline` (single-slide mode) | JPG/PNG, brand-composed | DMR copy + FLUX schnell bg, seconds |
 | LinkedIn carousel PDF | `cloudless-carousel-pipeline` | Multi-slide PDF doc post | FLUX → SD img2img → compose |
-| Branded slideshow video | `branded-video-pipeline` (`scripts/gen_branded_video.py`) | MP4 H.264/yuv420p, zoom+xfade, silent AAC, faststart | ~40s, zero GPU |
+| Branded slideshow video | `app/services/branded_video.py` + `generate_branded_video_asset_task` (automated) / `branded-video-pipeline` script (manual) | MP4 H.264/yuv420p, zoom+xfade, **Kokoro TTS narration** or silent AAC, faststart, 9:16 vertical for TikTok (≥60s enforced) | ~1-2min, zero GPU |
+| TTS narration | `app/services/tts.py` (Kokoro-82M ONNX, CPU) | 24kHz wav per slide, model cached in `/app/pipeline-assets/tts/` | faster than realtime, zero GPU |
 | AI video (real motion) | ComfyUI Wan2.2 TI2V-5B via `tiktok-video-post` n8n workflow | Vertical clip (default 704x1280, ~16min render) | GPU |
 | Carousel backgrounds | ComfyUI FLUX.1-schnell GGUF → CF Workers AI fallback | Slide background images | local GPU, free |
 | Emoji/icon assets | `emoji-generator` | Unicode/styled assets for copy | instant |

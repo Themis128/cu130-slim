@@ -470,15 +470,26 @@ def _revive_video_post(post: Post, now: datetime) -> int:
     prompt = (meta.get("instruction") or post.content_text or "").strip()
     if not prompt:
         return 0
-    from app.worker.tasks.media import generate_video_asset_task
 
     try:
-        res = generate_video_asset_task.delay(  # pyright: ignore[reportCallIssue]  # untyped celery Proxy.__getattr__ unions list[str] into attrs
-            str(post.team_id),
-            str(post.user_id or ""),
-            prompt[:2000],
-            {"model": "wan22"},
-        )
+        if meta.get("video_pipeline") == "branded-slideshow":
+            from app.worker.tasks.media import generate_branded_video_asset_task
+
+            res = generate_branded_video_asset_task.delay(  # pyright: ignore[reportCallIssue]
+                str(post.team_id),
+                str(post.user_id or ""),
+                prompt[:2000],
+                {"platform": "tiktok", "content": (post.content_text or "")[:2500]},
+            )
+        else:
+            from app.worker.tasks.media import generate_video_asset_task
+
+            res = generate_video_asset_task.delay(  # pyright: ignore[reportCallIssue]  # untyped celery Proxy.__getattr__ unions list[str] into attrs
+                str(post.team_id),
+                str(post.user_id or ""),
+                prompt[:2000],
+                {"model": "wan22"},
+            )
     except Exception as exc:  # noqa: BLE001
         logger.warning("resurrect dispatch failed for post %s: %s", post.id, exc)
         return 0
