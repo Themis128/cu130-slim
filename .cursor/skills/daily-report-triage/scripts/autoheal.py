@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""autoheal.py — consolidated self-healing worker for the mail-triage
+failure classes found 2026-12-03. Idempotent, state-file backed, cron-safe.
+
+    autoheal.py             # run all probes (cron entry point)
+    autoheal.py dup-binds   # one probe only
+    autoheal.py --dry-run   # report, change nothing
+
+Probes:
+  dup-binds       same (platform, account_id) active under >1 team → revoke the
+                  rows under E2E teams (owner email @example.com). Others: alert.
+  video-stale     posts with meta.pending_video_task + video_render_dispatched_at
+                  older than 3h + empty media_ids → re-dispatch once per post
+                  (state dedupe), TG-alert if the second dispatch also dies.
+  notebook-output /notebooks/output inside social-api must be a REAL dir —
+                  a dangling symlink crashes papermill. Fix host-side fully
+                  (rm symlink, mkdir on the deploy mount source).
+  bsky-rotate     bluesky rows with dead sessions → bluesky_tool.py rotate
+                  with >=75min backoff (the PDS createSession 429 window).
+
+State: ~/.local/state/autoheal/state.json · Log line per action.
+TG alerts: best-effort via telegram-alert-ops tg_alert.py (P2 #ops).
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path("/home/tbaltzakis/cu130-slim")
+DEPLOY_NOTEBOOKS = Path("/home/tbaltzakis/cu130-slim-deploy/notebooks")
+STATE_DIR = Path.home() / ".local/state/autoheal"
+STATE = STATE_DIR / "state.json"
+TG = REPO / ".devin/skills/telegram-alert-ops/scripts/tg_alert.py"
+
+DRY = "--dry-run" in sys.argv
+
+
+def log(msg: str) -> None:
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}")
+
+
+def state() -> dict:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if STATE.exists():
+        try:
+            return json.loads(STATE.read_text())
+        except Exception:
+            pass
+    return {}
+
+
+def save_state(st: dict) -> None:
+    STATE.write_text(json.dumps(st, indent=1))
+
+
+def pg(sql: str) -> str:
+    env = {}
+    for line in (REPO / ".env").read_text().splitlines():
+        if line.startswith(("SOCIAL_POSTGRES_USER=", "SOCIAL_POSTGRES_DB=")):
+            k, v = line.split("=", 1)
+            env[k] = v
+    r = subprocess.run(
+        ["docker", "exec", "social-postgres", "psql", "-U", env["SOCIAL_POSTGRES_USER"],
+         "-d", env["SOCIAL_POSTGRES_DB"], "-tA", "-c", sql],
+        capture_output=True, text=True, timeout=40)
+    return r.stdout.strip()
+
+
+def api_exec(py: str, timeout: int = 120) -> str:
+    r = subprocess.run(["docker", "exec", "social-api", "python3", "-c", py],
+                       capture_output=True, text=True, timeout=timeout)
+    return (r.stdout + r.stderr).strip()
+
+
+def tg(text: str) -> None:
+    if DRY or not TG.exists():
+        return
+    subprocess.run(["python3", str(TG), "ops", text[:400]],
+                   capture_output=True, timeout=30)
+
+
+# --- probes -----------------------------------------------------------------
+
+def dup_binds(dry: bool) -> int:
+    rows = pg("""
+SELECT sa.id, sa.platform, t.name, u.email
+FROM social_accounts sa
+JOIN teams t ON t.id=sa.team_id
+JOIN users u ON u.id=t.owner_id
+WHERE sa.status='active' AND (sa.platform, sa.account_id) IN (
+  SELECT platform, account_id FROM social_accounts WHERE status='active'
+  GROUP BY platform, account_id HAVING count(DISTINCT team_id) > 1)
+ORDER BY sa.platform;""")
+    if not rows:
+        return 0
+    actions = 0
+    e2e = [r.split("|") for r in rows.splitlines() if r.endswith("@example.com")]
+    other = len(rows.splitlines()) - len(e2e)
+    for rid, platform, team, _email in (r for r in e2e if len(r) == 4):
+        log(f"dup-bind: {platform} on E2E team {team!r} — revoking {rid[:8]}")
+        if not dry:
+            pg(f"UPDATE social_accounts SET status='revoked', updated_at=now() WHERE id='{rid}';")
+        actions += 1
+    if other:
+        tg(f"autoheal dup-binds: {other} duplicate account rows under NON-E2E teams — needs a human decision (report_fanout.py)")
+    elif actions:
+        tg(f"autoheal dup-binds: revoked {actions} duplicate account rows on E2E teams — duplicate report emails stop tomorrow")
+    return actions
+
+
+def video_stale(dry: bool, st: dict) -> int:
+    rows = pg("""
+SELECT left(id::text,8), team_id, left(meta_data->>'video_render_dispatched_at',19)
+FROM posts
+WHERE status='draft' AND meta_data ? 'pending_video_task'
+  AND coalesce(array_length(media_ids,1),0)=0
+  AND (meta_data->>'video_render_dispatched_at')::timestamptz < now() - interval '3 hours';""")
+    if not rows:
+        return 0
+    redispatched = st.setdefault("video_redispatched", {})
+    actions = 0
+    for line in rows.splitlines():
+        parts = line.split("|")
+        if len(parts) < 3:
+            continue
+        pid8, team_id, _ts = parts
+        if pid8 in redispatched:
+            tg(f"autoheal video: post {pid8} still empty after re-dispatch — investigate ComfyUI/render worker")
+            redispatched.pop(pid8)  # alert once per post
+            continue
+        log(f"video-stale: re-dispatching render for {pid8}")
+        if not dry:
+            api_exec(f"""
+import uuid
+from app.worker.tasks.avatar_video import generate_video_asset_task
+t = generate_video_asset_task.delay(uuid.UUID('{team_id}'), None, 'retry', {{'model':'wan22'}})
+print(t.id)""")
+            pg(f"""UPDATE posts SET meta_data = meta_data || jsonb_build_object(
+  'video_render_dispatched_at', now()::text) WHERE id::text LIKE '{pid8}%';""")
+        redispatched[pid8] = time.time()
+        actions += 1
+    return actions
+
+
+def notebook_output(dry: bool) -> int:
+    out = subprocess.run(
+        ["docker", "exec", "social-api", "python3", "-c",
+         "import os; p='/notebooks/output'; print('ok' if os.path.isdir(p) and not os.path.islink(p) else ('symlink' if os.path.islink(p) else 'missing'))"],
+        capture_output=True, text=True, timeout=20).stdout.strip()
+    if out == "ok":
+        return 0
+    log(f"notebook-output: /notebooks/output is {out} — fixing host side")
+    target = DEPLOY_NOTEBOOKS / "output"
+    if not dry:
+        if target.is_symlink() or target.exists():
+            target.unlink() if target.is_symlink() else None
+        target.mkdir(exist_ok=True)
+    tg(f"autoheal: /notebooks/output was {out} inside workers (papermill crash) — replaced with a real dir")
+    return 1
+
+
+def bsky_rotate(dry: bool, st: dict) -> int:
+    dead = pg("SELECT count(*) FROM social_accounts WHERE platform='bluesky' AND status='revoked';")
+    if dead in ("", "0"):
+        return 0
+    last = st.get("bsky_rotate_at", 0)
+    if time.time() - last < 75 * 60:
+        log("bsky-rotate: backoff window (75min) not elapsed")
+        return 0
+    log("bsky-rotate: attempting app-password rotation")
+    actions = 0
+    if not dry:
+        st["bsky_rotate_at"] = time.time()
+        env = dict(os.environ)
+        for line in (REPO / ".env").read_text().splitlines():
+            if line.startswith("BSKY_MAIN_PASSWORD="):
+                env["BSKY_MAIN_PASSWORD"] = line.split("=", 1)[1]
+        r = subprocess.run(
+            ["docker", "exec", "-e", f"BSKY_MAIN_PASSWORD={env.get('BSKY_MAIN_PASSWORD','')}",
+             "social-api", "python3", "/app/scripts/bluesky_tool.py", "rotate"],
+            capture_output=True, text=True, timeout=90)
+        tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
+        if r.returncode == 0:
+            tg("autoheal bsky: app password rotated — bluesky lane healing")
+            actions = 1
+        elif "429" in tail[0]:
+            log("bsky-rotate: still 429 — next attempt in 75min")
+        else:
+            tg(f"autoheal bsky rotate failed: {tail[0][:200]}")
+    return actions
+
+
+def main() -> int:
+    only = next((a for a in sys.argv[1:] if not a.startswith("--")), None)
+    st = state()
+    probes = {
+        "dup-binds": lambda: dup_binds(DRY),
+        "video-stale": lambda: video_stale(DRY, st),
+        "notebook-output": lambda: notebook_output(DRY),
+        "bsky-rotate": lambda: bsky_rotate(DRY, st),
+    }
+    total = 0
+    for name, fn in probes.items():
+        if only and name != only:
+            continue
+        try:
+            total += fn()
+        except Exception as exc:
+            log(f"{name}: ERROR {exc}")
+    if not DRY:
+        save_state(st)
+    log(f"done — {total} action(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
