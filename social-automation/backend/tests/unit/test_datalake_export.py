@@ -1059,3 +1059,69 @@ def test_export_monetization_funnel_only(monkeypatch):
     assert rows[0]["program"] is None
     assert rows[0]["role"] == mon.FUNNEL_ONLY["linkedin"]
     assert rows[0]["criteria"] == []
+
+def test_export_monetization_skips_retired_and_dedupes(monkeypatch):
+    import app.services.monetization as mon
+
+    retired = _acct(platform="tiktok", username="gone", meta_data={"retired_at": "2026-12-01"})
+    first = _acct(platform="tiktok", username="cloudless")
+    dupe = _acct(platform="tiktok", username="cloudless")
+    other = _acct(platform="tiktok", username="cloudless2")
+    db = _OneExecDB(_Scalars([retired, first, dupe, other]))
+
+    calls = []
+
+    async def _metrics(db_, a):
+        calls.append(a)
+        return {"followers": 10, "gain_per_day": 0.0}
+
+    monkeypatch.setattr(mon, "gather_account_metrics", _metrics)
+    monkeypatch.setattr(mon, "evaluate_program", lambda *a, **k: None)
+
+    rows = _run(de._export_monetization(db))
+    assert calls == [first, other]
+    assert [r["account_id"] for r in rows] == [str(first.id), str(other.id)]
+    assert all(r["platform"] == "tiktok" for r in rows)
+
+
+def test_export_monetization_dedup_key_falls_back_to_account_id(monkeypatch):
+    import app.services.monetization as mon
+
+    first = _acct(platform="x", username=None, account_id="tw-1")
+    dupe = _acct(platform="x", username=None, account_id="tw-1")
+    db = _OneExecDB(_Scalars([first, dupe]))
+
+    calls = []
+
+    async def _metrics(db_, a):
+        calls.append(a)
+        return {}
+
+    monkeypatch.setattr(mon, "gather_account_metrics", _metrics)
+    monkeypatch.setattr(mon, "evaluate_program", lambda *a, **k: None)
+
+    rows = _run(de._export_monetization(db))
+    assert calls == [first]
+    assert len(rows) == 1
+    assert rows[0]["account_id"] == str(first.id)
+
+
+def test_export_monetization_keeps_retired_flag_false(monkeypatch):
+    import app.services.monetization as mon
+
+    acct = _acct(platform="instagram", username="ig", meta_data={"retired_at": None})
+    db = _OneExecDB(_Scalars([acct]))
+
+    calls = []
+
+    async def _metrics(db_, a):
+        calls.append(a)
+        return {"followers": 1}
+
+    monkeypatch.setattr(mon, "gather_account_metrics", _metrics)
+    monkeypatch.setattr(mon, "evaluate_program", lambda *a, **k: None)
+
+    rows = _run(de._export_monetization(db))
+    assert calls == [acct]
+    assert len(rows) == 1
+
