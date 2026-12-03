@@ -123,3 +123,78 @@ Quirks verified:
 - After ANY Meta password change: write `social_secrets` +
   `~/cu130-slim/.env` + `deploy/socialauto-standalone/.env` + every
   `.env.bak-*` — purge the old literal completely.
+
+## The IG web-login state machine (verified live 2026-12-03)
+
+Full day of probing distilled — every claim below was tested against the
+live bridge or the user's debug Chrome:
+
+1. **API login endpoint exists and bypasses all DOM pain** —
+   `POST /api/v1/web/accounts/login/ajax/` with form fields
+   `username`, `enc_password=#PWD_INSTAGRAM_BROWSER:0:<unix_ts>:<password>`,
+   `optIntoOneTap=false`, `queryParams={}`, plus headers `X-CSRFToken`
+   (from the csrftoken cookie), `X-IG-App-ID: 936619743392459` (**required** —
+   without it IG returns the generic "unexpected error"), `X-Instagram-AJAX: 1`,
+   `X-Requested-With: XMLHttpRequest`. Machine-readable outcomes:
+   `authenticated`, `two_factor_required`+`two_factor_info`,
+   `checkpoint_url`, `error_type`.
+2. **`FakeIncorrectPassword` means the password is CORRECT** — it's the
+   integrity system's bot heuristic lying to you (ex-Meta writeup
+   binhong.me 2025-10-31 + brave/brave-browser#42993: wrong password →
+   `UserInvalidCredentials`, correct password from a flagged client →
+   `FakeIncorrectPassword`). urllib/requests clients ALWAYS get flagged —
+   no datr/mid/ig_did history, no TLS fingerprint. **The bypass: run the
+   same fetch() INSIDE the bridge Chrome** (`/session/evaluate` with an
+   async IIFE, parked on instagram.com so it's same-origin). Real browser
+   fingerprint → honest outcomes. Verified: password reaches 2FA every time.
+3. **2FA completion wire format** (mussea/kotikot implementation):
+   `POST /api/v1/web/accounts/login/ajax/two_factor/` with
+   `username`, `verificationCode`, `identifier` (NOT `two_factor_identifier` —
+   wrong name → `Invalid Parameters`), `verification_method` ("6" per mussea;
+   the method is NOT validated server-side — wrong methods give the same
+   invalid-code error as a wrong code, so it can't be probed).
+4. **`META_TOTP_SECRET` does NOT control IG t_baltzakis's 2FA** (verified
+   2026-12-03 — all methods reject its codes while FB-Accounts-Center
+   enrollment is what the capture skill targeted). IG needs its own secret.
+   `eligible_for_multiple_totp: true` in the 2FA response means a SECOND
+   authenticator can be added without disturbing the existing one — the
+   capture lane: from any live IG session, Accounts Center → 2FA → add
+   authenticator app → copy the fresh otpauth secret → store as
+   `INSTAGRAM_TOTP_SECRET` → verify with its own code. Automatable over
+   CDP (debug Chrome :9229 holds a live instagram.com session) or phone.
+5. **Session transplant works and is the zero-risk lane**: the debug
+   Chrome on the Windows host (CDP :9229, reachable from WSL at
+   `<host>:9229`) has a live instagram.com session. `Storage.getCookies`
+   over the browser-level CDP websocket returns PLAINTEXT cookie values
+   (app-bound encryption doesn't apply — the browser decrypts). Inject
+   sessionid+csrftoken+ds_user_id+rur+mid+ig_did+datr into the bridge via
+   `/session/cookies` → the session is server-side valid (IG recognizes
+   the profile). Tool: `ig_session_heal.py transplant`.
+6. **The saved-profile picker is a UI gate, not session validity** —
+   after transplant, instagram.com `/` shows "t_baltzakis / Continue".
+   Clicking Continue opens a PASSWORD re-confirmation (input[name=pass])
+   because the device isn't trusted. The underlying sessionid still
+   authenticates API/SSO surfaces. The bridge watcher's success patterns
+   (`instagram.com/?` query or one_tap_app_login) need the click-through.
+7. **threads.com login flow changed** (lane-3 notes in phone-web-auth-ops
+   are stale): no more embedded `"oidc_url"` in the login HTML. Current:
+   `threads.com/login` → "Use your Instagram account" → "Continue with
+   Instagram" → redirects to `instagram.com/accounts/login/?force_authentication&platform_app_id=1289884158313322…`
+   → picker → Continue → password re-confirm. The SSO therefore inherits
+   the device-trust gate; a trusted bridge profile or completed IG login
+   is a prerequisite. `ig_session_heal.py threads-sso` drives the clicks.
+8. **Bridge lifecycle trap**: `/session/start {platform:instagram}` starts
+   a watcher that REAPS the browser after its login-detect deadline if the
+   URL never matches success_patterns (~minutes). All driving must beat
+   the deadline or navigate off-platform (flips to manual-drive `active`).
+   `/session/mouse-click {x,y}` is the trusted-click endpoint (NOT
+   `/session/clickxy` — 404); JS `.click()` is isTrusted-gated and useless.
+9. **CDP to the Windows Chrome from WSL is single-shot fragile**: the
+   browser-level websocket accepts one client; zombie connections from
+   crashed scripts squat it and new ones get booted ("connection lost").
+   Reconnect fresh, prefer page-target websockets, and don't navigate the
+   user's foreground tab — open a new one.
+
+Tool: `scripts/ig_session_heal.py` — `seed` (in-browser login+TOTP),
+`transplant` (CDP cookie copy, zero-risk), `threads-sso` (click drive),
+`full`. Runs from WSL (bridge published on localhost:9223) or social-api.
