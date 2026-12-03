@@ -5916,3 +5916,26 @@ Open items:
   Looks like an expired/exhausted NVIDIA or worker-secret key; refresh
   the POSTIZ AI proxy upstream credential and rerun.
 
+
+## 2026-12-03 — devin-mcp-oauth-ops + platform `gmail` MCP OAuth seed
+
+- [x] `devin mcp login gmail` root-caused: CLI advertises
+  `redirect_uri=http://localhost:8765/callback` → Google
+  `redirect_uri_mismatch` (web-type client `252848180858-…tc4rq6`,
+  project `credentials-462313` — only *registered* URIs pass; patching
+  the binary to 127.0.0.1 did NOT help).
+- [x] Built `.devin/skills/devin-mcp-oauth-ops/` + `.cursor` mirror
+  (PR #2998): `scripts/mcp_oauth_seed.py` runs the consent against the
+  registered `http://localhost:50000/auth/callback` on the CDP debug
+  Chrome (chooser → unverified-app Advanced→unsafe → granular scope
+  checkboxes → code → token) and writes the CLI store at
+  `~/.local/share/devin/mcp/oauth/<sha256(name+url)[:16]>.json`.
+- [x] Seeded `gmail` → `b43dc363c54b1977.json`; verified: tools/list 30
+  tools over HTTP, gmail.googleapis.com labels live.
+- [ ] leftover: in-session `mcp_call_tool gmail` still "Failed to
+  connect" — the running IDE's bridge caches the dead connection from
+  before the seed; the token itself works. Should pick up on next
+  session/MCP reconnect. If it still fails, check the plugin's expected
+  client_id (store writes ours; CLI may validate against its own).
+- [ ] optional durable fix: register `http://localhost:8765/callback` on
+  the OAuth client in console → stock `devin mcp login gmail` works.
