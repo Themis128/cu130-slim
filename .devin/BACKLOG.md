@@ -5751,6 +5751,23 @@ commit.
   window refills. If still 429 after 24h: manual fallback = mint app
   password in bsky.app settings → store via `POST /api/v1/secrets`.
   Low priority — funnel surface only, no monetization.
+## 2026-12-03 late evening — lane split live, cadence cap shipped
+
+- PRs #3013/#3015/#3016/#3018 MERGED. Lane split verified live: media-fast worker
+  created manually (pr-land-watch had declined on fresh-session file mods — its
+  decline log line is the signal if a new service ever looks missing after a merge);
+  queues draining (media len 0 — nothing stranded on the retired queue).
+- PR #3014 closed as superseded — dirty-tree snapshot; unique bluesky entry rebuilt in #3018.
+- PR #3019 (TikTok daily cap, auto-merge armed): 2 posts/Athens-day/account,
+  TIKTOK_DAILY_POST_CAP env override. Research: spam_risk_too_many_posts = daily API
+  post cap (~15/day typical but varies per creator, shared across all clients — new
+  accounts trip it far earlier).
+- REMAINING WATCH: Dec 4 16:00 UTC publish of post 2afcf4a5 with captioned branded
+  asset a661e4c1 — first true organic validation. Also: TikTok client is likely
+  UNAUDITED — posts may land SELF_ONLY/private-only per TikTok Sharing Guidelines;
+  check visibility on the Dec 4 publish and consider the Direct Post audit lane
+  (tiktok-console-ops) if so.
+
 ## 2026-12-03 evening — captions v2 + lane split + organic-post rescue
 
 - PR #3012 MERGED: word-group burned captions + fp16 v1.1 Kokoro models (create_timed + phoneme-span word reconstruction).
