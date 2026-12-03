@@ -5845,3 +5845,48 @@ scopes, naive timestamps, `expires_in`, assigned-account dedup, code-exchange
 fallback, `preferred_username` state, `_facebook_token_scopes` introspection,
 and the dict-picture avatar branch). Auto-merge landed the squash merge at
 2026-12-03 00:56 UTC; all three repos have zero open PRs.
+
+## 2026-12-03 — morning-mail triage + remediation (Devin)
+
+Triaged ~40 report mails to `tbaltzakis@cloudless.gr` and fixed the real
+issues found. Landed/verified:
+
+- 4 ComfyUI video renders (`UnetLoaderGGUF not found`) re-dispatched —
+  posts 63b2aae7/aececc84/e9b3ddfd/f9121eca, `meta.pending_video_task`
+  armed; node was already healthy post-recreate.
+- Stuck TikTok `SEND_TO_USER_INBOX` draft cancelled (post 1e844195,
+  `v_inbox_file~v2.77147882`); 3 × 429-failed `publish_queue` rows reset
+  to pending via `scripts/publish_queue.py reset`.
+- Funnel brain verified healthy — 3 decisions for 2026-12-03 (created
+  07:47 EET, delayed beat tick after celery-beat restarted 11:51 EET);
+  `nurture_enroll` + `human_gate` await user's Telegram approval.
+- `devin-test-audit@cloudless.gr` suppressed — `leads.meta_data`
+  `{unsubscribed, nurture_opted_out, quiet_opted_out}=true` +
+  `funnel_persons.marketing_ok=false`. Bounces should stop.
+- Duplicate notebook reports root-caused: `/notebooks/output` was a
+  dangling symlink → `/home/tbaltzakis/cu130-slim/notebooks/output` (WSL
+  path not mounted in workers) crashing papermill at
+  `notebook_runner.py:55`. Replaced with a real dir in
+  `~/cu130-slim-deploy/notebooks/` — verified `mkdir` OK in-container.
+  NB: the ×2 emails themselves are per-team fanout (Baltzakis + Admin
+  teams → same mailbox), not a send bug.
+
+Open items:
+- [ ] watch: confirm the 4 video renders attach on the next
+  `materialize_report_videos` sweep (~40 min GPU per render).
+- [ ] decide: merge `Admin User's Team` (2 accts/12 posts) into
+  `Baltzakis Themistoklis's Team` or suppress its report sender to stop
+  duplicate report emails. DB has ~255 teams, mostly E2E junk.
+- [ ] human: enable wireless debugging on the S22+ (or USB
+  `adb tcpip 5555`) — ADB lane down ~20h, blocks whatsapp re-auth +
+  IG engagement. Termux SSH works (port 8022, `id_ed25519_phone`) but
+  uid can't toggle it; no root.
+- [ ] human: tap Telegram approval for `nurture_enroll` + `human_gate`
+  funnel decisions.
+- [ ] human/decide: bluesky + threads + whatsapp `social_accounts` still
+  `revoked` — bluesky hit 429 on token refresh, threads lane armed,
+  whatsapp blocked on the phone ADB item above.
+- [ ] OMV (github-omv): uptime 2d — the 05:45 "auto-reboot done" mail
+  did NOT reboot the box; kernel update still pending. "120 system
+  errors/24h" = monit loadavg resource alerts (load 25–29 under GPU
+  work), benign.
