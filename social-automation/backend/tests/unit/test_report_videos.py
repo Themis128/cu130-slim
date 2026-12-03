@@ -458,3 +458,83 @@ def test_dispatched_at_aware_recent_is_pending():
     )
     out = _task([p], res=_Res(ready=False))
     assert out["pending"] == 1
+
+
+def test_redispatch_tiktok_untagged_defaults_to_branded():
+    """Pre-merge posts carry no video_pipeline tag — a TikTok target must
+    default to the branded pipeline, never Wan2.2 (3s < 60s floor)."""
+    p = _post(content_text="tiktok post", meta_data={"pending_video_task": "t"})
+    p.team_id = uuid.uuid4()
+    p.user_id = uuid.uuid4()
+    with patch("app.worker.tasks.media.generate_branded_video_asset_task") as g:
+        g.delay.return_value = SimpleNamespace(id="task-b")
+        assert RV._redispatch_video(p, p.meta_data, {"tiktok"}) == "task-b"
+    assert g.delay.call_args[0][2] == "tiktok post"
+
+
+def test_redispatch_untagged_non_tiktok_stays_wan22():
+    p = _post(content_text="insta reel", meta_data={"pending_video_task": "t"})
+    p.team_id = uuid.uuid4()
+    p.user_id = uuid.uuid4()
+    with patch("app.worker.tasks.media.generate_video_asset_task") as g:
+        g.delay.return_value = SimpleNamespace(id="task-w")
+        assert RV._redispatch_video(p, p.meta_data, {"instagram"}) == "task-w"
+
+
+def test_redispatch_untagged_no_platform_info_stays_wan22():
+    p = _post(content_text="some video", meta_data={"pending_video_task": "t"})
+    p.team_id = uuid.uuid4()
+    p.user_id = uuid.uuid4()
+    with patch("app.worker.tasks.media.generate_video_asset_task") as g:
+        g.delay.return_value = SimpleNamespace(id="task-w2")
+        assert RV._redispatch_video(p, p.meta_data, set()) == "task-w2"
+        assert RV._redispatch_video(p, p.meta_data, None) == "task-w2"
+
+
+def test_redispatch_explicit_wan22_tag_respected_for_tiktok():
+    p = _post(content_text="x", meta_data={"video_pipeline": "comfyui-wan22"})
+    p.team_id = uuid.uuid4()
+    p.user_id = uuid.uuid4()
+    with patch("app.worker.tasks.media.generate_video_asset_task") as g:
+        g.delay.return_value = SimpleNamespace(id="task-w3")
+        assert RV._redispatch_video(p, p.meta_data, {"tiktok"}) == "task-w3"
+
+
+def test_redispatch_explicit_branded_tag_respected():
+    p = _post(content_text="x", meta_data={"video_pipeline": "branded-slideshow"})
+    p.team_id = uuid.uuid4()
+    p.user_id = uuid.uuid4()
+    with patch("app.worker.tasks.media.generate_branded_video_asset_task") as g:
+        g.delay.return_value = SimpleNamespace(id="task-b2")
+        assert RV._redispatch_video(p, p.meta_data, {"tiktok"}) == "task-b2"
+
+
+def test_post_target_platforms_resolution():
+    class FakeScalars:
+        def all(self):
+            return ["tiktok", "TikTok"]
+
+    class FakeResult:
+        def scalars(self):
+            return FakeScalars()
+
+    fake_db = MagicMock()
+    fake_db.execute = AsyncMock(return_value=FakeResult())
+
+    @asynccontextmanager
+    async def fake_cm():
+        yield fake_db
+
+    async def run():
+        with patch.object(RV, "task_session", fake_cm):
+            return await RV._post_target_platforms(uuid.uuid4())
+
+    assert asyncio.run(run()) == {"tiktok"}
+
+
+def test_post_target_platforms_error_returns_empty():
+    async def run():
+        with patch.object(RV, "task_session", side_effect=RuntimeError("db down")):
+            return await RV._post_target_platforms(uuid.uuid4())
+
+    assert asyncio.run(run()) == set()

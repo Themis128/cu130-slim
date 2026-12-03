@@ -85,14 +85,39 @@ _REPORT_SOURCES = {
 }
 
 
-def _redispatch_video(post: Post, meta: dict) -> str | None:
+async def _post_target_platforms(post_id) -> set[str]:
+    """Platforms of the social accounts this post targets."""
+    from app.models.content import PostTarget
+    from app.models.social_account import SocialAccount
+
+    try:
+        async with task_session() as db:
+            rows = (
+                await db.execute(
+                    select(SocialAccount.platform)
+                    .join(PostTarget, PostTarget.social_account_id == SocialAccount.id)
+                    .where(PostTarget.post_id == post_id)
+                )
+            ).scalars().all()
+        return {str(p).lower() for p in rows if p}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def _redispatch_video(post: Post, meta: dict, target_platforms: set[str] | None = None) -> str | None:
     """Re-dispatch the render for a failed/timed-out post — same pipeline the
     original dispatch used (branded-slideshow for TikTok company video,
-    ComfyUI Wan2.2 elsewhere)."""
+    ComfyUI Wan2.2 elsewhere). Posts dispatched before the pipeline tag
+    existed carry no ``video_pipeline`` key — for those, a TikTok target
+    defaults to branded: Wan2.2 renders are 3s at 704x1280, far under the
+    60s TikTok floor, so re-rendering them is guaranteed waste."""
     prompt = (meta.get("instruction") or post.content_text or "").strip()
     if not prompt:
         return None
-    if meta.get("video_pipeline") == "branded-slideshow":
+    use_branded = meta.get("video_pipeline") == "branded-slideshow" or (
+        not meta.get("video_pipeline") and bool(target_platforms) and "tiktok" in (target_platforms or set())
+    )
+    if use_branded:
         from app.worker.tasks.media import generate_branded_video_asset_task
 
         res = generate_branded_video_asset_task.delay(  # type: ignore[union-attr]
@@ -167,7 +192,8 @@ def materialize_report_videos() -> dict:
                 counter_key, counter_val = "video_render_attempts", attempts + 1
             if budget_left and within_window:
                 try:
-                    new_task = _redispatch_video(post, meta)
+                    target_platforms = await _post_target_platforms(post.id)
+                    new_task = _redispatch_video(post, meta, target_platforms)
                 except Exception as exc:  # noqa: BLE001
                     new_task = None
                     logger.warning("video re-dispatch failed for post %s: %s", post.id, str(exc)[:120])
