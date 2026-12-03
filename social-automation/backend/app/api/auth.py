@@ -2265,7 +2265,7 @@ async def instagram_unified_authorize(
 
     state_payload = {"t": str(team_id), "p": "instagram-unified"}
     if preferred_username:
-        state_payload["u"] = preferred_username.lstrip("@")
+        state_payload["u"] = preferred_username.lstrip("@").lower()
     state_b64 = sign_oauth_state(state_payload)
     try:
         return {"authorization_url": build_ig_unified_authorization_url(settings, state=state_b64)}
