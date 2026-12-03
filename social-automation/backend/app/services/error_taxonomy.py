@@ -42,6 +42,10 @@ _TERMINAL_PATTERNS: tuple[str, ...] = (
     "account not connected",
     "token decrypt failed",
     "reauth",
+    # platform anti-abuse capacity gates — retrying refills the scarce
+    # resource (e.g. TikTok's 5 pending inbox shares/24h): each successful
+    # init creates another pending share, self-sustaining the cap
+    "spam_risk",
     # deterministic content/media rejections
     "only photo or video",
     "9004",

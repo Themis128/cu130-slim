@@ -28,6 +28,9 @@ def test_deterministic_rejections_are_terminal() -> None:
         "Unsupported platform",
         "url_ownership_unverified",
         "Instagram media URL preflight failed",
+        'TikTok API error 400: {"error":{"code":"spam_risk_too_many_pending_share"}}',
+        "spam_risk_too_many_posts",
+        "spam_risk_user_banned_from_posting",
     ):
         assert classify_publish_error(err) == TERMINAL, err
 
