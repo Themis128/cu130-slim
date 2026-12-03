@@ -198,3 +198,26 @@ live bridge or the user's debug Chrome:
 Tool: `scripts/ig_session_heal.py` — `seed` (in-browser login+TOTP),
 `transplant` (CDP cookie copy, zero-risk), `threads-sso` (click drive),
 `full`. Runs from WSL (bridge published on localhost:9223) or social-api.
+
+## End-state verified 2026-12-03 evening
+
+- `META_BACKUP_CODES` (5×8-digit) are REJECTED at IG 2FA — they belong to
+  the FB-side enrollment, same as META_TOTP_SECRET. Nothing in the secret
+  store today satisfies IG t_baltzakis 2FA.
+- The debug Chrome :9333 instagram.com session is DEAD (login wall on /,
+  Accounts Center redirects to login). Transplanting it copies a dead
+  session — the picker appearance is cookie-hint theater, not validity.
+  Real CDP endpoint Windows-side is 127.0.0.1:9333 — :9229 is the WSL-side
+  relay and websockets through it drop (zombie-client squatting). ALWAYS
+  drive Windows-side via winrun for stability.
+- Ajax login inside the debug Chrome gets FakeIncorrectPassword — browsers
+  carrying dead/invalidated sessions look like credential stuffers. The
+  clean bridge browser is the honest lane.
+- account_recovery_send_ajax is checkpoint-gated (anti-abuse) — the
+  passwordless recovery lane is not automatable headless.
+- IRREDUCIBLE INPUT: one IG-t_baltzakis 2FA factor. Either (a) phone ADB
+  back → scripted Accounts Center backup-code/TOTP capture from the logged-
+  in app, or (b) one manual web login anywhere → then capture TOTP via the
+  documented enrollment drive. Everything downstream is automated.
+- threads t_baltzakis row healed independently 2026-12-03 (verify-only:
+  no re-auth needed) — the chain stands ready for the next death.

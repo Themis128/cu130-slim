@@ -111,3 +111,13 @@ without `verificationPhone` + `verificationCode`.
   BOTH session attempts — it is NOT transient-second; the window lasts
   ~30-60 min. Don't hammer rotate — retry once later. Verified
   2026-12-03: 401 session + 429 on both session and rotate.
+
+## createSession rate caps (verified 2026-12-03)
+
+The PDS throttles createSession at TWO levels: ~30/5min AND ~300/day per
+IP+handle. A revoked-account heal loop that rotates every 75min burns the
+daily cap and 429s for the rest of the day — observed live: 10h of spaced
+retries all 429. Correct pattern: (a) once a session exists, REUSE it
+(access JWT ~2h, refresh JWT ~90 days — refresh, don't re-login); (b) if
+revoked, rotate at most a few times per day; (c) the autoheal bsky-rotate
+probe self-recovers once the daily window resets — do not hammer manually.
