@@ -5979,5 +5979,21 @@ Open items:
   containers have them hot-installed (lost on recreate until rebuild+deploy).
 - LEFTOVER: word-by-word burned captions (Whisper-timed) — v2 enhancement;
   slides already carry on-screen text so not blocking.
+- DONE 2026-12-03 (same session): end-to-end verified TWICE — inline chain AND
+  the real celery path (task bdc5a1a9 → media queue → asset f3f1c41a: 62s,
+  1080x1920, 10 slides). CI diff-coverage gate fixed (44 tests, 100% on both
+  new modules). TTS latch flaw found via the silent celery video + fixed
+  (throttled retry, TTS_INIT_RETRY_S=300).
+- DONE 2026-12-03: DMR fully restored — ai/qwen3:8b-q4_K_M (977s pull),
+  ai/smollm2, ai/nomic-embed-text-v1.5, hf.co/Qwen/Qwen3-Embedding-0.6B-GGUF
+  pulled via POST /models/create (the endpoint is /models/create NOT /models;
+  307-to-/models/ is a dead end; consume the whole stream or the pull dies
+  mid-download). smollm2 + qwen3 inference verified live.
+- VISION: compose default DMR_VISION_MODEL=ai/qwen3-vl NEVER WORKED — the hub
+  repo only has 235B tags, no small/latest. This caused the auto_tag 404 loop
+  that congested the media queue (stuck task, prefetch exhaustion — celery
+  research: split long/short tasks across worker nodes). Set
+  DMR_VISION_MODEL=ai/gemma3:4b-q4_K_M in .env + pulled gemma3. LEFTOVER:
+  fix the compose default in repo + consider separate fast/slow media lanes.
 - LEFTOVER: first automated TikTok post through the new pipeline — watch the
   next central-brain/monetization dispatch and verify end-to-end publish.
