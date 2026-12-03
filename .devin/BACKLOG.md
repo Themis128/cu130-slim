@@ -5890,3 +5890,29 @@ Open items:
   did NOT reboot the box; kernel update still pending. "120 system
   errors/24h" = monit loadavg resource alerts (load 25–29 under GPU
   work), benign.
+
+## 2026-12-03 — PR sweep session (devin-sweeper)
+
+- cu130-slim: PR #2992 merged (datalake-export monetization dedup) after
+  a Trivy social-frontend infra flake — mirror.gcr.io 429 on the
+  node:22-alpine pull; job rerun cleared it. codecov/patch flagged 75%
+  diff coverage, so follow-up PR #2994 merged three unit tests covering
+  the retired_at skip, platform+username dedup, and the
+  username→account_id fallback key in `_export_monetization`.
+- cloudless.gr: PR #2520 merged after fixing + resolving 3 Sentry review
+  threads — `getTestimonialsUncached` now throws transient AppFlowy
+  failures so `unstable_cache` never pins `[]` for the 300s revalidate
+  window (the exported wrapper degrades to `[]` fresh per call, keeping
+  the hide-on-empty contract), and `isDirectOrigin` now excludes the
+  canonical public hosts so a mirrored X-Forwarded-Host can never
+  noindex production traffic.
+- devoptimizer: PR #203 merged (dependabot cross-spawn 7.0.6→7.1.2,
+  all checks green at merge time).
+
+Open items:
+- [ ] watch/human: cloudless.gr "Playwright full coverage (live D1)"
+  fails consistently (non-required) — postiz-ai-proxy spec expects
+  {200,503} but the live NVIDIA upstream returns 403 on every retry.
+  Looks like an expired/exhausted NVIDIA or worker-secret key; refresh
+  the POSTIZ AI proxy upstream credential and rerun.
+
