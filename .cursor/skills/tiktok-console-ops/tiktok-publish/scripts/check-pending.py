@@ -79,5 +79,5 @@ asyncio.run(main())
 '''
 
 sys.exit(subprocess.run(
-    ["docker", "compose", "exec", "-T", "social-api",
+    ["docker", "exec", "social-api",
      "python3", "-c", POLL_PY], cwd=repo_root()).returncode)
