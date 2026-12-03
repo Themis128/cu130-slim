@@ -248,6 +248,12 @@ celery_app.conf.update(
             "soft_time_limit": 2700,
             "time_limit": 3000,
         },
+        # Branded slideshow video: PIL + ffmpeg, zero GPU — seconds-to-minutes,
+        # not a Wan2.2-class render. Tight budget is correct here.
+        "app.worker.tasks.media.generate_branded_video_asset_task": {
+            "soft_time_limit": 600,
+            "time_limit": 720,
+        },
         "app.worker.tasks.media_enhance.batch_enhance_task": {
             "soft_time_limit": 1800,
             "time_limit": 2400,
@@ -359,6 +365,7 @@ celery_app.conf.update(
         # ── media queue: CPU-intensive, long-running ───────────────────────
         "app.worker.tasks.media.auto_tag_asset_task": {"queue": "media"},
         "app.worker.tasks.media.generate_video_asset_task": {"queue": "media"},
+        "app.worker.tasks.media.generate_branded_video_asset_task": {"queue": "media"},
         "app.worker.tasks.media_enhance.batch_enhance_task": {"queue": "media"},
         # FLUX img2img + ffmpeg — belongs on the media worker, not the
         # default queue with analytics/digest/agency sweeps.

@@ -86,18 +86,30 @@ _REPORT_SOURCES = {
 
 
 def _redispatch_video(post: Post, meta: dict) -> str | None:
-    """Re-dispatch the ComfyUI render for a failed/timed-out post."""
-    from app.worker.tasks.media import generate_video_asset_task
-
+    """Re-dispatch the render for a failed/timed-out post — same pipeline the
+    original dispatch used (branded-slideshow for TikTok company video,
+    ComfyUI Wan2.2 elsewhere)."""
     prompt = (meta.get("instruction") or post.content_text or "").strip()
     if not prompt:
         return None
-    res = generate_video_asset_task.delay(  # type: ignore[union-attr]
-        str(post.team_id),
-        str(post.user_id or ""),
-        prompt[:2000],
-        {"model": "wan22"},
-    )
+    if meta.get("video_pipeline") == "branded-slideshow":
+        from app.worker.tasks.media import generate_branded_video_asset_task
+
+        res = generate_branded_video_asset_task.delay(  # type: ignore[union-attr]
+            str(post.team_id),
+            str(post.user_id or ""),
+            prompt[:2000],
+            {"platform": "tiktok", "content": (post.content_text or "")[:2500]},
+        )
+    else:
+        from app.worker.tasks.media import generate_video_asset_task
+
+        res = generate_video_asset_task.delay(  # type: ignore[union-attr]
+            str(post.team_id),
+            str(post.user_id or ""),
+            prompt[:2000],
+            {"model": "wan22"},
+        )
     return res.id
 
 

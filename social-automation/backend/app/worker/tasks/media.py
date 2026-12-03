@@ -283,3 +283,42 @@ def generate_video_asset_task(self, team_id: str, user_id: str, prompt: str, opt
     asset_id = run_async(_run())
     run_async(sync_after_worker_task(["media_assets"]))
     return asset_id
+
+
+@shared_task(bind=True)
+def generate_branded_video_asset_task(self, team_id: str, user_id: str, prompt: str, options: dict | None = None) -> str:
+    """Generate a branded slideshow video (PIL + ffmpeg, zero GPU) → MediaAsset.
+
+    The company-voice video path derived from the LinkedIn Company Page media
+    strategy: corporate angles, real numbers only, cloudless.gr branding in
+    every frame. Vertical 9:16 + ≥60s for TikTok. Redelivery-checkpointed like
+    the Wan2.2 task so a worker death never double-renders.
+    """
+    options = options or {}
+    task_key = self.request.id
+
+    async def _run() -> str:
+        from app.services import branded_video
+
+        cached = await comfyui_video.resume_get(task_key) if task_key else None
+        if cached and cached.get("asset_id"):
+            logger.info("[branded-video-task] redelivery with finished asset %s", cached["asset_id"])
+            return cached["asset_id"]
+
+        async with task_session() as db:
+            asset = await branded_video.generate_branded_video_asset(
+                db,
+                team_id=uuid.UUID(team_id),
+                user_id=uuid.UUID(user_id) if user_id else None,
+                prompt=prompt,
+                content=options.get("content"),
+                options=options,
+            )
+            asset_id = str(asset.id)
+        if task_key:
+            await comfyui_video.resume_put(task_key, {"asset_id": asset_id, "done": True}, ttl_s=14400)
+        return asset_id
+
+    asset_id = run_async(_run())
+    run_async(sync_after_worker_task(["media_assets"]))
+    return asset_id

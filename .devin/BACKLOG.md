@@ -5944,3 +5944,56 @@ Open items:
   blocker — `gmail_update_draft` dropped In-Reply-To/References +
   attachments; now merges reply headers and re-attaches parts via
   multipart MIME. Thread resolved, auto-merge armed.
+
+## 2026-12-03 — TikTok media creation strategy: company-anchored (branded narrated slideshow)
+
+- User directive: adjust TikTok media creation to be relative to the company,
+  "choose the optimal based on my LinkedIn strategy/infra" + create tools/skills
+  with web+GitHub research.
+- NEW: `app/services/branded_video.py` — LLM storyboard (hook ≤8 words, one
+  idea/slide, narration line per slide, real-numbers-only, CTA last) → PIL
+  brand slides → Kokoro TTS narration → ffmpeg zoompan/xfade vertical 9:16
+  ≥60s enforced by adaptive pace. Zero GPU, ~1-2min vs 35min Wan2.2.
+- NEW: `app/services/tts.py` — Kokoro-82M ONNX local TTS (Apache-2.0, CPU).
+  Chosen over CF Aura-1 (paid/char, eats shared free-neuron pool) per research.
+  Models (~340MB) cached in `/app/pipeline-assets/tts/` (downloaded once,
+  verified live). Deps permanent: pyproject `kokoro-onnx>=0.4.9,<0.7`,
+  Dockerfile `espeak-ng`.
+- NEW TASK: `generate_branded_video_asset_task` (media queue, 600s/720s).
+- WIRED: `monetization_executor` dispatches branded pipeline for ALL TikTok
+  video actions (`meta_data.video_pipeline="branded-slideshow"`);
+  `report_videos._redispatch_video` + `publish_resurrect._revive_video_post`
+  respect the pipeline tag. Wan2.2 remains for non-TikTok platforms.
+- Publish-path music bed already ducks under voiceover (`has_audio` native).
+- Skills updated: tiktok-content-ops (both mirrors) — full company-anchored
+  strategy; media-pipelines index rows.
+- Verified live in social-worker-media: render chain (1080x1920 h264 yuv420p),
+  TTS synthesis (4.3s audio in 2.2s), narrated assembly (28s video, real audio
+  -25.9dB mean). Unit tests 8+1 pass; touched-module suites 97 pass; ruff clean.
+- KNOWN GAP (pre-existing, not caused here): DMR has ZERO models pulled
+  (`/v1/models` empty, `ai/llama3.2` 404) so all inference falls to CF
+  fallback; llama-3.3-70b truncates long structured JSON (invalid-JSON/500
+  class) — mitigated in build_slide_spec by retry at 8 slides. DMR model
+  restoration is a separate infra task (dmr-ops/dmr-doctor).
+- LEFTOVER: image rebuild needed for espeak-ng/kokoro permanence — running
+  containers have them hot-installed (lost on recreate until rebuild+deploy).
+- LEFTOVER: word-by-word burned captions (Whisper-timed) — v2 enhancement;
+  slides already carry on-screen text so not blocking.
+- DONE 2026-12-03 (same session): end-to-end verified TWICE — inline chain AND
+  the real celery path (task bdc5a1a9 → media queue → asset f3f1c41a: 62s,
+  1080x1920, 10 slides). CI diff-coverage gate fixed (44 tests, 100% on both
+  new modules). TTS latch flaw found via the silent celery video + fixed
+  (throttled retry, TTS_INIT_RETRY_S=300).
+- DONE 2026-12-03: DMR fully restored — ai/qwen3:8b-q4_K_M (977s pull),
+  ai/smollm2, ai/nomic-embed-text-v1.5, hf.co/Qwen/Qwen3-Embedding-0.6B-GGUF
+  pulled via POST /models/create (the endpoint is /models/create NOT /models;
+  307-to-/models/ is a dead end; consume the whole stream or the pull dies
+  mid-download). smollm2 + qwen3 inference verified live.
+- VISION: compose default DMR_VISION_MODEL=ai/qwen3-vl NEVER WORKED — the hub
+  repo only has 235B tags, no small/latest. This caused the auto_tag 404 loop
+  that congested the media queue (stuck task, prefetch exhaustion — celery
+  research: split long/short tasks across worker nodes). Set
+  DMR_VISION_MODEL=ai/gemma3:4b-q4_K_M in .env + pulled gemma3. LEFTOVER:
+  fix the compose default in repo + consider separate fast/slow media lanes.
+- LEFTOVER: first automated TikTok post through the new pipeline — watch the
+  next central-brain/monetization dispatch and verify end-to-end publish.
