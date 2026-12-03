@@ -200,7 +200,8 @@ def compute_engagement_signals(rows: list[dict]) -> dict[str, Any]:
             if key[1] is not None:
                 latest[key] = (cap, len(per[p]) - 1)
         if er > top["engagement_rate"]:
-            top = {"platform": p, "engagement_rate": er, "post_id": r.get("post_id")}
+            pid = r.get("post_id")
+            top = {"platform": p, "engagement_rate": er, "post_id": str(pid) if pid else None}
     return {
         "platform_engagement": {p: round(sum(v) / len(v), 4) for p, v in per.items()},
         "platform_posts": {p: len(v) for p, v in per.items()},
