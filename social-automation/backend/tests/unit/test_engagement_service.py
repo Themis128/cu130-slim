@@ -428,6 +428,24 @@ async def test_queue_warmup_quality_fail_still_likes(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_queue_ig_growth_below_quality_earns_like(monkeypatch):
+    """Niche-prequalified IG candidates are visibility touches; weak captions
+    still earn a conservative like, never an ungrounded comment."""
+    monkeypatch.setenv("ENGAGE_MIN_SCORE", "101")
+    db = _DB(counts=[0, 0])
+    c = _cand(
+        platform="instagram",
+        post_text="thin caption",
+        posted_seconds_ago=26 * 3600,
+        connection_tier="low",
+        meta_data={"source": "ig-business-growth"},
+    )
+    out = await E.queue_engagement(c, db)
+    assert out["queued"] == "like"
+    assert db.added[0].action == "like"
+
+
+@pytest.mark.asyncio
 async def test_queue_warmup_killswitch_still_skips():
     """Sensitive content (grief/health) never earns a forced like."""
     db = _DB()

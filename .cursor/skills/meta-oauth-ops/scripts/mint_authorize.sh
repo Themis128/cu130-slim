@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # mint_authorize.sh <platform> [container] — mint an OAuth authorize URL
-# platform: facebook|instagram-onboarding|threads|tiktok|whatsapp|linkedin|twitter|bluesky
+# platform: facebook|instagram-unified|instagram-onboarding|threads|tiktok|whatsapp|linkedin|twitter|bluesky
 # Run on the Windows host or WSL; talks to the API container via docker exec.
 set -euo pipefail
 PLATFORM="${1:?platform required}"; CTX="${2:-social-api-green}"

@@ -63,14 +63,16 @@ def _env(name):
         try:
             for line in open(path):
                 if line.startswith(name + "="):
-                    return line.split("=", 1)[1].strip()
+                    return line.split("=", 1)[1].strip().strip("'\"")
         except OSError:
             continue
     return ""
 
 
 def _totp(secret):
-    key = base64.b32decode(secret.replace(" ", "").upper())
+    s = secret.replace(" ", "").upper()
+    s += "=" * (-len(s) % 8)
+    key = base64.b32decode(s)
     digest = hmac.new(key, struct.pack(">Q", int(time.time()) // 30),
                       hashlib.sha1).digest()
     off = digest[-1] & 0xF

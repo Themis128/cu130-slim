@@ -326,6 +326,13 @@ class Settings(BaseSettings):
     FACEBOOK_CLIENT_ID: str = ""
     FACEBOOK_CLIENT_SECRET: str = ""
     FACEBOOK_REDIRECT_URI: str = "http://localhost:8083/api/v1/auth/oauth/facebook/callback"
+    # Instagram API with Unified Login — Facebook Login for Business configuration
+    # id. When set, permissions come from the Meta app configuration rather than
+    # a legacy OAuth scope list, and consent returns a system-user token.
+    INSTAGRAM_CONFIG_ID: str = ""
+    # Optional comma-separated IG user ids to probe when Meta returns no
+    # assigned_instagram_accounts for an app/account in the same portfolio.
+    INSTAGRAM_FALLBACK_ACCOUNT_IDS: str = ""
     FACEBOOK_USERNAME: str = ""
     FACEBOOK_PASSWORD: str = ""
 

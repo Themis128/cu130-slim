@@ -701,6 +701,17 @@ async def test_search_hashtag_requires_query(client):
 
 
 @pytest.mark.asyncio
+async def test_recently_searched_hashtags(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"data": [{"id": "h1"}, {"id": "h2"}]}))
+    with patch("app.services.instagram_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        rows = await client.get_recently_searched_hashtags()
+    assert rows == [{"id": "h1"}, {"id": "h2"}]
+    assert "/987654321/recently_searched_hashtags" in fake.calls[0]["url"]
+    assert fake.calls[0]["params"]["limit"] == "30"
+
+
+@pytest.mark.asyncio
 async def test_hashtag_top_media(client):
     fake = _FakeAsyncClient(_FakeResponse(200, {"data": [{"id": "m1", "permalink": "https://i/p/1"}]}))
     with patch("app.services.instagram_api.httpx.AsyncClient") as mock_client:

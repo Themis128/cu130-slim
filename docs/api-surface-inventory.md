@@ -150,6 +150,7 @@ asserts every live route appears here — regenerate this file when adding route
 - `/api/v1/auth/me` — GET,PATCH
 - `/api/v1/auth/notifications/preferences` — GET,PUT
 - `/api/v1/auth/oauth/instagram-onboarding/authorize` — GET
+- `/api/v1/auth/oauth/instagram-unified/authorize` — GET
 - `/api/v1/auth/oauth/instagram2/authorize` — GET
 - `/api/v1/auth/oauth/instagram2/callback` — GET
 - `/api/v1/auth/oauth/{platform}/authorize` — GET

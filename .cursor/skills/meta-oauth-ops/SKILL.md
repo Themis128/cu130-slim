@@ -18,12 +18,48 @@ Source of truth for how each `social_accounts` row heals. Verified live
 | Row | Lane | Notes |
 |---|---|---|
 | `facebook` user+page | `/api/v1/auth/oauth/facebook/authorize` → facebook.com/dialog/oauth | ONE flow heals personal profile AND every managed Page |
-| `instagram cloudless.gr` | `instagram-onboarding` authorize → facebook dialog with `extras.setup.channel=IG_API_ONBOARDING` | `login_type=business_login`; plain `/instagram/authorize` 400s (INSTAGRAM_CLIENT_ID intentionally empty). Callback lands on the **facebook** callback URL |
+| `instagram cloudless.gr` | `instagram-unified` authorize → Facebook Login for Business `config_id` dialog when configured; legacy fallback: `instagram-onboarding` with `extras.setup.channel=IG_API_ONBOARDING` | Unified stores `login_type=unified_login`; legacy onboarding stores `fb_onboarding`. Both callbacks land on the **facebook** callback URL |
 | `threads cloudless.gr` | `/threads/authorize` → threads.net/oauth | needs a logged-in IG session in the driving browser |
 | `whatsapp` | WABA embedded signup | separate lane, manual |
 
 Mint URLs with `scripts/mint_authorize.sh <platform> [container]` (mints an
 admin JWT inside the container — no stored secrets needed).
+
+## 1b. Instagram API with Unified Login (preferred when configured)
+
+Meta's newer app model uses Facebook Login for Business with a `config_id`.
+It does not send a legacy `scope` parameter in the authorize URL. Backend
+endpoint:
+
+```text
+/api/v1/auth/oauth/instagram-unified/authorize?team_id=<uuid>[&preferred_username=cloudless.gr]
+```
+
+Required env: `FACEBOOK_CLIENT_ID`, `FACEBOOK_CLIENT_SECRET`,
+`FACEBOOK_REDIRECT_URI`, `INSTAGRAM_CONFIG_ID`. Optional:
+`INSTAGRAM_FALLBACK_ACCOUNT_IDS` (comma-separated numeric IG ids) for the
+same-business-portfolio case where `me/assigned_instagram_accounts` is empty.
+
+The URL intentionally includes `prompt=login` so the consent surface shows
+both Instagram and Facebook credential choices instead of silently continuing
+as the already logged-in Facebook profile. It also includes
+`override_default_response_type=true`, required for system-user configurations
+using authorization-code grant.
+
+Callback behavior is deliberately different from legacy onboarding:
+
+1. exchange `code` with Meta app id/secret and the exact redirect URI
+2. introspect with `debug_token` using the app token
+3. store only actual returned scopes — never the requested list
+4. read `/me?fields=id,name,client_business_id` (the system user)
+5. discover IG assets through `/me/assigned_instagram_accounts`
+6. store `login_type=unified_login` and
+   `token_kind=business_integration_system_user`
+
+`instagram_reauth.py` now prefers Unified Login automatically when
+`INSTAGRAM_CONFIG_ID` is present in the API container; otherwise it falls
+back to legacy `instagram-onboarding`. Both lanes invoke the Facebook
+callback path because the signed state carries the original Instagram lane.
 
 ## 2. The proven automated path (instagram_reauth.py)
 

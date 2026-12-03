@@ -19,8 +19,8 @@ this lane exit 2 on every run until 2026-11-11). Flow:
      dead/wrong session would "succeed" while the target stays revoked.
   3. Admin-login to the local API, mint a fresh authorize URL.
   4. Drive the sidecar: /debug/navigate the authorize URL -> /debug/eval
-     clicks Continue/Allow through the FB permission dialog -> poll
-     location.href until the oauth/instagram/callback URL appears.
+     clicks Continue/Allow through the Meta permission dialog -> poll
+     location.href until the oauth/facebook/callback URL appears.
   5. INSTAGRAM_REDIRECT_URI is http://localhost:8083/... which the sidecar
      container cannot reach — so instead of letting the browser finish the
      navigation, we extract code+state from the stuck callback URL and
@@ -64,13 +64,14 @@ try:
 except ValueError:
     raise ValueError("Invalid state file path - path traversal attempt detected")
 STATE = str(_state_path)
-# The @cloudless.gr account is login_type=business_login — it was connected
-# through the "Instagram API with Facebook Login" onboarding flow, whose
-# authorize endpoint is instagram-onboarding and whose callback lands on the
-# FACEBOOK oauth callback (state carries p=instagram-onboarding). The plain
+# Preferred lane when configured: Instagram API with Unified Login
+# (config_id/system-user token). Legacy fallback: Facebook Login for Business
+# with IG_API_ONBOARDING. Both callbacks land on the FACEBOOK oauth callback;
+# the signed state carries the original Instagram lane. The plain
 # /oauth/instagram/authorize endpoint 400s because INSTAGRAM_CLIENT_ID is
 # intentionally empty (IG Graph here rides on the Facebook Login app).
-AUTHORIZE_PATH = "/api/v1/auth/oauth/instagram-onboarding/authorize"
+UNIFIED_AUTHORIZE_PATH = "/api/v1/auth/oauth/instagram-unified/authorize"
+LEGACY_AUTHORIZE_PATH = "/api/v1/auth/oauth/instagram-onboarding/authorize"
 CALLBACK_PATH = "/api/v1/auth/oauth/facebook/callback"
 CALLBACK_MARK = CALLBACK_PATH  # kept for _invoke_callback docstring compat
 
@@ -86,6 +87,15 @@ def _is_callback(url: str) -> bool:
 
 
 MAX_CONSECUTIVE_FAILS = 3
+
+
+def _authorize_path() -> str:
+    return UNIFIED_AUTHORIZE_PATH if os.environ.get("INSTAGRAM_CONFIG_ID") else LEGACY_AUTHORIZE_PATH
+
+
+def _using_unified_login() -> bool:
+    return _authorize_path() == UNIFIED_AUTHORIZE_PATH
+
 
 # Logged-in check + display name on facebook.com/me (not a login wall).
 _PROBE_IDENTITY_JS = """
@@ -448,8 +458,12 @@ _CLICK_TXT_JS = """
 ((want) => {
   const els = [...document.querySelectorAll(
       'div[role=button],button,a,label,span')];
-  const b = els.find(x => (x.innerText||'').trim().split('\\n')[0]
-                     .toLowerCase() === want.toLowerCase());
+  const b = els.filter(x => (x.innerText||'').trim().split('\\n')[0]
+                     .toLowerCase() === want.toLowerCase())
+    .sort((a, z) => {
+      const ra = a.getBoundingClientRect(), rz = z.getBoundingClientRect();
+      return (ra.width * ra.height) - (rz.width * rz.height);
+    })[0];
   if (!b) return 'nf';
   let el = b;
   for (let i = 0; i < 6; i++) {
@@ -481,12 +495,19 @@ _CLICK_POS_JS = """
 ((want) => {
   const els = [...document.querySelectorAll(
       'div[role=button],button,a,label,span,li')];
-  const b = els.find(x => {
+  const matches = els.filter(x => {
     const r = x.getBoundingClientRect();
     return r.width > 0 && r.height > 0 &&
            (x.innerText||'').trim().split('\\n')[0].toLowerCase()
              === want.toLowerCase();
+  }).sort((a, b) => {
+    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    return (ra.width * ra.height) - (rb.width * rb.height);
   });
+  // Prefer the innermost/smallest exact match. Facebook's picker outer
+  // containers also start with "Continue" but their centre is outside the
+  // real button, so clicking them never submits.
+  const b = matches[0];
   if (!b) return 'null';
   let el = b;
   for (let i = 0; i < 6; i++) {
@@ -779,7 +800,7 @@ def _invoke_callback(callback_url: str) -> bool:
     if not q:
         return False
     try:
-        _get(f"{API}/api/v1/auth/oauth/instagram/callback?{q}", timeout=60)
+        _get(f"{API}{CALLBACK_PATH}?{q}", timeout=60)
         return True
     except urllib.error.HTTPError as e:
         # The callback can connect the account and still answer 400 (observed
@@ -831,7 +852,15 @@ def main() -> int:
         tok = _admin_token()
         teams = _get(f"{API}/api/v1/teams", headers={"Authorization": f"Bearer {tok}"})
         team_id = (teams[0] if isinstance(teams, list) else teams.get("items", [{}])[0]).get("id")
-        auth = _get(f"{API}{AUTHORIZE_PATH}?team_id={team_id}", headers={"Authorization": f"Bearer {tok}"})
+        params = {"team_id": team_id}
+        if _using_unified_login():
+            preferred = (targets[0].get("username") or "").lstrip("@")
+            if preferred:
+                params["preferred_username"] = preferred
+        auth = _get(
+            f"{API}{_authorize_path()}?{urllib.parse.urlencode(params)}",
+            headers={"Authorization": f"Bearer {tok}"},
+        )
         url = auth.get("authorization_url")
         if not url:
             print(f"no authorization_url: {auth}")
@@ -848,11 +877,13 @@ def main() -> int:
     # extras the dialog is a plain FB consent -> callback still carries
     # p=instagram-onboarding state so IG discovery runs identically.
     # IG_WIZARD=1 restores the wizard path for accounts not yet page-linked.
-    if not os.environ.get("IG_WIZARD"):
+    if not _using_unified_login() and not os.environ.get("IG_WIZARD"):
         stripped = re.sub(r"&extras=[^&]*", "", url)
         if stripped != url:
             print("fast path: IG_API_ONBOARDING extras stripped (no wizard)")
             url = stripped
+    elif _using_unified_login():
+        print("unified login: using INSTAGRAM_CONFIG_ID lane")
 
     print("sidecar: browsing authorize URL")
     try:
@@ -910,9 +941,14 @@ def main() -> int:
         snap = _page_snapshot()
         gate = snap.get("gate")
         if gate == "login_wall":
-            act = _eval_str(_LOGIN_WALL_CONTINUE_JS, timeout=30)
-            if act.startswith("clicked"):
-                print(f"login wall: continued as profile ({act})")
+            # Synthetic DOM clicks do not fire this React submit path (the
+            # button visibly exists yet location never changes). Use the
+            # trusted /debug/click lane through element-center coordinates.
+            act = _click_first_line("Continue")
+            if act != "ok":
+                act = _click_first_line("Next")
+            if act == "ok":
+                print("login wall: continued as profile (trusted click)")
                 time.sleep(4)
                 continue
         if gate and not ig_page_active:

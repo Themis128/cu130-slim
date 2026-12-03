@@ -203,8 +203,17 @@ def cmd_wait(dev, args):
 
 
 def cmd_account(dev, _):
-    """Best-effort: username on the IG profile tab."""
-    sh("input tap 108 2137", dev)  # profile tab (S22+ nav bar)
+    """Best-effort: username on the IG profile tab.
+
+    The bottom-left tap formerly used here actually hit Home on current IG
+    builds, so a visible feed author could be misreported as the active
+    account. Navigate through the real Profile tab node when available.
+    """
+    prof = find_box(dev, "Profile", ymin=2000)
+    if prof:
+        tap_xy(dev, prof[1], prof[2])
+    else:
+        sh("input tap 972 2137", dev)  # bottom-right profile tab on S22+
     time.sleep(2.5)
     for label, x, y in nodes(dump(dev)):
         if label.startswith("@") or re.fullmatch(r"[a-z0-9._]{3,30}", label):

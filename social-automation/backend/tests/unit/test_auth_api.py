@@ -962,7 +962,7 @@ class _FakeAsyncHTTPClient:
 
     async def get(self, url, **kw):
         self.calls.append(url)
-        for prefix, resp in self.routes.items():
+        for prefix, resp in sorted(self.routes.items(), key=lambda item: len(item[0]), reverse=True):
             if url.startswith(prefix):
                 return resp
         return _FakeResp(404, {})
@@ -2924,3 +2924,170 @@ class TestDataDeletionTails:
         for _ in range(4):
             await asyncio.sleep(0)
         assert user_acct in del_db.deleted and page_acct in del_db.deleted
+
+
+class TestInstagramUnifiedLogin:
+    pytestmark = pytest.mark.asyncio
+
+    _FB = "https://graph.facebook.com/v26.0"
+
+    def _settings(self, monkeypatch):
+        monkeypatch.setattr(auth.settings, "FACEBOOK_CLIENT_ID", "fbid")
+        monkeypatch.setattr(auth.settings, "FACEBOOK_CLIENT_SECRET", "fbsecret")
+        monkeypatch.setattr(auth.settings, "FACEBOOK_REDIRECT_URI", "https://x/cb")
+        monkeypatch.setattr(auth.settings, "INSTAGRAM_CONFIG_ID", "cfg123")
+        monkeypatch.setattr(auth.settings, "INSTAGRAM_FALLBACK_ACCOUNT_IDS", "")
+
+    def _routes(self, *, assigned=None, scopes=None):
+        return {
+            f"{self._FB}/oauth/access_token": _FakeResp(200, {"access_token": "su_at"}),
+            f"{self._FB}/debug_token": _FakeResp(
+                200,
+                {
+                    "data": {
+                        "is_valid": True,
+                        "app_id": "fbid",
+                        "user_id": "sys-1",
+                        "expires_at": 0,
+                        "scopes": scopes
+                        or [
+                            "instagram_basic",
+                            "instagram_content_publish",
+                            "instagram_manage_comments",
+                            "instagram_manage_engagement",
+                        ],
+                    }
+                },
+            ),
+            f"{self._FB}/me/assigned_instagram_accounts": _FakeResp(
+                200,
+                {"data": assigned if assigned is not None else [{"id": "ig-1", "username": "cloudless.gr"}]},
+            ),
+            f"{self._FB}/me": _FakeResp(200, {"id": "sys-1", "name": "Cloudless system user", "client_business_id": "biz-1"}),
+            f"{self._FB}/ig-1": _FakeResp(
+                200,
+                {"id": "ig-1", "username": "cloudless.gr", "name": "Cloudless", "profile_picture_url": "igpic"},
+            ),
+            f"{self._FB}/17890000000000001": _FakeResp(
+                200,
+                {"id": "17890000000000001", "username": "cloudless.gr", "name": "Cloudless", "profile_picture_url": "igpic"},
+            ),
+        }
+
+    async def test_authorize_url_uses_config_id_prompt_and_no_scope(self, monkeypatch):
+        self._settings(monkeypatch)
+        out = await auth.oauth_authorize("instagram-unified", uuid.uuid4(), _user())
+        url = out["authorization_url"]
+        assert "config_id=cfg123" in url
+        assert "prompt=login" in url
+        assert "override_default_response_type=true" in url
+        assert "response_type=code" in url
+        assert "scope=" not in url
+
+    async def test_callback_stores_verified_system_user_scopes_and_account(self, monkeypatch, _silence_connect_email):
+        self._settings(monkeypatch)
+        http = _FakeAsyncHTTPClient(self._routes())
+        monkeypatch.setattr(auth, "SafeAsyncClient", lambda *a, **kw: http)
+        team_id = uuid.uuid4()
+        db = FakeDB(users=[_user()])
+        state = sign_oauth_state({"t": str(team_id), "p": "instagram-unified"})
+        out = await auth.oauth_callback("facebook", state=state, db=db, code="code-1")
+        assert "connected successfully" in out["message"]
+        acct = next(a for a in db.added if isinstance(a, SocialAccount))
+        assert acct.platform == "instagram"
+        assert acct.account_id == "ig-1"
+        assert acct.username == "cloudless.gr"
+        assert "instagram_manage_engagement" in acct.scopes
+        assert acct.token_expires_at is None  # expires_at=0 means non-expiring
+        assert acct.meta_data["login_type"] == "unified_login"
+        assert acct.meta_data["token_kind"] == "business_integration_system_user"
+        assert acct.meta_data["client_business_id"] == "biz-1"
+        assert acct.meta_data["scopes_verified"] is True
+        assert acct.meta_data["permissions_state"] == "complete"
+
+    async def test_callback_fallback_account_probe_when_assignment_empty(self, monkeypatch, _silence_connect_email):
+        self._settings(monkeypatch)
+        monkeypatch.setattr(auth.settings, "INSTAGRAM_FALLBACK_ACCOUNT_IDS", "17890000000000001")
+        http = _FakeAsyncHTTPClient(self._routes(assigned=[]))
+        monkeypatch.setattr(auth, "SafeAsyncClient", lambda *a, **kw: http)
+        db = FakeDB(users=[_user()])
+        state = sign_oauth_state({"t": str(uuid.uuid4()), "p": "instagram-unified"})
+        await auth.oauth_callback("facebook", state=state, db=db, code="code-1")
+        acct = next(a for a in db.added if isinstance(a, SocialAccount))
+        assert acct.account_id == "17890000000000001"
+        assert "assigned_instagram_accounts empty" in acct.meta_data["unified_login_warnings"][0]
+
+    async def test_callback_missing_engagement_is_not_invented(self, monkeypatch, _silence_connect_email):
+        self._settings(monkeypatch)
+        http = _FakeAsyncHTTPClient(self._routes(scopes=["instagram_basic"]))
+        monkeypatch.setattr(auth, "SafeAsyncClient", lambda *a, **kw: http)
+        db = FakeDB(users=[_user()])
+        state = sign_oauth_state({"t": str(uuid.uuid4()), "p": "instagram-unified"})
+        await auth.oauth_callback("facebook", state=state, db=db, code="code-1")
+        acct = next(a for a in db.added if isinstance(a, SocialAccount))
+        assert acct.scopes == ["instagram_basic"]
+        assert "instagram_manage_engagement" not in acct.scopes
+        assert acct.meta_data["permissions_state"] == "missing_instagram_manage_engagement"
+
+    async def test_callback_invalid_debug_token_400(self, monkeypatch):
+        self._settings(monkeypatch)
+        routes = self._routes()
+        routes[f"{self._FB}/debug_token"] = _FakeResp(200, {"data": {"is_valid": False}})
+        http = _FakeAsyncHTTPClient(routes)
+        monkeypatch.setattr(auth, "SafeAsyncClient", lambda *a, **kw: http)
+        state = sign_oauth_state({"t": str(uuid.uuid4()), "p": "instagram-unified"})
+        with pytest.raises(HTTPException) as e:
+            await auth.oauth_callback("facebook", state=state, db=FakeDB(), code="code-1")
+        assert e.value.status_code == 400
+        assert "invalid Unified Login token" in e.value.detail
+
+class TestInstagramCallbackDictPicture:
+    pytestmark = pytest.mark.asyncio
+
+    async def test_personal_fallback_reads_picture_data_url(
+        self, monkeypatch, _silence_connect_email
+    ):
+        # No IG business account on pages or businesses; fb_info carries a
+        # dict-shaped picture -> the dict branch supplies avatar_url.
+        team_id = uuid.uuid4()
+
+        class FakeClient:
+            async def get_access_token(self, *a, **kw):
+                return {"access_token": "fb_at"}
+
+        http = _FakeAsyncHTTPClient(
+            {
+                "https://graph.facebook.com/v26.0/me/accounts": _FakeResp(
+                    200, {"data": [{"id": "pg-1", "access_token": "pt"}]}
+                ),
+                "https://graph.facebook.com/v26.0/me/businesses": _FakeResp(
+                    200, {"data": [{"id": "biz-1"}]}
+                ),
+                "https://graph.facebook.com/v26.0/biz-1/instagram_accounts": _FakeResp(
+                    200, {"data": []}
+                ),
+                "https://graph.facebook.com/v26.0/pg-1/page_backed_instagram_accounts": _FakeResp(
+                    200, {"data": []}
+                ),
+                "https://graph.facebook.com/v26.0/me": _FakeResp(
+                    200,
+                    {
+                        "id": "fb-7",
+                        "name": "Person",
+                        "picture": {"data": {"url": "fbpic"}},
+                    },
+                ),
+                "https://graph.facebook.com/v26.0/oauth/access_token": _FakeResp(
+                    200, {"access_token": "ll_at"}
+                ),
+            }
+        )
+        monkeypatch.setattr(auth, "instagram_client", FakeClient())
+        monkeypatch.setattr(auth.settings, "INSTAGRAM_REDIRECT_URI", "https://x/cb")
+        monkeypatch.setattr(auth, "SafeAsyncClient", lambda *a, **kw: http)
+        db = FakeDB(users=[_user()])
+        state = sign_oauth_state({"t": str(team_id)})
+        out = await auth.oauth_callback("instagram", state=state, db=db, code="c")
+        acct = next(a for a in db.added if isinstance(a, SocialAccount))
+        assert acct.account_id == "fb-7" and acct.avatar_url == "fbpic"
+        assert "connected" in out["message"]

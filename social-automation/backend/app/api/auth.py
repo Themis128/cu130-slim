@@ -28,6 +28,19 @@ from app.db.session import get_db
 from app.models.social_account import SocialAccount
 from app.models.user import Team, TeamMember, User, UserRole
 from app.services.facebook_api import _sanitize_log_text
+from app.services.instagram_unified_login import (
+    UnifiedLoginError,
+    complete_unified_login,
+)
+from app.services.instagram_unified_login import (
+    build_authorization_url as build_ig_unified_authorization_url,
+)
+from app.services.instagram_unified_login import (
+    exchange_code as exchange_ig_unified_code,
+)
+from app.services.instagram_unified_login import (
+    inspect_access_token as inspect_facebook_access_token,
+)
 from app.services.meta_graph import facebook_graph_url
 
 settings = get_settings()
@@ -1231,6 +1244,10 @@ async def oauth_authorize(platform: str, team_id: uuid.UUID, current_user: User 
         # Facebook Login for Business with IG API Onboarding uses a custom flow
         return await instagram_onboarding_authorize(team_id, current_user)
 
+    if platform == "instagram-unified":
+        # Instagram API with Unified Login uses config_id + system-user tokens
+        return await instagram_unified_authorize(team_id, current_user)
+
     if platform == "whatsapp":
         # WhatsApp reuses the Facebook OAuth client + callback; the signed
         # state's "p"="whatsapp" alias triggers WABA discovery on callback.
@@ -1302,6 +1319,22 @@ async def oauth_authorize(platform: str, team_id: uuid.UUID, current_user: User 
     return {"authorization_url": authorization_url}
 
 
+async def _facebook_token_scopes(http: SafeAsyncClient, access_token: str, fallback: list[str]) -> tuple[list[str], bool]:
+    """Return debug_token-verified Facebook scopes when introspection succeeds.
+
+    Meta does not reliably echo granted scopes in the code-exchange response,
+    and users can decline individual permissions. If introspection is
+    unavailable we keep the legacy fallback for compatibility, but the caller
+    records ``scopes_verified=False`` instead of presenting it as truth.
+    """
+    try:
+        debug = await inspect_facebook_access_token(http, access_token=access_token, settings=settings)
+    except Exception:
+        return fallback, False
+    scopes = [str(s) for s in (debug.get("scopes") or []) if str(s)]
+    return (scopes or fallback), bool(scopes)
+
+
 def _platform_account_type(platform: str, account_id: str, token: dict, ctx: dict) -> tuple[str, bool]:
     """Determine account_type and is_business for a platform after OAuth.
 
@@ -1343,9 +1376,9 @@ async def oauth_callback(
     if platform == "instagram2":
         # Instagram Business Login uses a custom callback handler
         return await instagram2_callback(state=state, db=db, code=code, error=error, error_description=error_description)
-    if platform == "instagram-onboarding":
-        # IG onboarding flows through the Facebook callback, not here
-        raise HTTPException(status_code=400, detail="Instagram onboarding callback must go through /oauth/facebook/callback")
+    if platform in ("instagram-onboarding", "instagram-unified"):
+        # IG Facebook-login flows land on the Facebook callback, not here
+        raise HTTPException(status_code=400, detail="Instagram Facebook-login callback must go through /oauth/facebook/callback")
     if error:
         raise HTTPException(status_code=400, detail=f"OAuth error from {platform}: {error} — {error_description}")
     if not code:
@@ -1366,6 +1399,7 @@ async def oauth_callback(
     # treat it as an Instagram connection and discover the IG business account
     # that was linked during the onboarding flow.
     is_ig_onboarding = original_platform == "instagram-onboarding"
+    is_ig_unified = original_platform == "instagram-unified"
 
     # Resolve the OAuth client and redirect URI.
     # WhatsApp and Messenger use the Facebook OAuth client and redirect URI.
@@ -1374,7 +1408,21 @@ async def oauth_callback(
     client = globals()[f"{oauth_platform}_client"]
 
     try:
-        token = await client.get_access_token(code, redirect_uri, code_verifier=code_verifier)
+        if is_ig_unified:
+            # Facebook Login for Business token exchange accepts exactly the
+            # documented system-user parameters. The generic OAuth client adds
+            # grant_type, which is valid for ordinary Facebook Login but is an
+            # unnecessary compatibility risk for this newer lane.
+            async with SafeAsyncClient() as token_http:
+                unified_access_token = await exchange_ig_unified_code(
+                    token_http,
+                    code=code,
+                    redirect_uri=redirect_uri,
+                    settings=settings,
+                )
+            token = {"access_token": unified_access_token}
+        else:
+            token = await client.get_access_token(code, redirect_uri, code_verifier=code_verifier)
     except Exception as exc:
         logger.warning("OAuth token exchange failed for %s: %r", platform, exc)
         raise HTTPException(
@@ -1446,33 +1494,76 @@ async def oauth_callback(
             # right media-upload auth.
             scopes = _granted_scopes(token, TWITTER_SCOPES)
         elif platform == "facebook":
+            # Unified Login's /me is a Business Integration System User, not a
+            # Facebook person; user-only fields such as email/picture can make
+            # Graph reject the whole read before the unified branch below.
+            me_fields = "id,name,client_business_id" if is_ig_unified else "id,name,email,picture"
             resp = await http.get(
                 facebook_graph_url("me"),
                 headers=headers,
-                params={"fields": "id,name,email,picture"},
+                params={"fields": me_fields},
             )
             user_info = resp.json()
             if "error" in user_info:
                 raise HTTPException(status_code=400, detail=f"Facebook /me failed: {user_info['error'].get('message')}")
 
-            # Exchange short-lived user token for long-lived token (~60 days)
-            ll_resp = await http.get(
-                facebook_graph_url("oauth/access_token"),
-                params={
-                    "grant_type": "fb_exchange_token",
-                    "client_id": settings.FACEBOOK_CLIENT_ID,
-                    "client_secret": settings.FACEBOOK_CLIENT_SECRET,
-                    "fb_exchange_token": access_token,
-                },
-            )
-            ll_data = ll_resp.json()
-            long_lived_token = ll_data.get("access_token", access_token)
+            # Exchange short-lived user tokens for long-lived tokens (~60 days).
+            # Unified Login system-user tokens are not Facebook user tokens and
+            # their lifetime is governed by the app configuration instead.
+            if is_ig_unified:
+                long_lived_token = access_token
+            else:
+                ll_resp = await http.get(
+                    facebook_graph_url("oauth/access_token"),
+                    params={
+                        "grant_type": "fb_exchange_token",
+                        "client_id": settings.FACEBOOK_CLIENT_ID,
+                        "client_secret": settings.FACEBOOK_CLIENT_SECRET,
+                        "fb_exchange_token": access_token,
+                    },
+                )
+                ll_data = ll_resp.json()
+                long_lived_token = ll_data.get("access_token", access_token)
+
+            # Instagram API with Unified Login returns a Business Integration
+            # System User token. There may be no Facebook Page in this flow, so
+            # discovery must use me/assigned_instagram_accounts rather than the
+            # legacy Page-backed surfaces below.
+            if is_ig_unified:
+                try:
+                    unified = await complete_unified_login(
+                        http,
+                        code=code,
+                        redirect_uri=redirect_uri,
+                        settings=settings,
+                        access_token=access_token,
+                        system_user=user_info,
+                        preferred_username=state_data.get("u"),
+                    )
+                except UnifiedLoginError as exc:
+                    raise HTTPException(status_code=400, detail=f"Instagram Unified Login failed: {exc}") from exc
+
+                selected_ig = unified.selected_account
+                account_id = str(selected_ig["id"])
+                username = selected_ig.get("username")
+                display_name = selected_ig.get("name") or selected_ig.get("username", "")
+                avatar_url = selected_ig.get("profile_picture_url")
+                access_token = unified.access_token
+                platform = "instagram"
+                scopes = unified.scopes
+                # System-user token expiry is governed by the Facebook Login for
+                # Business configuration. expires_at=0 means non-expiring, so the
+                # downstream expiry calculation must see no expires_in value.
+                token["expires_in"] = unified.expires_in
+                fb_pages = []
+                fb_info = {"id": unified.system_user_id}
+                unified_login_meta = unified.account_metadata()
 
             # If this is an Instagram onboarding flow, handle it as an Instagram
             # connection. The IG_API_ONBOARDING extras flow creates/links a
             # Facebook Page to the Instagram account, so the Page's
             # instagram_business_account field should now return the IG account.
-            if is_ig_onboarding:
+            elif is_ig_onboarding:
                 # Query pages for the linked Instagram business account
                 _ig_fields = "id,ig_id,username,profile_picture_url,name"
                 ig_resp = await http.get(
@@ -1539,6 +1630,11 @@ async def oauth_callback(
                         "pages_show_list",
                         "pages_read_engagement",
                     ]
+                    scopes, scopes_verified = await _facebook_token_scopes(http, access_token, scopes)
+                    scope_meta = {
+                        "scopes_verified": scopes_verified,
+                        "scope_source": "debug_token" if scopes_verified else "requested_fallback",
+                    }
                     fb_pages = []
                     fb_info = {"id": user_info["id"]}
                 else:
@@ -1610,6 +1706,11 @@ async def oauth_callback(
                         "instagram_content_publish",
                         "instagram_manage_messages",
                     ]
+                scopes, scopes_verified = await _facebook_token_scopes(http, access_token, scopes)
+                scope_meta = {
+                    "scopes_verified": scopes_verified,
+                    "scope_source": "debug_token" if scopes_verified else "requested_fallback",
+                }
 
             # If this was a WhatsApp connect, fetch WABA and phone numbers
             if original_platform == "whatsapp":
@@ -1803,7 +1904,11 @@ async def oauth_callback(
                 account_id = fb_info["id"]
                 username = fb_info.get("name")
                 display_name = fb_info.get("name", "")
-                avatar_url = fb_info.get("picture", {}).get("data", {}).get("url")
+                picture = fb_info.get("picture")
+                if isinstance(picture, dict):
+                    avatar_url = picture.get("data", {}).get("url")
+                else:
+                    avatar_url = picture if isinstance(picture, str) else None
                 access_token = long_lived_token
             scopes = [
                 "instagram_basic",
@@ -1813,6 +1918,11 @@ async def oauth_callback(
                 "instagram_manage_messages",
                 "pages_show_list",
             ]
+            scopes, scopes_verified = await _facebook_token_scopes(http, access_token, scopes)
+            scope_meta = {
+                "scopes_verified": scopes_verified,
+                "scope_source": "debug_token" if scopes_verified else "requested_fallback",
+            }
         elif platform == "tiktok":
             # TikTok token response includes open_id alongside access_token
             open_id = token.get("open_id", "")
@@ -1918,6 +2028,7 @@ async def oauth_callback(
                 **(account.meta_data or {}),
                 "account_type": _acct_type,
                 "page_id": account_id if _is_biz else None,
+                **(locals().get("scope_meta") or {}),
             }
         elif platform == "whatsapp":
             wa_info = locals().get("wa_info", {})
@@ -1934,7 +2045,15 @@ async def oauth_callback(
             account.meta_data = {
                 **(account.meta_data or {}),
                 "account_type": _acct_type,
-                "login_type": "fb_onboarding" if is_ig_onboarding else (account.meta_data or {}).get("login_type"),
+                "login_type": (
+                    "unified_login"
+                    if is_ig_unified
+                    else "fb_onboarding"
+                    if is_ig_onboarding
+                    else (account.meta_data or {}).get("login_type")
+                ),
+                **(locals().get("scope_meta") or {}),
+                **(locals().get("unified_login_meta") or {}),
             }
     else:
         _meta: dict = {}
@@ -1959,7 +2078,10 @@ async def oauth_callback(
                 },
             }
         elif platform == "facebook":
-            _meta = {"account_type": "page" if account_id != locals().get("fb_info", {}).get("id") else "user"}
+            _meta = {
+                "account_type": "page" if account_id != locals().get("fb_info", {}).get("id") else "user",
+                **(locals().get("scope_meta") or {}),
+            }
         elif platform == "whatsapp":
             wa_info = locals().get("wa_info", {})
             _meta = {
@@ -1971,7 +2093,12 @@ async def oauth_callback(
                 "access_token": "",
             }
         elif platform == "instagram":
-            _meta = {"account_type": "business", "login_type": "fb_onboarding" if is_ig_onboarding else "facebook_login"}
+            _meta = {
+                "account_type": "business",
+                "login_type": "unified_login" if is_ig_unified else "fb_onboarding" if is_ig_onboarding else "facebook_login",
+                **(locals().get("scope_meta") or {}),
+                **(locals().get("unified_login_meta") or {}),
+            }
         _expires_in = token.get("expires_in")
         _token_expires_at = None
         if _expires_in:
@@ -2114,6 +2241,36 @@ async def whatsapp_authorize(
         f"&display=page"
     )
     return {"authorization_url": auth_url}
+
+
+@router.get("/oauth/instagram-unified/authorize")
+async def instagram_unified_authorize(
+    team_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    preferred_username: str | None = None,
+):
+    """Initiate Instagram API with Unified Login.
+
+    This is Meta's newer Facebook Login for Business lane. Permissions and
+    assets are controlled by the app-dashboard configuration identified by
+    INSTAGRAM_CONFIG_ID; no legacy scope list is sent in the OAuth URL.
+    """
+    if not settings.FACEBOOK_CLIENT_ID or not settings.INSTAGRAM_CONFIG_ID:
+        raise HTTPException(
+            status_code=400,
+            detail="Instagram Unified Login not configured (set FACEBOOK_CLIENT_ID and INSTAGRAM_CONFIG_ID)",
+        )
+
+    from app.core.security import sign_oauth_state
+
+    state_payload = {"t": str(team_id), "p": "instagram-unified"}
+    if preferred_username:
+        state_payload["u"] = preferred_username.lstrip("@").lower()
+    state_b64 = sign_oauth_state(state_payload)
+    try:
+        return {"authorization_url": build_ig_unified_authorization_url(settings, state=state_b64)}
+    except UnifiedLoginError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/oauth/instagram-onboarding/authorize")

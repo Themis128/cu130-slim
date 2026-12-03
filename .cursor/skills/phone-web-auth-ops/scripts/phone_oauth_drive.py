@@ -105,7 +105,8 @@ def main() -> int:
     while time.time() < deadline:
         u = ev("location.href") or ""
         if CALLBACK_RE.search(u):
-            print("[callback]", u[:140])
+            # Never echo the callback URL: it carries the single-use OAuth code.
+            print("[callback] platform callback reached (code redacted)")
             print("BODY:", (ev("document.body.innerText.slice(0,300)") or "")[:200])
             return 0
         if LOGIN_WALL_RE.search(u):

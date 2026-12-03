@@ -20,8 +20,10 @@ DELETE /<IG_USER_ID>/likes    body: media_id=<id>  XOR  comment_id=<id>
 - ONLY available through **Instagram API with Facebook Login** on
   `graph.facebook.com` — the Instagram Login lane (`graph.instagram.com`,
   our business_login rows) has NO likes endpoint. This is the decisive
-  reason @cloudless.gr must be reconnected through the facebook/
-  instagram-onboarding OAuth lane.
+  reason @cloudless.gr must be reconnected through a graph.facebook.com
+  lane. Unified Login is implemented as the strategic lane, but Meta's
+  likes reference still names Facebook Login explicitly — live-verify one
+  like after the first Unified Login consent before depending on it.
 - Covers feed posts, Reels, comments, and replies.
 - Does NOT cover Stories or private-account media.
 - Burst limit ~50 calls/5s; exceeding it triggers a 1h lockout.
@@ -57,9 +59,10 @@ Those stay in the browser/phone human-act lane — see
 
 The business_login row for @cloudless.gr (38ddbd44…) was REVOKED by the
 2026-11-30 Meta password change, and even a healthy business_login token
-cannot like (wrong lane). The account must be re-consented through the
-facebook/instagram-onboarding OAuth URL after deploy — mint it per
-`meta-oauth-ops`, hand to the user for approval.
+cannot like (wrong lane). The account must be re-consented through either
+`instagram-unified` (when `INSTAGRAM_CONFIG_ID` is configured) or the
+legacy facebook/instagram-onboarding OAuth URL after deploy — mint it per
+`meta-oauth-ops`, hand to the user for approval, then live-verify one like.
 
 ## Compliance posture
 
