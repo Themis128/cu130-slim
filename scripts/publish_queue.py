@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 PSQL = [
-    "docker", "compose", "exec", "-T", "social-postgres",
+    "docker", "exec", "social-postgres",
     "psql", "-U", "social_user", "-d", "social_automation", "-t", "-A", "-F", "\t",
 ]
 
