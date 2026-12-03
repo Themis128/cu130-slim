@@ -443,3 +443,125 @@ def test_action_hash_stable():
     b = MonetizationAction("linkedin", "post x", "12:00", "text")
     assert X._action_hash("2026-10-13", a) == X._action_hash("2026-10-13", b)
     assert X._action_hash("2026-10-14", a) != X._action_hash("2026-10-13", a)
+
+
+@pytest.mark.asyncio
+async def test_tiktok_daily_cap_skips_when_db_full(monkeypatch):
+    """TikTok spam_risk guard: when the account already has cap-many posts
+    occupying the Athens day, further actions skip before copy generation."""
+    acc = _account("tiktok")
+    db = _SeqDb(
+        [
+            _Res([SimpleNamespace(id=uuid.uuid4())]),  # owner
+            _Res([acc]),  # _resolve_account
+            0,  # dedup count scalar
+            _Res([]),  # slot_taken
+            2,  # _posts_toward_daily_cap scalar — day full at cap=2
+        ]
+    )
+    copy_gen = AsyncMock(return_value=("copy", [], 90))
+    monkeypatch.setattr(X, "_generate_copy", copy_gen)
+    monkeypatch.setattr(
+        "app.services.brand_compliance.load_brand_context",
+        AsyncMock(return_value=(None, None, "")),
+    )
+    out = await X.schedule_report_actions(
+        db,
+        _team(),
+        [MonetizationAction("tiktok", "clip", "20:00", "video")],
+        "2026-12-04",
+    )
+    assert out[0]["status"] == "skipped"
+    assert "daily cap" in out[0]["reason"]
+    copy_gen.assert_not_called()  # no LLM spend on a capped action
+
+
+@pytest.mark.asyncio
+async def test_tiktok_daily_cap_counts_same_run(monkeypatch):
+    """Same-run drafted/scheduled actions count toward the cap — a brief with
+    two TikTok actions for the same day only gets the first through."""
+    monkeypatch.setattr(X, "_PLATFORM_DAILY_CAP", {"tiktok": 1})
+    acc = _account("tiktok")
+    db = _SeqDb(
+        [
+            _Res([SimpleNamespace(id=uuid.uuid4())]),  # owner
+            _Res([acc]),  # action 1 account
+            0,  # action 1 dedup scalar
+            _Res([]),  # action 1 slot_taken
+            0,  # action 1 cap scalar — nothing yet
+            _Res([acc]),  # action 2 account
+            0,  # action 2 dedup scalar
+            _Res([]),  # action 2 slot_taken
+            0,  # action 2 cap scalar — db empty, but same_run=1 hits cap=1
+        ]
+    )
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(
+        "app.services.brand_compliance.load_brand_context",
+        AsyncMock(return_value=(None, None, "")),
+    )
+    out = await X.schedule_report_actions(
+        db,
+        _team(),
+        [
+            MonetizationAction("tiktok", "clip one", "12:00", "video"),
+            MonetizationAction("tiktok", "clip two", "18:00", "video"),
+        ],
+        "2026-12-04",
+    )
+    assert out[0]["status"] == "drafted"  # video dispatch fails in unit env → draft
+    assert out[1]["status"] == "skipped"
+    assert "daily cap" in out[1]["reason"]
+
+
+@pytest.mark.asyncio
+async def test_tiktok_under_cap_passes(monkeypatch):
+    """Under the cap the action flows through normally."""
+    acc = _account("tiktok")
+    db = _SeqDb(
+        [
+            _Res([SimpleNamespace(id=uuid.uuid4())]),
+            _Res([acc]),
+            0,  # dedup
+            _Res([]),  # slot_taken
+            1,  # one post toward cap of 2 — room left
+        ]
+    )
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(
+        "app.services.brand_compliance.load_brand_context",
+        AsyncMock(return_value=(None, None, "")),
+    )
+    out = await X.schedule_report_actions(
+        db,
+        _team(),
+        [MonetizationAction("tiktok", "clip", "20:00", "video")],
+        "2026-12-04",
+    )
+    assert out[0]["status"] == "drafted"  # not skipped
+    assert "cap" not in out[0].get("reason", "")
+
+
+@pytest.mark.asyncio
+async def test_uncapped_platform_not_affected(monkeypatch):
+    """Platforms outside the cap table never hit the guard."""
+    acc = _account("linkedin")
+    db = _SeqDb(
+        [
+            _Res([SimpleNamespace(id=uuid.uuid4())]),
+            _Res([acc]),
+        ]
+    )
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
+    monkeypatch.setattr(
+        "app.services.brand_compliance.load_brand_context",
+        AsyncMock(return_value=(None, None, "")),
+    )
+    out = await X.schedule_report_actions(
+        db,
+        _team(),
+        [MonetizationAction("linkedin", "post", "23:00", "image")],
+        "2026-12-04",
+    )
+    assert out[0]["status"] == "scheduled"
