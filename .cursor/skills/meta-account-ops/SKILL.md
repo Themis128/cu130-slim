@@ -33,14 +33,19 @@ account: `meta-profile-deletion-ops` SKILL.md.
   every profile above — FB, both IGs, both Threads.
 - **NEVER ROTATE (owner directive, permanent)** — no agent may change,
   reset, or regenerate it. We only store/mirror: `social_secrets`
-  (`FACEBOOK_PASSWORD`, `FB_PASSWORD`, `INSTAGRAM_PASSWORD`,
+  (`META_ACCOUNT_PASSWORD`, `FACEBOOK_PASSWORD`, `FB_PASSWORD`,
   `INSTAGRAM_PASSWORD_T_BALTZAKIS`, `THREADS_PASSWORD` — all `enc:v1:`)
   → mirrors at `.env` + `deploy/socialauto-standalone/.env`.
 - The IG-NATIVE login credential is DIFFERENT — a native form rejecting
   the Meta password is expected, not evidence of a wrong value.
+  `INSTAGRAM_PASSWORD` left the shared set 2026-12-04: it is
+  cloudless.gr's IG-native credential (`zx12as…`), not a Meta mirror.
 - After every owner-initiated change: follow `meta-rotation-ops`
   (propagate → verify → purge stale copies). Old values were purged from
   all `.env.bak-*` + docs on 2026-11-30.
+- One-command propagation:
+  `platform-cred-store-ops/scripts/meta_cred_rotate.py` writes the new
+  value to all five Meta mirrors canonically (never `INSTAGRAM_PASSWORD`).
 
 ## Live sessions (2026-11-30)
 

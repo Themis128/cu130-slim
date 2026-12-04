@@ -61,8 +61,11 @@ from skill_http import social_api, request_status  # noqa: E402
 # hand-edit in .env. Infra secrets (DB passwords, API keys) are out of
 # scope; they belong to Infisical.
 PLATFORM_CRED_KEYS = [
-    # Meta family
-    "FACEBOOK_PASSWORD", "FB_PASSWORD", "INSTAGRAM_PASSWORD",
+    # Meta family — the five shared-Meta-password mirrors
+    # (meta_cred_rotate.py contract) + IG-native + session creds.
+    "META_ACCOUNT_PASSWORD", "FACEBOOK_PASSWORD", "FB_PASSWORD",
+    "INSTAGRAM_PASSWORD", "INSTAGRAM_PASSWORD_T_BALTZAKIS",
+    "THREADS_PASSWORD",
     "META_TOTP_SECRET", "META_TOTP_SECRET_IG", "META_TOTP_SECRET_AC",
     "FACEBOOK_USERNAME", "INSTAGRAM_USERNAME",
     "FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET",
@@ -91,7 +94,6 @@ PLATFORM_CRED_KEYS = [
 # unknown store-only keys, and so a future .env appearance gets audited).
 KNOWN_STORE_ONLY_KEYS = {
     "FB_USER_TOKEN",
-    "INSTAGRAM_PASSWORD_T_BALTZAKIS",
     "LINKEDIN_MEMBER_DP_TOKEN",
     "MESSENGER_VERIFY_TOKEN",
     "SKOOL_PASSWORD",

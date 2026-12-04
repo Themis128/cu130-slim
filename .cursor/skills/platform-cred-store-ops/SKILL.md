@@ -18,12 +18,22 @@ files.** `.env` files are read-only mirrors produced by the store.
 > **Canonical value: the owner-rotated 2026-12-04 password — read it from
 > `social_secrets` (`secret_store.get`), NEVER from this file or any repo
 > doc.** It is the shared Meta Account password carried by
-> `FACEBOOK_PASSWORD`, `FB_PASSWORD`, `INSTAGRAM_PASSWORD`,
+> `META_ACCOUNT_PASSWORD`, `FACEBOOK_PASSWORD`, `FB_PASSWORD`,
 > `INSTAGRAM_PASSWORD_T_BALTZAKIS`, and `THREADS_PASSWORD` (all five must
 > hold the same value). If the store ever diverges, restore from the
 > owner's current value — never invent or "update" it. Prior values were
 > purged from `.env.bak-*` files and docs on 2026-11-30; do not
 > reintroduce literals anywhere.
+>
+> **`INSTAGRAM_PASSWORD` left the shared set on 2026-12-04**: it now
+> holds cloudless.gr's *IG-native* credential (`zx12as…`, recovered via
+> GPM autofill) — a different value ON PURPOSE. Meta's own surfaces
+> reject the Meta password for cloudless.gr. Never "fix" it back into
+> the shared set.
+>
+> **Rotate the shared set in one pass** with
+> `scripts/meta_cred_rotate.py` (getpass/stdin → `cred_set.py` per key
+> → store write + mirror realign + parity verify ×5).
 >
 > **HARD RULE — NEVER CHANGE THE META PASSKEY** (owner directive
 > 2026-11-29): the Meta Account passkey is a fingerprint passkey
