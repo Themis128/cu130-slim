@@ -40,7 +40,8 @@ TARGET_DEFAULT = "cloudless.gr"
 def _post(path, payload, timeout=15):
     r = subprocess.run(
         ["curl", "-s", "-X", "POST", BRIDGE + path,
-         "-H", "Content-Type: application/json", "-d", json.dumps(payload)],
+         "-H", "Content-Type: application/json",
+         "-H", "X-Platform: instagram", "-d", json.dumps(payload)],
         capture_output=True, text=True, timeout=timeout,
     )
     try:

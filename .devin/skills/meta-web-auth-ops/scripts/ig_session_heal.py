@@ -54,10 +54,13 @@ def bridge_base() -> str:
 
 def bridge(ep: str, payload: dict | None = None, method: str = "POST") -> dict:
     base = bridge_base()
+    if payload is not None:
+        payload = {"platform": "instagram", **payload}
     r = urllib.request.Request(
         base + ep,
         data=json.dumps(payload).encode() if payload is not None else None,
-        headers={"Content-Type": "application/json"}, method=method)
+        headers={"Content-Type": "application/json", "X-Platform": "instagram"},
+        method=method)
     try:
         with urllib.request.urlopen(r, timeout=30) as f:
             return json.loads(f.read())
