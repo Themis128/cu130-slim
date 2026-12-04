@@ -3945,9 +3945,15 @@ async def _instagram_find_live(client: InstagramAPIClient, caption: str, *, with
 # Kokoro TTS AI voiceover. "generated"/"brand-compose" rows are branded
 # overlays on real photos (no generation_prompt) — deliberately excluded.
 _AI_MEDIA_SOURCES = {
-    "ai-generated", "comfyui", "ai-enhanced", "ai-logo",
-    "n8n-cf-pipe", "cf-carousel-pipeline",
-    "comfyui-wan22", "comfyui-ltxv", "branded-slideshow",
+    "ai-generated",
+    "comfyui",
+    "ai-enhanced",
+    "ai-logo",
+    "n8n-cf-pipe",
+    "cf-carousel-pipeline",
+    "comfyui-wan22",
+    "comfyui-ltxv",
+    "branded-slideshow",
 }
 
 
