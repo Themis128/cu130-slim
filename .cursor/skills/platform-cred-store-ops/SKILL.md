@@ -15,7 +15,7 @@ files.** `.env` files are read-only mirrors produced by the store.
 > 2026-11-24): the Meta Account password is owner-set — never rotate,
 > regenerate, reset, or "fix" it through the store or otherwise. It is
 > only ever *stored/mirrored*, never produced by us.
-> **Canonical value: the owner-rotated 2026-11-30 password — read it from
+> **Canonical value: the owner-rotated 2026-12-04 password — read it from
 > `social_secrets` (`secret_store.get`), NEVER from this file or any repo
 > doc.** It is the shared Meta Account password carried by
 > `FACEBOOK_PASSWORD`, `FB_PASSWORD`, `INSTAGRAM_PASSWORD`,

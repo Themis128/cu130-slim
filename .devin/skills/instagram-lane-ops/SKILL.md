@@ -111,7 +111,7 @@ connection":
 - **FB web**: facebook.com → switch to the Page → Settings → Linked
   accounts → Instagram row → Review → "Confirm connection". May ask for
   the IG password — the Meta Account password in `INSTAGRAM_PASSWORD`
-  (rotated 2026-11-30, see credentials note below) may satisfy it since
+  (rotated 2026-12-04, see credentials note below) may satisfy it since
   2026 Meta Accounts unify the credential).
 - **IG phone app**: profile → Edit profile → Page → "Review your Page and
   Instagram connection" → Confirm. Errored with "Something went wrong"
