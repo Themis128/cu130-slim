@@ -20,6 +20,10 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 
+_SLACK_BOT_NAME = "Cloudless"
+_SLACK_BOT_ICON = "https://cloudless.gr/icons/icon-192.png"
+
+
 def _get_slack_token() -> str:
     settings = get_settings()
     return (settings.SLACK_BOT_TOKEN or "").strip() or (settings.SLACK_ACCESS_TOKEN or "").strip()
@@ -57,6 +61,8 @@ async def _post_slack_text(
                         "channel": channel_id,
                         "text": text,
                         "mrkdwn": True,
+                        "username": _SLACK_BOT_NAME,
+                        "icon_url": _SLACK_BOT_ICON,
                         **({"blocks": blocks} if blocks else {}),
                     },
                 )
@@ -73,7 +79,11 @@ async def _post_slack_text(
             for attempt in range(1, 5):
                 try:
                     if webhook_url:
-                        payload: dict = {"text": text}
+                        payload: dict = {
+                            "text": text,
+                            "username": _SLACK_BOT_NAME,
+                            "icon_url": _SLACK_BOT_ICON,
+                        }
                         if blocks:
                             payload["blocks"] = blocks
                         if channel_id.startswith("#"):
@@ -348,7 +358,14 @@ async def post_thread_reply(*, channel_id: str, thread_ts: str, text: str) -> No
             resp = await client.post(
                 "https://api.slack.com/api/chat.postMessage",
                 headers={"Authorization": f"Bearer {token}"},
-                json={"channel": channel_id, "text": text, "mrkdwn": True, "thread_ts": thread_ts},
+                json={
+                    "channel": channel_id,
+                    "text": text,
+                    "mrkdwn": True,
+                    "thread_ts": thread_ts,
+                    "username": _SLACK_BOT_NAME,
+                    "icon_url": _SLACK_BOT_ICON,
+                },
             )
             data = resp.json()
             if not data.get("ok"):
