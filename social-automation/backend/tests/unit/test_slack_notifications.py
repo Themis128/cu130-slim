@@ -52,7 +52,11 @@ async def test_post_digest_prefers_webhook_when_set():
     assert err is None
     assert ts is None
     assert fake.calls[0]["url"] == settings.SLACK_WEBHOOK_URL
-    assert fake.calls[0]["json"] == {"text": "hello"}
+    assert fake.calls[0]["json"] == {
+        "text": "hello",
+        "username": "Cloudless",
+        "icon_url": "https://cloudless.gr/icons/icon-192.png",
+    }
 
 
 @pytest.mark.asyncio
@@ -104,7 +108,11 @@ async def test_post_alert_uses_alerts_webhook():
         await sn.post_alert_to_slack("boom")
 
     assert fake.calls[0]["url"] == settings.SLACK_ALERTS_WEBHOOK_URL
-    assert fake.calls[0]["json"] == {"text": "boom"}
+    assert fake.calls[0]["json"] == {
+        "text": "boom",
+        "username": "Cloudless",
+        "icon_url": "https://cloudless.gr/icons/icon-192.png",
+    }
 
 
 # ---------- files.getUploadURLExternal flow ----------

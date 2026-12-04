@@ -38,7 +38,7 @@ def slack(text: str) -> bool:
         return False
     r = httpx.post("https://slack.com/api/chat.postMessage",
                    headers={"Authorization": f"Bearer {token}"},
-                   json={"channel": channel, "text": text}, timeout=15)
+                   json={"channel": channel, "text": text, "username": "Cloudless", "icon_url": "https://cloudless.gr/icons/icon-192.png"}, timeout=15)
     ok = r.json().get("ok", False)
     if not ok: print("slack err:", r.text[:200])
     return bool(ok)

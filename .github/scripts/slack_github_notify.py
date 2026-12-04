@@ -122,7 +122,7 @@ def main() -> None:
     payload = None
     if msg and os.environ.get("SLACK_BOT_TOKEN"):
         channel_id = resolve_channel()
-        payload = {"channel": channel_id, "text": msg, "unfurl_links": False}
+        payload = {"channel": channel_id, "text": msg, "unfurl_links": False, "username": "Cloudless", "icon_url": "https://cloudless.gr/icons/icon-192.png"}
     with open(os.environ["GITHUB_OUTPUT"], "a") as f:
         f.write(f"text={msg or ''}\n")
         f.write(f"payload={json.dumps(payload) if payload else ''}\n")
