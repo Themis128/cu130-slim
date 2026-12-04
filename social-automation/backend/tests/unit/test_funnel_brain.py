@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -453,6 +455,39 @@ class TestEscalateIncident:
         assert outcome["mode"] == "incident"
         assert _decision_status(d, outcome) == FunnelDecisionStatus.done
 
+    @pytest.mark.asyncio
+    async def test_incident_filed_with_stable_fingerprint(self, monkeypatch):
+        import app.services.ops_agent as oa
+
+        inc = SimpleNamespace(fingerprint="fp-1", id=uuid.uuid4())
+        report = AsyncMock(return_value=inc)
+        monkeypatch.setattr(oa, "report_incident", report)
+        d = BrainDecision(
+            kind="escalate",
+            cohort="send_silence",
+            instruction="Investigate silent sends",
+            reason="no sends in 3d",
+            priority=95,
+        )
+        outcome, status = await fb._escalate_incident(None, uuid.uuid4(), d, {"mode": "incident"})  # noqa: SLF001
+        assert status == FunnelDecisionStatus.done
+        assert outcome["mode"] == "incident"
+        assert outcome["incident"] == "fp-1"
+        assert outcome["incident_id"] == str(inc.id)
+        assert report.await_args.kwargs["kind"] == "funnel_send_silence"
+        assert report.await_args.kwargs["severity"] == "ops"
+
+    @pytest.mark.asyncio
+    async def test_incident_failure_marks_decision_failed(self, monkeypatch):
+        import app.services.ops_agent as oa
+
+        monkeypatch.setattr(oa, "report_incident", AsyncMock(side_effect=RuntimeError("db down")))
+        d = BrainDecision(kind="escalate", cohort="send_silence", instruction="x")
+        outcome, status = await fb._escalate_incident(None, uuid.uuid4(), d, {"mode": "incident"})  # noqa: SLF001
+        assert status == FunnelDecisionStatus.failed
+        assert outcome["mode"] == "incident"
+        assert "db down" in outcome["error"]
+
 
 class TestLlmAdjust:
     def test_parse_extracts_json_array(self):
@@ -462,6 +497,10 @@ class TestLlmAdjust:
     def test_parse_rejects_malformed_and_out_of_range(self):
         assert fb._llm_text_parse("no json", 2) == []  # noqa: SLF001
         assert fb._llm_text_parse('[{"i":9,"instruction":"x"}]', 2) == []  # noqa: SLF001
+
+    def test_parse_rejects_invalid_json_and_non_dict_items(self):
+        assert fb._llm_text_parse("[not json]", 2) == []  # noqa: SLF001
+        assert fb._llm_text_parse("[1, 2, null]", 2) == []  # noqa: SLF001
 
     @pytest.mark.asyncio
     async def test_disabled_flag_keeps_deterministic_text(self, monkeypatch):
