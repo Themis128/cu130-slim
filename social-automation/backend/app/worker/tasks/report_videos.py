@@ -93,12 +93,14 @@ async def _post_target_platforms(post_id) -> set[str]:
     try:
         async with task_session() as db:
             rows = (
-                await db.execute(
-                    select(SocialAccount.platform)
-                    .join(PostTarget, PostTarget.social_account_id == SocialAccount.id)
-                    .where(PostTarget.post_id == post_id)
+                (
+                    await db.execute(
+                        select(SocialAccount.platform).join(PostTarget, PostTarget.social_account_id == SocialAccount.id).where(PostTarget.post_id == post_id)
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
         return {str(p).lower() for p in rows if p}
     except Exception:  # noqa: BLE001
         return set()

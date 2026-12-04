@@ -29,11 +29,13 @@ def patched_env():
         async def __aexit__(self, *a):
             return False
 
-    with patch.object(media_tasks.comfyui_video, "resume_get", new=AsyncMock(return_value=None)) as rget, \
-         patch.object(media_tasks.comfyui_video, "resume_put", new=AsyncMock()) as rput, \
-         patch.object(media_tasks, "task_session", return_value=CtxMgr()), \
-         patch.object(media_tasks, "run_async", side_effect=lambda coro_or_fn: _drive(coro_or_fn)), \
-         patch.object(media_tasks, "sync_after_worker_task", return_value=None):
+    with (
+        patch.object(media_tasks.comfyui_video, "resume_get", new=AsyncMock(return_value=None)) as rget,
+        patch.object(media_tasks.comfyui_video, "resume_put", new=AsyncMock()) as rput,
+        patch.object(media_tasks, "task_session", return_value=CtxMgr()),
+        patch.object(media_tasks, "run_async", side_effect=lambda coro_or_fn: _drive(coro_or_fn)),
+        patch.object(media_tasks, "sync_after_worker_task", return_value=None),
+    ):
         yield {"rget": rget, "rput": rput, "asset": Asset()}
 
 

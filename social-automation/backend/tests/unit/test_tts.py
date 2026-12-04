@@ -86,14 +86,12 @@ def test_espeak_ok_binary_and_fallback():
         assert tts._espeak_ok() is True
     # sys.modules value None forces ImportError on import regardless of
     # whether espeakng_loader is really installed in the test env
-    with patch.object(tts.shutil, "which", return_value=None), \
-         patch.dict(sys.modules, {"espeakng_loader": None}):
+    with patch.object(tts.shutil, "which", return_value=None), patch.dict(sys.modules, {"espeakng_loader": None}):
         assert tts._espeak_ok() is False
 
 
 def test_available_false_without_espeak():
-    with patch.object(tts.shutil, "which", return_value=None), \
-         patch.dict(sys.modules, {"espeakng_loader": None}):
+    with patch.object(tts.shutil, "which", return_value=None), patch.dict(sys.modules, {"espeakng_loader": None}):
         assert tts.available() is False
 
 
@@ -163,8 +161,7 @@ def test_synthesize_exception_returns_none(tmp_path):
 
 def test_espeak_ok_via_loader_module():
     mod = types.ModuleType("espeakng_loader")
-    with patch.object(tts.shutil, "which", return_value=None), \
-         patch.dict(sys.modules, {"espeakng_loader": mod}):
+    with patch.object(tts.shutil, "which", return_value=None), patch.dict(sys.modules, {"espeakng_loader": mod}):
         assert tts._espeak_ok() is True
 
 
@@ -175,8 +172,7 @@ def test_available_true_when_all_present():
         (c / name).write_bytes(b"x" * 1_500_000)
     kokoro_mod = types.ModuleType("kokoro_onnx")
     ort_mod = types.ModuleType("onnxruntime")
-    with patch.object(tts.shutil, "which", return_value="/usr/bin/espeak-ng"), \
-         patch.dict(sys.modules, {"kokoro_onnx": kokoro_mod, "onnxruntime": ort_mod}):
+    with patch.object(tts.shutil, "which", return_value="/usr/bin/espeak-ng"), patch.dict(sys.modules, {"kokoro_onnx": kokoro_mod, "onnxruntime": ort_mod}):
         assert tts.available() is True
 
 
@@ -189,9 +185,11 @@ def test_available_false_without_onnxruntime():
             raise ImportError("no ort")
         return real_import(name, *a, **kw)
 
-    with patch.object(tts.shutil, "which", return_value="/usr/bin/espeak-ng"), \
-         patch.dict(sys.modules, {"kokoro_onnx": kokoro_mod}), \
-         patch("builtins.__import__", side_effect=fake_import):
+    with (
+        patch.object(tts.shutil, "which", return_value="/usr/bin/espeak-ng"),
+        patch.dict(sys.modules, {"kokoro_onnx": kokoro_mod}),
+        patch("builtins.__import__", side_effect=fake_import),
+    ):
         assert tts.available() is False
 
 
@@ -207,7 +205,9 @@ def test_synthesize_timed_returns_word_times(tmp_path):
     mod = types.ModuleType("kokoro_onnx")
 
     class Kokoro:
-        def __init__(self, *a): pass
+        def __init__(self, *a):
+            pass
+
         def create_timed(self, text, voice=None, speed=None, lang=None):
             # phoneme span 0.1 → 1.1s
             return samples, rate, [T(0.1, 0.6), T(0.6, 1.1)]
@@ -233,8 +233,11 @@ def test_synthesize_timed_failures(tmp_path):
     bad = types.ModuleType("kokoro_onnx")
 
     class Kokoro:
-        def __init__(self, *a): pass
-        def create_timed(self, *a, **kw): raise RuntimeError("boom")
+        def __init__(self, *a):
+            pass
+
+        def create_timed(self, *a, **kw):
+            raise RuntimeError("boom")
 
     bad.Kokoro = Kokoro
     if hasattr(tts._get_kokoro, "_last_fail"):
@@ -247,7 +250,9 @@ def test_synthesize_timed_empty_samples_returns_none(tmp_path):
     mod = types.ModuleType("kokoro_onnx")
 
     class Kokoro:
-        def __init__(self, *a): pass
+        def __init__(self, *a):
+            pass
+
         def create_timed(self, *a, **kw):
             return np.array([], dtype=np.float32), 24000, []
 

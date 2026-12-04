@@ -37,16 +37,23 @@ async def test_build_slide_spec_forces_safe_motif_without_chart_data():
         "slides": [
             {"title": "Hook", "body": "b", "slide_type": "cover", "motif": "servers", "chart_data": None},
             {"title": "Point", "body": "b", "slide_type": "content", "motif": "pricing", "chart_data": None},
-            {"title": "Real stat", "body": "b", "slide_type": "stat", "motif": "servers",
-             "chart_data": {"value": "10ms", "label": "session poll"}},  # chart_data present — kept
+            {
+                "title": "Real stat",
+                "body": "b",
+                "slide_type": "stat",
+                "motif": "servers",
+                "chart_data": {"value": "10ms", "label": "session poll"},
+            },  # chart_data present — kept
             {"title": "CTA", "body": "b", "slide_type": "cta", "motif": "nonsense", "chart_data": None},
         ]
     }
-    with patch.object(bv, "call_inference", new=AsyncMock(return_value=fake)), \
-         patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=lambda t: t)):
+    with (
+        patch.object(bv, "call_inference", new=AsyncMock(return_value=fake)),
+        patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=lambda t: t)),
+    ):
         spec = await bv.build_slide_spec("topic", "copy", db=None, team_id=None, num_slides=4)
     slides = spec["slides"]
-    assert slides[0]["motif"] == "chat"   # risky + no chart_data → safe
+    assert slides[0]["motif"] == "chat"  # risky + no chart_data → safe
     assert slides[1]["motif"] == "chat"
     assert slides[2]["motif"] == "servers"  # risky WITH chart_data → allowed
     assert "motif" not in slides[3]  # unknown motif dropped → composer picks
@@ -66,8 +73,10 @@ def test_adaptive_slide_pace_math():
 
 @pytest.mark.asyncio
 async def test_build_slide_spec_rejects_thin_output():
-    with patch.object(bv, "call_inference", new=AsyncMock(return_value={"slides": [{"title": "", "body": "x"}]})), \
-         patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=lambda t: t)):
+    with (
+        patch.object(bv, "call_inference", new=AsyncMock(return_value={"slides": [{"title": "", "body": "x"}]})),
+        patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=lambda t: t)),
+    ):
         with pytest.raises(ValueError, match="too thin"):
             await bv.build_slide_spec("topic", "copy", db=None, team_id=None, num_slides=13)
 
@@ -120,8 +129,8 @@ def test_xfade_offsets_are_cumulative_sums(tmp_path: Path):
     with patch.object(bv.subprocess, "run", side_effect=fake_run):
         bv.assemble_slideshow(pngs, tmp_path / "out.mp4", durations=[5.0, 7.5, 4.0], pad=None)
     fc = captured["cmd"][captured["cmd"].index("-filter_complex") + 1]
-    assert "offset=5.00" in fc         # first transition after slide 0's window
-    assert "offset=12.50" in fc        # second after 5.0+7.5
+    assert "offset=5.00" in fc  # first transition after slide 0's window
+    assert "offset=12.50" in fc  # second after 5.0+7.5
     # total = 5+7.5+4+fade — output -t must match
     t_idx = captured["cmd"].index("-t")
     assert abs(float(captured["cmd"][t_idx + 1]) - (16.5 + bv.DEFAULT_FADE)) < 0.01
@@ -148,8 +157,7 @@ def test_narration_filtergraph_pads_each_line_to_window(tmp_path: Path):
     wav = tmp_path / "voice_00.wav"
     wav.write_bytes(b"wav")
     with patch.object(bv.subprocess, "run", side_effect=fake_run):
-        bv.assemble_slideshow(pngs, tmp_path / "out.mp4", durations=[6.0, 5.0],
-                              narration=[wav, None], pad=None)
+        bv.assemble_slideshow(pngs, tmp_path / "out.mp4", durations=[6.0, 5.0], narration=[wav, None], pad=None)
     fc = captured["cmd"][captured["cmd"].index("-filter_complex") + 1]
     assert "aresample=44100" in fc and "concat=n=2" in fc
     assert "atrim=0:6.00" in fc  # narration padded to slide window
@@ -158,13 +166,11 @@ def test_narration_filtergraph_pads_each_line_to_window(tmp_path: Path):
 
 # ---------- extended coverage: retry, render, probe, generate ----------
 
+
 @pytest.mark.asyncio
 async def test_build_slide_spec_retries_at_8_on_failure():
     """Truncated-JSON class failure → one retry with the smaller slide count."""
-    good = {"slides": [
-        {"title": f"S{i}", "body": "b", "slide_type": "content", "narration": "n"}
-        for i in range(4)
-    ]}
+    good = {"slides": [{"title": f"S{i}", "body": "b", "slide_type": "content", "narration": "n"} for i in range(4)]}
     calls = []
 
     async def fake_inference(prompt, **kw):
@@ -173,8 +179,10 @@ async def test_build_slide_spec_retries_at_8_on_failure():
             raise RuntimeError("invalid JSON (truncated)")
         return good
 
-    with patch.object(bv, "call_inference", new=AsyncMock(side_effect=fake_inference)), \
-         patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=lambda t: t)):
+    with (
+        patch.object(bv, "call_inference", new=AsyncMock(side_effect=fake_inference)),
+        patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=lambda t: t)),
+    ):
         spec = await bv.build_slide_spec("topic", "copy", db=None, team_id=None, num_slides=13)
     assert len(calls) == 2
     assert "8-slide" in calls[1]
@@ -183,21 +191,25 @@ async def test_build_slide_spec_retries_at_8_on_failure():
 
 @pytest.mark.asyncio
 async def test_build_slide_spec_skips_blank_titles_and_spellchecks():
-    fake = {"slides": [
-        {"title": "  ", "body": "skipme", "slide_type": "content", "narration": "n"},
-        {"title": "Hook", "body": "b", "slide_type": "cover", "narration": "n", "highlight": "10ms"},
-        {"title": "Mid", "body": "b", "slide_type": "content", "narration": "n"},
-        {"title": "Mid2", "body": "b", "slide_type": "content", "narration": "n"},
-        {"title": "CTA", "body": "b", "slide_type": "cta", "narration": "n"},
-    ]}
+    fake = {
+        "slides": [
+            {"title": "  ", "body": "skipme", "slide_type": "content", "narration": "n"},
+            {"title": "Hook", "body": "b", "slide_type": "cover", "narration": "n", "highlight": "10ms"},
+            {"title": "Mid", "body": "b", "slide_type": "content", "narration": "n"},
+            {"title": "Mid2", "body": "b", "slide_type": "content", "narration": "n"},
+            {"title": "CTA", "body": "b", "slide_type": "cta", "narration": "n"},
+        ]
+    }
     seen = []
 
     async def fake_correct(t):
         seen.append(t)
         return t + "!"
 
-    with patch.object(bv, "call_inference", new=AsyncMock(return_value=fake)), \
-         patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=fake_correct)):
+    with (
+        patch.object(bv, "call_inference", new=AsyncMock(return_value=fake)),
+        patch("app.services.media_spellcheck.correct_text", new=AsyncMock(side_effect=fake_correct)),
+    ):
         spec = await bv.build_slide_spec("topic", "copy", db=None, team_id=None, num_slides=5)
     slides = spec["slides"]
     assert len(slides) == 4  # blank-title slide dropped
@@ -292,11 +304,12 @@ def test_assemble_pad_failure_raises(tmp_path):
 
 
 def _ffprobe_json(codec="h264", pix="yuv420p", w=1080, h=1920, rate="25/1", dur="65.0", size="1000"):
-    return json.dumps({
-        "format": {"duration": dur, "size": size},
-        "streams": [{"codec_type": "video", "codec_name": codec, "width": w, "height": h,
-                     "avg_frame_rate": rate, "pix_fmt": pix}],
-    })
+    return json.dumps(
+        {
+            "format": {"duration": dur, "size": size},
+            "streams": [{"codec_type": "video", "codec_name": codec, "width": w, "height": h, "avg_frame_rate": rate, "pix_fmt": pix}],
+        }
+    )
 
 
 def _probe_mock(payload):
@@ -304,6 +317,7 @@ def _probe_mock(payload):
         returncode = 0
         stderr = ""
         stdout = payload
+
     return R()
 
 
@@ -351,8 +365,7 @@ import json  # noqa: E402 — needed by _ffprobe_json above
 @pytest.mark.asyncio
 async def test_generate_full_flow_narrated(tmp_path):
     """Full chain with narration on — durations adapt from audio lengths."""
-    slides = [{"title": f"S{i}", "body": "b", "slide_type": "content",
-               "narration": f"line {i}"} for i in range(4)]
+    slides = [{"title": f"S{i}", "body": "b", "slide_type": "content", "narration": f"line {i}"} for i in range(4)]
     captured = {}
 
     def fake_assemble(pngs, out, **kw):
@@ -360,8 +373,7 @@ async def test_generate_full_flow_narrated(tmp_path):
         out.write_bytes(b"videobytes")
         return out
 
-    probe_info = {"duration": 62.0, "bytes": 5000, "codec": "h264", "width": 1080,
-                  "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
+    probe_info = {"duration": 62.0, "bytes": 5000, "codec": "h264", "width": 1080, "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
     saved = {}
 
     async def fake_save(db, **kw):
@@ -377,16 +389,16 @@ async def test_generate_full_flow_narrated(tmp_path):
         return Asset()
 
     db = AsyncMock()
-    with patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})), \
-         patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4), \
-         patch.object(bv, "assemble_slideshow", side_effect=fake_assemble), \
-         patch.object(bv, "probe_video", return_value=probe_info), \
-         patch.object(bv, "save_uploaded_media", new=AsyncMock(side_effect=fake_save)), \
-         patch("app.services.tts.available", return_value=True), \
-         patch("app.services.tts.synthesize_timed", return_value=(5.0, [{"word": "w", "start": 0.0, "end": 1.0}])):
-        asset = await bv.generate_branded_video_asset(
-            db, team_id=uuid.uuid4(), user_id=None, prompt="test post",
-            options={"platform": "tiktok"})
+    with (
+        patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})),
+        patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4),
+        patch.object(bv, "assemble_slideshow", side_effect=fake_assemble),
+        patch.object(bv, "probe_video", return_value=probe_info),
+        patch.object(bv, "save_uploaded_media", new=AsyncMock(side_effect=fake_save)),
+        patch("app.services.tts.available", return_value=True),
+        patch("app.services.tts.synthesize_timed", return_value=(5.0, [{"word": "w", "start": 0.0, "end": 1.0}])),
+    ):
+        asset = await bv.generate_branded_video_asset(db, team_id=uuid.uuid4(), user_id=None, prompt="test post", options={"platform": "tiktok"})
     assert captured["narration"] is not None
     # audio-driven durations: 5s narration + 0.6 tail per slide = 22.4s total
     # → shortfall distributed so the 60s floor is cleared
@@ -398,8 +410,7 @@ async def test_generate_full_flow_narrated(tmp_path):
 
 @pytest.mark.asyncio
 async def test_generate_silent_when_tts_unavailable(tmp_path):
-    slides = [{"title": f"S{i}", "body": "b", "slide_type": "content",
-               "narration": "x"} for i in range(4)]
+    slides = [{"title": f"S{i}", "body": "b", "slide_type": "content", "narration": "x"} for i in range(4)]
     captured = {}
 
     def fake_assemble(pngs, out, **kw):
@@ -407,8 +418,7 @@ async def test_generate_silent_when_tts_unavailable(tmp_path):
         out.write_bytes(b"v")
         return out
 
-    probe_info = {"duration": 61.5, "bytes": 5000, "codec": "h264", "width": 1080,
-                  "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
+    probe_info = {"duration": 61.5, "bytes": 5000, "codec": "h264", "width": 1080, "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
 
     class Asset:
         id = uuid.uuid4()
@@ -418,14 +428,15 @@ async def test_generate_silent_when_tts_unavailable(tmp_path):
         duration_seconds = None
 
     db = AsyncMock()
-    with patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})), \
-         patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4), \
-         patch.object(bv, "assemble_slideshow", side_effect=fake_assemble), \
-         patch.object(bv, "probe_video", return_value=probe_info), \
-         patch.object(bv, "save_uploaded_media", new=AsyncMock(return_value=Asset())), \
-         patch("app.services.tts.available", return_value=False):
-        asset = await bv.generate_branded_video_asset(
-            db, team_id=uuid.uuid4(), user_id=None, prompt="p", options={"platform": "tiktok"})
+    with (
+        patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})),
+        patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4),
+        patch.object(bv, "assemble_slideshow", side_effect=fake_assemble),
+        patch.object(bv, "probe_video", return_value=probe_info),
+        patch.object(bv, "save_uploaded_media", new=AsyncMock(return_value=Asset())),
+        patch("app.services.tts.available", return_value=False),
+    ):
+        asset = await bv.generate_branded_video_asset(db, team_id=uuid.uuid4(), user_id=None, prompt="p", options={"platform": "tiktok"})
     # silent path: uniform slide_seconds, no narration entries
     assert captured.get("narration") is None
     assert captured["slide_seconds"] * 4 + captured["fade"] >= bv.TIKTOK_MIN_DURATION_S
@@ -435,23 +446,22 @@ async def test_generate_silent_when_tts_unavailable(tmp_path):
 @pytest.mark.asyncio
 async def test_generate_rejects_under_60s_vertical(tmp_path):
     slides = [{"title": "S", "body": "b", "slide_type": "content", "narration": "x"} for _ in range(4)]
-    probe_info = {"duration": 30.0, "bytes": 1, "codec": "h264", "width": 1080,
-                  "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
+    probe_info = {"duration": 30.0, "bytes": 1, "codec": "h264", "width": 1080, "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
 
     def fake_assemble(pngs, out, **kw):
         out.write_bytes(b"v")
         return out
 
     db = AsyncMock()
-    with patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})), \
-         patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4), \
-         patch.object(bv, "assemble_slideshow", side_effect=fake_assemble), \
-         patch.object(bv, "probe_video", return_value=probe_info), \
-         patch("app.services.tts.available", return_value=False):
+    with (
+        patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})),
+        patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4),
+        patch.object(bv, "assemble_slideshow", side_effect=fake_assemble),
+        patch.object(bv, "probe_video", return_value=probe_info),
+        patch("app.services.tts.available", return_value=False),
+    ):
         with pytest.raises(RuntimeError, match="too short for TikTok"):
-            await bv.generate_branded_video_asset(
-                db, team_id=uuid.uuid4(), user_id=None, prompt="p",
-                options={"platform": "tiktok", "narration": False})
+            await bv.generate_branded_video_asset(db, team_id=uuid.uuid4(), user_id=None, prompt="p", options={"platform": "tiktok", "narration": False})
 
 
 @pytest.mark.asyncio
@@ -461,15 +471,13 @@ async def test_generate_landscape_uses_six_slides(tmp_path):
 
     async def fake_spec(prompt, content, **kw):
         captured.update(kw)
-        return {"slides": [{"title": f"S{i}", "body": "b", "slide_type": "content", "narration": "x"}
-                            for i in range(6)]}
+        return {"slides": [{"title": f"S{i}", "body": "b", "slide_type": "content", "narration": "x"} for i in range(6)]}
 
     def fake_assemble(pngs, out, **kw):
         out.write_bytes(b"v")
         return out
 
-    probe_info = {"duration": 25.0, "bytes": 1, "codec": "h264", "width": 1080,
-                  "height": 1080, "fps": 25.0, "pix_fmt": "yuv420p"}
+    probe_info = {"duration": 25.0, "bytes": 1, "codec": "h264", "width": 1080, "height": 1080, "fps": 25.0, "pix_fmt": "yuv420p"}
 
     class Asset:
         id = uuid.uuid4()
@@ -479,15 +487,15 @@ async def test_generate_landscape_uses_six_slides(tmp_path):
         duration_seconds = None
 
     db = AsyncMock()
-    with patch.object(bv, "build_slide_spec", new=AsyncMock(side_effect=fake_spec)), \
-         patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 6), \
-         patch.object(bv, "assemble_slideshow", side_effect=fake_assemble), \
-         patch.object(bv, "probe_video", return_value=probe_info), \
-         patch.object(bv, "save_uploaded_media", new=AsyncMock(return_value=Asset())), \
-         patch("app.services.tts.available", return_value=False):
-        asset = await bv.generate_branded_video_asset(
-            db, team_id=uuid.uuid4(), user_id=None, prompt="p",
-            options={"platform": "linkedin", "narration": False})
+    with (
+        patch.object(bv, "build_slide_spec", new=AsyncMock(side_effect=fake_spec)),
+        patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 6),
+        patch.object(bv, "assemble_slideshow", side_effect=fake_assemble),
+        patch.object(bv, "probe_video", return_value=probe_info),
+        patch.object(bv, "save_uploaded_media", new=AsyncMock(return_value=Asset())),
+        patch("app.services.tts.available", return_value=False),
+    ):
+        asset = await bv.generate_branded_video_asset(db, team_id=uuid.uuid4(), user_id=None, prompt="p", options={"platform": "linkedin", "narration": False})
     assert captured["num_slides"] == 6
     assert asset.duration_seconds == 25  # landscape — no 60s floor
 
@@ -509,6 +517,7 @@ def test_assemble_pad_success_cleans_raw(tmp_path):
         class R:
             returncode = 0
             stderr = ""
+
         return R()
 
     with patch.object(bv.subprocess, "run", side_effect=fake_run):
@@ -520,8 +529,7 @@ def test_assemble_pad_success_cleans_raw(tmp_path):
 @pytest.mark.asyncio
 async def test_generate_partial_narration_falls_back_per_slide(tmp_path):
     """A slide whose synthesis fails keeps the uniform slide_seconds window."""
-    slides = [{"title": f"S{i}", "body": "b", "slide_type": "content",
-               "narration": f"line {i}"} for i in range(4)]
+    slides = [{"title": f"S{i}", "body": "b", "slide_type": "content", "narration": f"line {i}"} for i in range(4)]
     captured = {}
 
     def fake_assemble(pngs, out, **kw):
@@ -529,8 +537,7 @@ async def test_generate_partial_narration_falls_back_per_slide(tmp_path):
         out.write_bytes(b"v")
         return out
 
-    probe_info = {"duration": 61.0, "bytes": 1, "codec": "h264", "width": 1080,
-                  "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
+    probe_info = {"duration": 61.0, "bytes": 1, "codec": "h264", "width": 1080, "height": 1920, "fps": 25.0, "pix_fmt": "yuv420p"}
 
     class Asset:
         id = uuid.uuid4()
@@ -539,20 +546,20 @@ async def test_generate_partial_narration_falls_back_per_slide(tmp_path):
         generation_prompt = None
         duration_seconds = None
 
-
     async def fake_save(db, **kw):
         return Asset()
 
     db = AsyncMock()
-    with patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})), \
-         patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4), \
-         patch.object(bv, "assemble_slideshow", side_effect=fake_assemble), \
-         patch.object(bv, "probe_video", return_value=probe_info), \
-         patch.object(bv, "save_uploaded_media", new=AsyncMock(side_effect=fake_save)), \
-         patch("app.services.tts.available", return_value=True), \
-         patch("app.services.tts.synthesize_timed", side_effect=[(5.0, [{"word": "w", "start": 0.0, "end": 1.0}]), None, (5.0, []), None]):
-        asset = await bv.generate_branded_video_asset(
-            db, team_id=uuid.uuid4(), user_id=None, prompt="p", options={"platform": "tiktok"})
+    with (
+        patch.object(bv, "build_slide_spec", new=AsyncMock(return_value={"slides": slides})),
+        patch.object(bv, "render_slide_pngs", return_value=[tmp_path / "s.png"] * 4),
+        patch.object(bv, "assemble_slideshow", side_effect=fake_assemble),
+        patch.object(bv, "probe_video", return_value=probe_info),
+        patch.object(bv, "save_uploaded_media", new=AsyncMock(side_effect=fake_save)),
+        patch("app.services.tts.available", return_value=True),
+        patch("app.services.tts.synthesize_timed", side_effect=[(5.0, [{"word": "w", "start": 0.0, "end": 1.0}]), None, (5.0, []), None]),
+    ):
+        asset = await bv.generate_branded_video_asset(db, team_id=uuid.uuid4(), user_id=None, prompt="p", options={"platform": "tiktok"})
     assert captured["narration"][0] is not None
     assert captured["narration"][1] is None
     assert asset.meta_data["narrated"] is True  # at least one slide voiced
@@ -560,9 +567,13 @@ async def test_generate_partial_narration_falls_back_per_slide(tmp_path):
 
 def test_caption_cues_offsets_and_groups():
     word_times = [
-        [{"word": "a", "start": 0.1, "end": 0.3}, {"word": "b", "start": 0.3, "end": 0.5},
-         {"word": "c", "start": 0.5, "end": 0.7}, {"word": "d", "start": 0.7, "end": 0.9},
-         {"word": "e", "start": 0.9, "end": 1.1}],
+        [
+            {"word": "a", "start": 0.1, "end": 0.3},
+            {"word": "b", "start": 0.3, "end": 0.5},
+            {"word": "c", "start": 0.5, "end": 0.7},
+            {"word": "d", "start": 0.7, "end": 0.9},
+            {"word": "e", "start": 0.9, "end": 1.1},
+        ],
         None,
         [{"word": "f", "start": 0.0, "end": 0.4}],
     ]
@@ -605,11 +616,11 @@ def test_assemble_burns_subtitles_when_captions(tmp_path):
         class R:
             returncode = 0
             stderr = ""
+
         return R()
 
     with patch.object(bv.subprocess, "run", side_effect=fake_run):
-        bv.assemble_slideshow(pngs, tmp_path / "out.mp4", pad=bv.PAD_9x16,
-                              captions=[(0.1, 1.0, "test words")])
+        bv.assemble_slideshow(pngs, tmp_path / "out.mp4", pad=bv.PAD_9x16, captions=[(0.1, 1.0, "test words")])
     pad_cmd = captured["cmds"][1]
     vf = pad_cmd[pad_cmd.index("-vf") + 1]
     assert "subtitles=" in vf and "pad=" in vf
