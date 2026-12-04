@@ -609,6 +609,9 @@ class Settings(BaseSettings):
     # Phase 3 kill-switch: false drops the sweep back to observe mode
     # (decisions logged, nothing dispatched).
     FUNNEL_BRAIN_DISPATCH_ENABLED: bool = True
+    # Phase 4: LLM prose polish of decision instruction/reason text via DMR.
+    # Advisory only — kind/priority/approval/caps are never LLM-touched.
+    FUNNEL_BRAIN_LLM_ENABLED: bool = True
     # Funnel reports — exec digest daily (publishing truth + funnel + money),
     # lead pulse + attribution folded into it (builders stay for on-demand),
     # content weekly, funnel economics monthly. Europe/Athens via Celery.

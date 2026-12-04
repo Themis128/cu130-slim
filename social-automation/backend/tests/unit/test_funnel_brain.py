@@ -429,3 +429,64 @@ class TestPhase4ApprovalLane:
 
         with pytest.raises(ValueError, match="already done"):
             await resolve_decision(_DB(), row.id, "approve", actor="test")
+
+
+class TestContentSeed:
+    def test_content_gap_emits_reversible_seed(self):
+        snap = _snap(queues={"content_gap": _cohort("content_gap", persons=12)})
+        out = decide(snap)
+        d = next(x for x in out if x.kind == "content_seed")
+        assert d.cohort == "content_gap"
+        assert d.reversible and not d.requires_approval and d.est_sends == 0
+
+    def test_no_content_gap_no_seed(self):
+        assert not any(d.kind == "content_seed" for d in decide(_snap()))
+
+    def test_content_seed_counts_as_effective_dispatch(self):
+        assert _outcome_effective("content_seed", {"mode": "dispatch", "result": {"seeded": True}})
+
+
+class TestEscalateIncident:
+    def test_escalate_mode_is_incident_not_approval(self):
+        d = BrainDecision(kind="escalate", cohort="send_silence", instruction="x", priority=95)
+        outcome = _decision_outcome(d, True, {})
+        assert outcome["mode"] == "incident"
+        assert _decision_status(d, outcome) == FunnelDecisionStatus.done
+
+
+class TestLlmAdjust:
+    def test_parse_extracts_json_array(self):
+        text = 'Here you go:\n[{"i":0,"instruction":"a","reason":"b"}]\nDone'
+        assert fb._llm_text_parse(text, 2) == [{"i": 0, "instruction": "a", "reason": "b"}]  # noqa: SLF001
+
+    def test_parse_rejects_malformed_and_out_of_range(self):
+        assert fb._llm_text_parse("no json", 2) == []  # noqa: SLF001
+        assert fb._llm_text_parse('[{"i":9,"instruction":"x"}]', 2) == []  # noqa: SLF001
+
+    @pytest.mark.asyncio
+    async def test_disabled_flag_keeps_deterministic_text(self, monkeypatch):
+        monkeypatch.setattr(fb.settings, "FUNNEL_BRAIN_LLM_ENABLED", False)
+        d = BrainDecision(kind="human_gate", instruction="orig", reason="why")
+        await fb._llm_adjust_decisions(None, uuid.uuid4(), _snap(), [d])  # noqa: SLF001
+        assert d.instruction == "orig"
+
+    @pytest.mark.asyncio
+    async def test_llm_rewrites_text_only_never_rules(self, monkeypatch):
+        monkeypatch.setattr(fb.settings, "FUNNEL_BRAIN_LLM_ENABLED", True)
+
+        async def fake_inference(_prompt, **_kw):
+            return {"text": '[{"i":0,"instruction":"Friendlier instruction.","reason":"Nicer reason."}]'}
+
+        monkeypatch.setattr("app.services.inference.call_inference", fake_inference)
+        d = BrainDecision(
+            kind="human_gate",
+            cohort="c",
+            instruction="orig ins",
+            reason="orig why",
+            priority=80,
+            requires_approval=True,
+        )
+        await fb._llm_adjust_decisions(None, uuid.uuid4(), _snap(), [d])  # noqa: SLF001
+        assert d.instruction == "Friendlier instruction."
+        assert d.reason == "Nicer reason."
+        assert d.priority == 80 and d.requires_approval is True and d.kind == "human_gate"

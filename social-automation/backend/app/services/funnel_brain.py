@@ -46,6 +46,7 @@ from sqlalchemy import func, or_, select, text
 
 from app.core.config import settings
 from app.models.agency import AgencyAudit, AgencyAuditStatus, AgencyProposal, AgencyProposalStatus
+from app.models.content import Post, PostStatus
 from app.models.email_campaign import EmailCampaign, EmailRecipient, EmailSuppression, RecipientStatus
 from app.models.funnel_state import (
     FunnelDecision,
@@ -88,7 +89,7 @@ class FunnelSnapshot:
 
 @dataclass
 class BrainDecision:
-    kind: str  # nurture_wave|segment_sync|suppression_add|escalate|human_gate|no_op
+    kind: str  # nurture_wave|nurture_enroll|segment_sync|suppression_add|content_seed|escalate|human_gate|no_op
     cohort: str = ""
     instruction: str = ""
     target_ids: list[str] = field(default_factory=list)
@@ -352,6 +353,23 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         queues["unsub_bounce_spike"] = FunnelCohort(key="unsub_bounce_spike", persons=int(bounced))
 
     week_ago = now - timedelta(days=7)
+
+    # Content gap — top-of-funnel demand with nothing published to feed it.
+    posts_7d = (
+        await db.execute(
+            select(func.count())
+            .select_from(Post)
+            .where(
+                Post.team_id == team_id,
+                Post.status == PostStatus.PUBLISHED,
+                Post.published_at >= week_ago,
+            )
+        )
+    ).scalar() or 0
+    lead_new = int(stage_counts.get("lead_new") or 0)
+    if posts_7d == 0 and lead_new > 0:
+        queues["content_gap"] = FunnelCohort(key="content_gap", persons=lead_new)
+
     events_7d = {
         "persons_new": (
             await db.execute(select(func.count()).select_from(FunnelPerson).where(FunnelPerson.team_id == team_id, FunnelPerson.first_seen_at >= week_ago))
@@ -612,6 +630,25 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
                 )
             )
 
+    # 4b. Content gap — leads arriving but nothing published in 7d; seed a
+    # funnel-aware brief into company_brain for the content pipeline.
+    c = q.get("content_gap")
+    if c and c.persons:
+        add(
+            BrainDecision(
+                kind="content_seed",
+                cohort="content_gap",
+                instruction=(
+                    f"{c.persons} new leads but zero posts published in 7d — "
+                    "seed a funnel-aware content brief into company_brain."
+                ),
+                target_count=c.persons,
+                priority=48,
+                reason=f"{c.persons} lead_new persons, 0 posts published in 7d",
+                reversible=True,
+            )
+        )
+
     # 5. Growth — LinkedIn-only leads need the human-paced DM lane.
     if "linkedin_only" in q and q["linkedin_only"].persons:
         add(
@@ -804,11 +841,67 @@ async def _dispatch_segment_sync(db: Any, team_id: Any) -> dict[str, Any]:
     return {"rc": proc.returncode, "tail": out.decode(errors="replace")[-300:]}
 
 
+async def _dispatch_content_seed(db: Any, team_id: Any) -> dict[str, Any]:
+    """Seed a funnel-aware content brief into ``company_brain``.
+
+    The brain never writes posts — it journals a brief (stage mix, weakest
+    measured conversion link, cohort pressures) that content generation
+    and ``central_brain`` recall can pick up on their next pass. A journal
+    entry is the reversible artifact; nothing external is touched.
+    """
+    from app.services import company_brain
+
+    stage_rows = (
+        await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))
+    ).all()
+    counts = {(s.value if hasattr(s, "value") else str(s)): int(c) for s, c in stage_rows}
+    total = sum(counts.values())
+
+    latest = (
+        await db.execute(select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id))
+    ).scalar()
+    conv: dict[str, float] = {}
+    if latest:
+        conv = {
+            (s.value if hasattr(s, "value") else str(s)): float(c)
+            for s, c in (
+                await db.execute(
+                    select(FunnelStageSnapshot.stage, FunnelStageSnapshot.conv_from_prev).where(
+                        FunnelStageSnapshot.team_id == team_id,
+                        FunnelStageSnapshot.snapshot_date == latest,
+                    )
+                )
+            ).all()
+            if c is not None
+        }
+    weakest = min(conv.items(), key=lambda kv: kv[1]) if conv else None
+
+    today = _now().date().isoformat()
+    lines = [f"Funnel content seed {today} — {total} persons in the funnel, zero posts published in 7d."]
+    for stage, n in sorted(counts.items(), key=lambda kv: -kv[1])[:6]:
+        lines.append(f"- {stage}: {n}")
+    if weakest:
+        lines.append(f"Weakest measured link: {weakest[0]} (conv_from_prev={weakest[1]:.2f}).")
+    lines.append(
+        "Priority angles: free-audit CTA content, lead-magnet follow-up, "
+        "proof/outcome posts — the funnel has demand but no fresh content feeding it."
+    )
+    brief = "\n".join(lines)
+    await company_brain.remember(
+        team_id,
+        f"funnel-content-seed-{today}",
+        brief,
+        {"kind": "funnel_content_seed", "date": today, "persons": total},
+    )
+    return {"seeded": True, "persons": total, "brief": brief[:300]}
+
+
 _DISPATCHERS = {
     "nurture_wave": _dispatch_nurture,
     "nurture_enroll": _dispatch_nurture_enroll,
     "suppression_add": _dispatch_suppressions,
     "segment_sync": _dispatch_segment_sync,
+    "content_seed": _dispatch_content_seed,
 }
 
 
@@ -1007,6 +1100,89 @@ async def resolve_decision(
     return row
 
 
+# ── Phase 4: LLM prose polish ─────────────────────────────────────────
+# Advisory only — the LLM may rewrite instruction/reason phrasing; kind,
+# priority, approval flags, targets and caps are structurally untouchable.
+
+_LLM_TEXT_TIMEOUT = 30.0
+
+_LLM_TEXT_PROMPT = """You are the funnel brain's writer. Rewrite each decision's text into plain English for a non-technical business owner.
+
+Rules:
+- One short sentence per field, <=160 chars each.
+- No jargon (never say cohort, dispatch, projection, sweep internals).
+- Keep every number factual — do not invent counts.
+- No emoji, no hype.
+
+Funnel snapshot: {snapshot}
+
+Decisions (index|kind|cohort|instruction|reason):
+{candidates}
+
+Return ONLY a JSON array, one object per decision in the same order:
+[{{"i":0,"instruction":"...","reason":"..."}}]"""
+
+
+def _llm_text_parse(text: str, n: int) -> list[dict[str, str]]:
+    """Extract the JSON array from an LLM reply; [] on any malformation."""
+    start, end = text.find("["), text.rfind("]")
+    if start < 0 or end <= start:
+        return []
+    try:
+        arr = json.loads(text[start : end + 1])
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(arr, list):
+        return []
+    return [x for x in arr if isinstance(x, dict) and isinstance(x.get("i"), int) and 0 <= x["i"] < n]
+
+
+async def _llm_adjust_decisions(db: Any, team_id: Any, snap: FunnelSnapshot, decisions: list[BrainDecision]) -> None:
+    """Polish instruction/reason text via the inference chain (DMR).
+
+    Mutates the passed decisions in place; any failure keeps the
+    deterministic rule-engine text — rules are the floor.
+    """
+    if not getattr(settings, "FUNNEL_BRAIN_LLM_ENABLED", False) or not decisions:
+        return
+    try:
+        import asyncio
+
+        from app.services.inference import call_inference
+
+        snap_text = (
+            f"stage_counts={snap.stage_counts} "
+            f"queues={ {k: v.persons for k, v in snap.queues.items()} } "
+            f"score_counts={snap.score_counts}"
+        )
+        candidates = "\n".join(f"{i}|{d.kind}|{d.cohort}|{d.instruction}|{d.reason}" for i, d in enumerate(decisions))
+        prompt = _LLM_TEXT_PROMPT.format(snapshot=snap_text, candidates=candidates)
+        resp = await asyncio.wait_for(
+            call_inference(
+                prompt,
+                provider_name="dmr",
+                db=db,
+                team_id=team_id,
+                max_tokens=1500,
+                allow_fallback=True,
+            ),
+            timeout=_LLM_TEXT_TIMEOUT,
+        )
+        text = ""
+        if isinstance(resp, dict):
+            text = str(resp.get("text") or resp.get("response") or "")
+        for item in _llm_text_parse(text, len(decisions)):
+            d = decisions[item["i"]]
+            ins = str(item.get("instruction") or "").strip()
+            rsn = str(item.get("reason") or "").strip()
+            if ins:
+                d.instruction = ins[:300]
+            if rsn:
+                d.reason = rsn[:300]
+    except Exception as exc:  # noqa: BLE001 — deterministic text is the floor
+        logger.warning("funnel_brain llm adjust failed: %s", str(exc)[:160])
+
+
 def _plan_text(snap: FunnelSnapshot, decisions: list[BrainDecision], dispatch_enabled: bool) -> str:
     lines = [
         f"Funnel brain sweep — {snap.generated_at.date().isoformat()}",
@@ -1038,7 +1214,11 @@ def _decision_outcome(d: BrainDecision, dispatch_enabled: bool, outcomes: dict[s
     """Outcome JSONB for one decision row."""
     if d.kind == "no_op":
         return {"mode": "no_op"}
-    if d.requires_approval or d.kind in ("human_gate", "escalate"):
+    if d.kind == "escalate":
+        # Escalations file an ops_incident for the RCA loop — the incident
+        # IS the action, so they resolve done/failed, never proposed.
+        return {"mode": "incident"}
+    if d.requires_approval or d.kind == "human_gate":
         return {"mode": "awaiting_approval", "note": "queued for human action via the Phase 4 approval lane"}
     if not dispatch_enabled:
         return {"mode": "observe", "note": "FUNNEL_BRAIN_DISPATCH_ENABLED=false"}
@@ -1048,6 +1228,40 @@ def _decision_outcome(d: BrainDecision, dispatch_enabled: bool, outcomes: dict[s
     if kind_out["ok"]:
         return {"mode": "dispatch", "result": kind_out["result"]}
     return {"mode": "dispatch", "error": kind_out["error"]}
+
+
+async def _escalate_incident(db: Any, team_id: Any, d: BrainDecision, outcome: dict[str, Any]) -> tuple[dict[str, Any], FunnelDecisionStatus]:
+    """File an ``ops_incident`` for an escalate decision.
+
+    ``report_incident`` upserts on a stable fingerprint — repeat sweeps
+    refresh ``last_seen``/bump ``recurrence_count`` instead of spamming,
+    and the ops-agent RCA loop picks the incident up automatically.
+    """
+    try:
+        from app.services.ops_agent import report_incident
+
+        inc = await report_incident(
+            db,
+            source="funnel_brain",
+            kind=f"funnel_{d.cohort or 'general'}",
+            title=(d.instruction or d.reason or "funnel escalation")[:300],
+            target=d.cohort or "",
+            severity="ops",
+            detail={
+                "decision_kind": d.kind,
+                "cohort": d.cohort,
+                "reason": d.reason,
+                "priority": d.priority,
+                "reversible": d.reversible,
+            },
+        )
+        return (
+            {**outcome, "mode": "incident", "incident": inc.fingerprint, "incident_id": str(inc.id)},
+            FunnelDecisionStatus.done,
+        )
+    except Exception as exc:  # noqa: BLE001 — surface on the decision row
+        logger.warning("funnel_brain escalation incident failed for %s: %s", d.cohort, str(exc)[:200])
+        return {**outcome, "mode": "incident", "error": str(exc)[:300]}, FunnelDecisionStatus.failed
 
 
 def _decision_status(d: BrainDecision, outcome: dict[str, Any]) -> FunnelDecisionStatus:
@@ -1065,6 +1279,7 @@ _KIND_LABEL = {
     "nurture_enroll": "nurture enrollment",
     "suppression_add": "bounce suppressions",
     "segment_sync": "CRM segment sync",
+    "content_seed": "content seed",
     "human_gate": "approval needed",
     "escalate": "needs attention",
 }
@@ -1090,6 +1305,7 @@ _COHORT_LABEL = {
     "drip_due": "first-touch emails due",
     "booking_silent": "post-audit silence follow-ups",
     "won_lifecycle": "won-client lifecycle",
+    "content_gap": "content gap — no posts in 7d",
     "send_silence": "email engine silence",
     "survey_pending": "stuck survey sends",
     "unsub_bounce_spike": "bounced addresses",
@@ -1135,6 +1351,8 @@ def _summary_text(
         elif kind == "segment_sync":
             rc = res.get("rc", "?")
             lines.append(f"CRM sync: {'done' if rc == 0 else f'finished with issues (rc={rc})'}")
+        elif kind == "content_seed":
+            lines.append("Content seed: funnel-aware brief journaled for the content pipeline")
     if not outcomes:
         lines.append("Nothing new to dispatch — all decisions already logged today." if not written else "Nothing dispatched.")
     return "\n".join(lines)[:3500]
@@ -1168,6 +1386,10 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
             continue
         pending.append((i, d))
 
+    # LLM prose polish on the pending set only — deduped decisions keep
+    # yesterday's wording and don't burn an inference call.
+    await _llm_adjust_decisions(db, team_id, snap, [d for _, d in pending])
+
     # Dispatch once per kind — several nurture_wave cohorts share the same
     # executor, and nurture_sweep's own step stamps make repeat calls cheap.
     dispatch_enabled = bool(getattr(settings, "FUNNEL_BRAIN_DISPATCH_ENABLED", True))
@@ -1192,6 +1414,8 @@ async def run_for_team(db: Any, team: Team) -> dict[str, Any]:
             continue
         outcome = _decision_outcome(d, dispatch_enabled, outcomes)
         status = _decision_status(d, outcome)
+        if d.kind == "escalate":
+            outcome, status = await _escalate_incident(db, team_id, d, outcome)
         row = FunnelDecision(
             team_id=team_id,
             sweep_day=today,
