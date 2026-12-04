@@ -65,7 +65,7 @@ def _pick_serial(fallback: str) -> str:
 SER = _pick_serial("RFCTA0AEKZP")
 STATE = os.path.expanduser("~/.local/state/phone-fb-approve.json")
 MAX_AGE_S = 900          # ignore approvals older than 15 min
-ALLOW_RE = re.compile(r"linux|wsl|windows|chrome|edge|docker", re.I)
+ALLOW_RE = re.compile(r"linux|wsl|windows|chrome|edge|docker|android", re.I)
 DENY_HINT_RE = re.compile(r"unrecognized|new device|suspicious", re.I)
 TG = os.path.expanduser("~/cu130-slim/.devin/skills/telegram-alert-ops/scripts/tg_alert.py")
 
