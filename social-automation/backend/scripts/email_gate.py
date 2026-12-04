@@ -54,16 +54,14 @@ SIGNOFF_RE = re.compile(
     r"Μετά τιμής|Regards|Sincerely|Best (regards|wishes)|Kind regards|Yours)",
     re.IGNORECASE,
 )
-SIGNATURE_RE = re.compile(
-    r"(Α\.Τ\.|ΑΦΜ|τηλ\.|@|phone|\+30|6\d{9})", re.IGNORECASE
-)
+SIGNATURE_RE = re.compile(r"(Α\.Τ\.|ΑΦΜ|τηλ\.|@|phone|\+30|6\d{9})", re.IGNORECASE)
 BULLET_RE = re.compile(r"^\s*(•|[-*–]|[α-ωa-z]\)|[0-9]+[.)])\s+\S", re.MULTILINE)
 
 
 def check_dashes(text: str, subject: str = "") -> list[str]:
     out = []
     for m in DASH_RE.finditer(text):
-        ctx = text[max(0, m.start() - 20): m.end() + 20].replace("\n", " ")
+        ctx = text[max(0, m.start() - 20) : m.end() + 20].replace("\n", " ")
         out.append(f"dash '{m.group()}' in body: …{ctx}…")
     for m in DASH_RE.finditer(subject):
         out.append(f"dash '{m.group()}' in subject")

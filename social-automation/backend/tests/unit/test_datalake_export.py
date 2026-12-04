@@ -1060,6 +1060,7 @@ def test_export_monetization_funnel_only(monkeypatch):
     assert rows[0]["role"] == mon.FUNNEL_ONLY["linkedin"]
     assert rows[0]["criteria"] == []
 
+
 def test_export_monetization_skips_retired_and_dedupes(monkeypatch):
     import app.services.monetization as mon
 
@@ -1124,4 +1125,3 @@ def test_export_monetization_keeps_retired_flag_false(monkeypatch):
     rows = _run(de._export_monetization(db))
     assert calls == [acct]
     assert len(rows) == 1
-

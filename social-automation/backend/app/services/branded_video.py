@@ -236,8 +236,7 @@ def _build_ass(captions: list[tuple[float, float, str]], pad: str) -> str:
     w = int(pad.split(":")[0]) if pad else 1080
     font = max(48, int(w * 0.055))
     header = (
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: " + str(w) + "\nPlayResY: "
-        + (pad.split(":")[1] if pad else "1080") + "\n\n[V4+ Styles]\n"
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: " + str(w) + "\nPlayResY: " + (pad.split(":")[1] if pad else "1080") + "\n\n[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, "
         "BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, "
         "BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
@@ -333,10 +332,7 @@ def assemble_slideshow(
         for i in range(n):
             tag = f"a{i}"
             if i in wav_index:
-                fc.append(
-                    f"[{wav_index[i]}:a]aresample=44100,aformat=channel_layouts=stereo,"
-                    f"apad,atrim=0:{durations[i]:.2f}[{tag}]"
-                )
+                fc.append(f"[{wav_index[i]}:a]aresample=44100,aformat=channel_layouts=stereo,apad,atrim=0:{durations[i]:.2f}[{tag}]")
             else:
                 fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{durations[i]:.2f}[{tag}]")
             audio_parts.append(f"[{tag}]")
@@ -346,13 +342,33 @@ def assemble_slideshow(
         fc.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{total:.2f}[aout]")
 
     raw = out_path.with_suffix(".raw.mp4") if pad else out_path
-    cmd = ["ffmpeg", "-y"] + inputs + [
-        "-filter_complex", ";".join(fc),
-        "-map", "[vout]", "-map", "[aout]",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
-        "-c:a", "aac", "-b:a", "96k",
-        "-movflags", "+faststart", "-t", f"{total:.2f}", str(raw),
-    ]
+    cmd = (
+        ["ffmpeg", "-y"]
+        + inputs
+        + [
+            "-filter_complex",
+            ";".join(fc),
+            "-map",
+            "[vout]",
+            "-map",
+            "[aout]",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            str(fps),
+            "-c:a",
+            "aac",
+            "-b:a",
+            "96k",
+            "-movflags",
+            "+faststart",
+            "-t",
+            f"{total:.2f}",
+            str(raw),
+        ]
+    )
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     if proc.returncode != 0:
         raise RuntimeError(f"ffmpeg assemble failed: {(proc.stderr or '')[-800:]}")
@@ -366,10 +382,23 @@ def assemble_slideshow(
             ass.write_text(_build_ass(captions, pad), encoding="utf-8")
             vf += f",subtitles={ass.name}:fontsdir=/usr/share/fonts"
         pcmd = [
-            "ffmpeg", "-y", "-i", str(raw),
-            "-vf", vf,
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(fps),
-            "-c:a", "copy", "-movflags", "+faststart", str(out_path),
+            "ffmpeg",
+            "-y",
+            "-i",
+            str(raw),
+            "-vf",
+            vf,
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-r",
+            str(fps),
+            "-c:a",
+            "copy",
+            "-movflags",
+            "+faststart",
+            str(out_path),
         ]
         pproc = subprocess.run(pcmd, capture_output=True, text=True, timeout=300, cwd=out_path.parent)
         if pproc.returncode != 0:
@@ -579,6 +608,11 @@ async def generate_branded_video_asset(
     await db.commit()
     logger.info(
         "[branded-video] asset %s: %d slides, %.1fs, %dx%d, %.2fMB",
-        asset.id, len(slides), duration, info["width"], info["height"], info["bytes"] / 1e6,
+        asset.id,
+        len(slides),
+        duration,
+        info["width"],
+        info["height"],
+        info["bytes"] / 1e6,
     )
     return asset
