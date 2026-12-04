@@ -152,6 +152,27 @@ For the consent+callback tail once the session is live (any platform),
 `phone-web-auth-ops/scripts/phone_oauth_drive.py --mint instagram2|threads`
 does navigate → consent-gate clicks → callback detect generically.
 
+### Re-mint via desktop web switcher (verified live 2026-11-30)
+
+When the phone lanes are unavailable and desktop CDP (:9229) is up, the
+whole mint collapses to three steps — no password, no 2FA, no emaillogin:
+
+1. Ensure the :9229 session is `cloudless.gr` — both IG profiles live in
+   the same Meta Account; use `ig-account-switch-ops/scripts/ig_web_switch.py
+   --to cloudless.gr` (More → Switch accounts dialog; fiber-onClick lane).
+2. Mint authorize URL (`/api/v1/auth/oauth/instagram2/authorize`,
+   `ig_bl_session_drive.py`'s `mint_auth_url` snippet) → navigate the tab.
+3. Consent page → `el.click()` on the **Allow** leaf (works where mouse
+   events don't) → lands on `instagram2/callback?code=…` → row `38ddbd44`
+   flips `active`; verify `graph.instagram.com/v21.0/me` →
+   `28747382798219804` / `cloudless.gr` (decrypt with `decrypt_token`,
+   NOT `decrypt_field` — access_token_enc is a different codec).
+
+Result 2026-11-30: row `38ddbd44` `expired` → `active`, token verified
+live, expires 2027-01-29. All fb_onboarding publish_queue/post_targets
+refs are terminal (completed/published) — nothing needed repointing;
+`instagram_lane_guard` covers future failover.
+
 ## Gotchas
 
 - **Two active instagram rows for the same account is a hazard** — the

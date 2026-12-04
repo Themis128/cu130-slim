@@ -49,6 +49,8 @@ DRIVE = REPO / ".devin/skills/ig-business-login-ops/scripts/ig_bl_session_drive.
 PHONE_REAUTH = REPO / ".devin/skills/ig-business-login-ops/scripts/ig_phone_reauth.py"
 BACKUP_CODES = HOME / "ig_backup_codes.txt"
 TG_ALERT = REPO / ".devin/skills/telegram-alert-ops/scripts/tg_alert.py"
+LOCK_GATE = REPO / ".devin/skills/meta-account-lock-ops/scripts/meta_lock_gate.py"
+RELOGIN = REPO / ".devin/skills/meta-account-lock-ops/scripts/meta_relogin.py"
 STATE_DIR = HOME / ".local/state/ig-bl-watch"
 STATE_FILE = STATE_DIR / "state.json"
 LOG_FILE = HOME / "logs/ig-bl-lane-watch.log"
@@ -153,12 +155,12 @@ def _ensure_ig_session(cdp: str) -> bool:
     return False
 
 
-def _probe() -> bool | None:
-    """True = token healthy, False = VERIFY_FAIL (dead), None = probe
-    never ran (api_python/docker/DB error — inconclusive, NOT dead)."""
+def _probe() -> tuple[bool | None, str]:
+    """(True = token healthy, False = VERIFY_FAIL dead, None = probe never
+    ran) plus the raw probe output for lock-gate classification."""
     if not DRIVE.is_file():
         _log(f"drive script missing: {DRIVE}")
-        return None
+        return None, ""
     try:
         r = subprocess.run(
             [sys.executable, str(DRIVE), "--skip-drive"],
@@ -166,13 +168,47 @@ def _probe() -> bool | None:
         )
     except Exception as e:
         _log(f"probe inconclusive — subprocess error: {e}")
-        return None
-    tail = (r.stdout + r.stderr).strip().splitlines()
+        return None, ""
+    raw = r.stdout + r.stderr
+    tail = raw.strip().splitlines()
     tag = "HEALTHY" if r.returncode == 0 else ("INCONCLUSIVE" if r.returncode == 3 else "DEAD")
     _log(f"probe rc={r.returncode} {tag}" + (f" | {tail[-1][:160]}" if tail else ""))
     if r.returncode == 3:
-        return None
-    return r.returncode == 0
+        return None, raw
+    return r.returncode == 0, raw
+
+
+def _lock_gate(probe_text: str) -> str:
+    """meta_lock_gate verdict for this probe output ('' on infra error)."""
+    if not LOCK_GATE.is_file():
+        return ""
+    try:
+        r = subprocess.run(
+            [sys.executable, str(LOCK_GATE), "check", "--json",
+             "--probe-text", "-"],
+            input=probe_text, capture_output=True, text=True, timeout=120,
+        )
+        return json.loads(r.stdout.strip().splitlines()[-1]).get("verdict", "")
+    except Exception as exc:
+        _log(f"lock gate failed: {exc}")
+        return ""
+
+
+def _run_relogin() -> int:
+    """Engage the account-level relogin lane (meta_relogin.py --once).
+    Self-cooldowns internally; returns its rc."""
+    if not RELOGIN.is_file():
+        _log(f"relogin script missing: {RELOGIN}")
+        return 1
+    try:
+        r = subprocess.run([sys.executable, str(RELOGIN), "--once"],
+                           capture_output=True, text=True, timeout=1800)
+        out = (r.stdout + r.stderr).strip()
+        _log(f"meta_relogin rc={r.returncode} | {out[-300:]}")
+        return r.returncode
+    except Exception as exc:
+        _log(f"meta_relogin failed: {exc}")
+        return 1
 
 
 def _phone_reachable() -> bool:
@@ -244,7 +280,7 @@ def main() -> int:
     ap.add_argument("--cdp", default=None, help="CDP base, default http://<host-ip>:9229")
     args = ap.parse_args()
 
-    probe = _probe()
+    probe, probe_text = _probe()
     if probe:
         st = _state()
         if st.get("dead"):
@@ -268,6 +304,22 @@ def main() -> int:
             )
         return 0
 
+    # Account-level gate: a Meta lock/checkpoint revokes every Meta token
+    # at once — per-token OAuth drives cannot succeed and each attempt
+    # deepens Meta's risk flag. Hand off to the relogin lane instead.
+    gate = _lock_gate(probe_text)
+    if gate in ("ACCOUNT_LOCK", "CHECKPOINT"):
+        _log(f"meta lock gate: {gate} — engaging meta_relogin, skipping OAuth drive")
+        rc = _run_relogin()
+        ok, _ = _probe()
+        if ok:
+            _alert("IG business_login lane healed after Meta relogin.")
+            _save_state({"dead": False, "checked_at": time.time()})
+            return 0
+        _save_state({**_state(), "dead": True, "inconclusive_streak": 0,
+                     "checked_at": time.time(), "last_rc": rc})
+        return rc or 1
+
     st = _state()
     now = time.time()
     last_drive = float(st.get("last_drive_at") or 0)
@@ -288,7 +340,8 @@ def main() -> int:
         _log(f"phone reachable, {codes} backup code(s) left")
         rc = _phone_reauth()
         _save_state({**st, "dead": True, "inconclusive_streak": 0, "last_drive_at": now, "checked_at": now, "last_rc": rc, "lane": "phone"})
-        if rc == 0 and _probe():
+        ok, _ = _probe()
+        if rc == 0 and ok:
             _alert("IG business_login lane auto-healed via PHONE Chrome re-mint (CDP was down).")
             _save_state({"dead": False, "checked_at": time.time()})
             return 0
@@ -318,10 +371,12 @@ def main() -> int:
     _log(f"drive rc={r.returncode} | {out[-400:]}")
     _save_state({**st, "dead": True, "inconclusive_streak": 0, "last_drive_at": now, "checked_at": now, "last_rc": r.returncode})
 
-    if r.returncode == 0 and _probe():
-        _alert("IG business_login lane auto-healed — token re-minted via session drive.")
-        _save_state({"dead": False, "checked_at": time.time()})
-        return 0
+    if r.returncode == 0:
+        ok, _ = _probe()
+        if ok:
+            _alert("IG business_login lane auto-healed — token re-minted via session drive.")
+            _save_state({"dead": False, "checked_at": time.time()})
+            return 0
 
     _alert(
         "IG business_login token dead — automated re-mint attempted and failed. "
