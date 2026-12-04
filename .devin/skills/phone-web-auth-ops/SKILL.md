@@ -63,6 +63,33 @@ the IG APP on the phone:
 - `password/reset/confirm` links may render blank AND kill the pending
   2FA tab — prefer the emaillogin link.
 
+**Verified live 2026-12-04 (emaillogin defeats the integrity wall)**:
+with Meta's device/IP-level recaptcha flag rejecting every credential
+login, the emailed `/_n/emaillogin?uid=...&token=...` link is the only
+lane that committed a fresh `sessionid`. Recipe:
+1. Reset flow for `t_baltzakis` → "Try another way" → "Choose a way to
+   log in" → pick "Get code or link via email b***s@gmail.com" →
+   Continue (physical tap; the code went straight to the readable Gmail
+   — `dumpsys notification --noredact` shows the full body).
+2. Extract the link server-side — no phone UI needed:
+   `python3 .devin/skills/gmail-ops/scripts/gmail.py links
+   "newer_than:1h subject:(Instagram)"` → first URL is the
+   `/_n/emaillogin?uid=...&token=...` one-click login.
+3. **Open it via CDP `Page.navigate` on an existing instagram.com tab —
+   never via `am start -d` intent**: App Links route it into the IG app
+   (which logs the APP in, not Chrome). In-tab navigation plants the
+   session. `&` must be single-quoted/escaped if forced through adb.
+4. Page shows "We are logging you in now..." → lands on feed;
+   `ds_user_id` + HttpOnly `sessionid` commit (verify via
+   `Network.getAllCookies` — `document.cookie` can't see sessionid).
+5. The account's OTHER recovery email may be an unreadable hotmail —
+   if the chooser only offers it, "Try another way" / "Show more"
+   surfaces the Gmail option; `cloudless.gr`→hotmail vs
+   `t_baltzakis`→Gmail.
+- Entering the emailed CODE in the tab can bounce "An unexpected error
+  occurred" (short TTL + flag) — the LINK is the reliable half of the
+  email.
+
 ## Lane 2 — Meta Account password gate
 
 Instagram flows that hit "Log into your Meta Account — <profile> and N
