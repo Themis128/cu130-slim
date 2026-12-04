@@ -57,12 +57,20 @@ INVALID_MARKERS = ("incorrect", "wrong password", "doesn't match",
 def load_password() -> str | None:
     if "--password-file" in sys.argv:
         p = sys.argv[sys.argv.index("--password-file") + 1]
-        return open(os.path.expanduser(p)).read().strip()
-    for line in open(os.path.join(REPO, ".env")):
-        m = re.match(r"(META_ACCOUNT_PASSWORD|FACEBOOK_PASSWORD)=(.*)",
-                     line.strip())
-        if m:
-            return m.group(2).strip().strip("\"'")
+        try:
+            return open(os.path.expanduser(p)).read().strip()
+        except OSError as exc:
+            print(f"cannot read --password-file: {exc}",
+                  file=sys.stderr)
+            sys.exit(3)
+    env_path = os.path.join(REPO, ".env")
+    if os.path.exists(env_path):
+        for line in open(env_path):
+            m = re.match(
+                r"(META_ACCOUNT_PASSWORD|FACEBOOK_PASSWORD)=(.*)",
+                line.strip())
+            if m:
+                return m.group(2).strip().strip("\"'")
     return None
 
 

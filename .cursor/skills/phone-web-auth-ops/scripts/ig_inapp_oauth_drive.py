@@ -23,8 +23,8 @@ Usage:
     ig_inapp_oauth_drive.py --mint instagram2 [--dm-to t_baltzakis]
     ig_inapp_oauth_drive.py --authorize-url URL [--dm-to t_baltzakis]
 
-Exit codes: 0 callback+row verified / 2 send/link failure /
-3 consent not reached / 4 timeout / 5 usage.
+Exit codes: 0 consent driven + row verified / 2 send/link failure or
+usage (argparse) / 3 consent not reached / 4 timeout.
 Never prints tokens, codes, or secrets.
 """
 from __future__ import annotations
@@ -201,10 +201,11 @@ def drive(url: str, to_user: str, timeout_s: int = 180) -> int:
 
 
 def verify_row(platform_contains: str = "instagram",
-               login_type: str = "business_login") -> None:
-    q = ("select status from social_accounts where platform='%s' and "
-         "meta_data->>'login_type'='%s' order by updated_at desc "
-         "limit 1" % (platform_contains, login_type))
+               login_type: str | None = "business_login") -> None:
+    lt = ("and meta_data->>'login_type'='%s'" % login_type
+          if login_type else "")
+    q = ("select status from social_accounts where platform='%s' %s "
+         "order by updated_at desc limit 1" % (platform_contains, lt))
     r = subprocess.run(
         ["docker", "exec", "social-postgres", "sh", "-c",
          f'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "{q}"'],
@@ -227,8 +228,10 @@ def main() -> int:
     print("driving in-app consent for:", url[:80])
     rc = drive(url, a.dm_to)
     if rc == 0:
+        # threads rows don't carry login_type=business_login — verify the
+        # latest row for the platform unless --login-type was given.
         verify_row("instagram" if a.mint != "threads" else "threads",
-                   a.login_type)
+                   a.login_type if a.mint == "instagram2" else None)
     return rc
 
 

@@ -9,8 +9,8 @@ Compares every platform-cred key across three sources:
 Values are hashed (sha256[:12]) for comparison and NEVER printed.
 
 Usage:
-  cred_audit.py            # report only
-  cred_audit.py --fix-mirror   # copy store value into diverging .env files
+  cred_audit.py [KEY ...]     # report only (all keys, or just KEY args)
+  cred_audit.py --fix-mirror  # copy store value into diverging .env files
 
 Exit 0 = all OK, 1 = divergence/missing, 2 = infra error.
 """
@@ -170,6 +170,17 @@ def main() -> int:
             pass
 
     keys = [k for k in PLATFORM_CRED_KEYS if k in present or k in store_keys]
+    # Positional args narrow the audit to those keys (any key — the filter
+    # is a subset check, not an inventory restriction).
+    key_args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if key_args:
+        unknown = [k for k in key_args if k not in PLATFORM_CRED_KEYS]
+        if unknown:
+            print(f"warning: not in audit inventory: "
+                  f"{', '.join(unknown)}", file=sys.stderr)
+        keys = [k for k in keys if k in key_args] + [
+            k for k in key_args
+            if k not in keys and (k in present or k in store_keys)]
 
     rows = []
     for key in keys:
