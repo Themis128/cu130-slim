@@ -64,7 +64,7 @@ def slack_alert(text: str) -> None:
     try:
         urllib.request.urlopen(
             urllib.request.Request(
-                url, data=json.dumps({"text": text}).encode(),
+                url, data=json.dumps({"text": text, "username": "Cloudless", "icon_url": "https://cloudless.gr/icons/icon-192.png"}).encode(),
                 headers={"Content-Type": "application/json"},
             ),
             timeout=10,
