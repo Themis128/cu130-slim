@@ -43,6 +43,9 @@ if(els.length){els[0].click();return 'card:'+els[0].innerText.slice(0,60)}
 const cards=[...document.querySelectorAll('div[role=button]')]
 .filter(e=>e.getClientRects().length&&(e.innerText||'').includes('@'));
 if(cards.length){cards[0].click();return 'atcard:'+cards[0].innerText.slice(0,60)}
+const prof=[...document.querySelectorAll('div[role=button]')]
+.filter(e=>{const r=e.getBoundingClientRect();return r.height>40&&r.height<200&&(e.innerText||'').trim().length>2});
+if(prof.length){prof[0].click();return 'profcard:'+prof[0].innerText.slice(0,60)}
 return 'none'})()"""
 
 CONSENT_JS = """(()=>{const els=[...document.querySelectorAll('div[role=button],button')]
