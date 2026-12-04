@@ -6054,3 +6054,25 @@ program (app+API on one number) only onboards app-first → API-second,
 so it is closed to this number without a disruptive re-migration. Verified
 registered + VERIFIED this session (PIN in secret store
 `WHATSAPP_TWO_STEP_PIN`).
+
+## 2026-12-04 — Serena MCP mandatory + standalone compose env_file hardening
+
+- Serena MCP (Windows host) confirmed reachable from WSL sessions; project
+  registrations: `\\wsl.localhost\Ubuntu-24.04\home\tbaltzakis\cu130-slim`
+  (LIVE — prefer) vs `C:\Users\tbaltzakis\cu130-slim` (STALE, divergent
+  uncommitted WIP incl. social-worker-reports service + Kakkava mount).
+  Owner directive: Serena is MANDATORY for code nav/edits — documented in
+  serena-ops SKILL.md (both mirrors) + Serena memory `serena-mandatory-usage`.
+- MERGED #3026: standalone compose `env_file .env` required:false→true on
+  all 9 services — missing .env now fails at parse instead of silently
+  recreating workers on default secrets (2026-11-27 incident class).
+  cloudless.gr#2533 MERGED: safedeploy-watchdog remediation now targets
+  deploy/socialauto-standalone/docker-compose.yml (was root compose →
+  container-name collision/orphan-worker risk).
+- LEFTOVER: C:\ checkout's uncommitted compose WIP still has
+  `required: false` env_file entries (social-worker-reports + others) —
+  whoever lands that WIP should flip them to true. Windows checkout is
+  ~4 commits behind master with extensive dirty skill files.
+- SocialAuto outage 2026-12-04 ~09:33-11:51 UTC: WSL/Docker flap, watchdog
+  recovered; funnel audit showed SocialAuto unreachable — self-healed,
+  no action needed beyond above hardening.
