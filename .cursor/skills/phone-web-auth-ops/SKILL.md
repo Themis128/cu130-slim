@@ -387,3 +387,37 @@ credential, deliberately divergent. Inventory note: all five mirror
 keys are now in `cred_audit.PLATFORM_CRED_KEYS` — before this, three
 of them were store-only so `--fix-mirror` never wrote the .env slots
 and every rotation reported false DIVERGED.
+
+## 2026-12-05 — business_login re-mint #2 via Lane 5 (post-Nov-29-rotation fallout)
+
+Re-ran Lane 5 end-to-end for `cloudless.gr` instagram2 (IGAAU) after the
+Nov-29 Meta rotation invalidated the stored token (OAuthException 190):
+
+- **App account switcher carries the session** — the phone IG app was on
+  `t_baltzakis`; profile-page ⌄ opened the Meta-Account switcher listing
+  `cloudless.gr` (5 chats + 2 more). Tap = passwordless switch (profiles
+  share the Meta Account). Then the DM-link drive works as documented:
+  t_baltzakis thread existed already, typed URL (`input text` needs
+  `&`→`%26`), Send, tap `Instagram` link bubble → in-app browser →
+  "You previously connected" → **Allow** → `social.cloudless.gr`
+  callback 200 → row `38ddbd44` active, `ig_lane_doctor`: token-valid,
+  publish lane OK. Expiry 2027-02-02.
+- **FB account was LOCKED (Dec-3 "someone may have accessed it")** —
+  explains why every facebook.com chooser click (selector, mouse,
+  keyboard, CDP) was inert on the bridge: locked accounts render the
+  picker but can't proceed. Check mail for "has been locked" before
+  burning clicks on FB surfaces.
+- **aiograpi `password_publickeys` 404s without key headers** —
+  `qe/sync` returns no `ig-set-password-encryption-key-id` on this
+  client build; patched `mixins/password.py` in the sidecar to fall
+  back to `#PWD_INSTAGRAM_BROWSER:10:ts:plain` — login then reaches
+  `accounts/login/` but still hits `needs_upgrade`. Patch kept (harmless
+  fallback); private-API credential login remains gated.
+- **Datacenter-IP wall is per-surface, not per-cred**: `cloudless.gr` +
+  either candidate password on the bridge → recaptcha → `?e=1348020`.
+  Same creds on the phone app succeed — don't burn attempts on the
+  bridge credential form; go straight to Lane 5.
+- Meta password propagation after the reset-flow rotation:
+  `meta_cred_rotate.py --value-stdin` re-ran 2026-12-05 — all five
+  mirrors OK. cred_set needs social-api healthy on :8083 (it 5xx'd
+  while the container was restarting; retry after health returns).
