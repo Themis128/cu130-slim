@@ -17,7 +17,7 @@ services:
       - ../../notebooks:/notebooks
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -81,7 +81,7 @@ services:
     command: celery -A app.worker.celery_app worker -Q publishing --loglevel=info --concurrency=3 --max-tasks-per-child=200 --hostname=publishing@%h
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -117,7 +117,7 @@ services:
     command: celery -A app.worker.celery_app worker -Q media-gpu --loglevel=info --concurrency=1 --max-tasks-per-child=50 --hostname=media@%h
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -153,7 +153,7 @@ services:
     command: celery -A app.worker.celery_app worker -Q media-fast --loglevel=info --concurrency=2 --max-tasks-per-child=100 --hostname=mediafast@%h
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -188,7 +188,7 @@ services:
     command: celery -A app.worker.celery_app worker -Q default,celery --loglevel=info --concurrency=2 --max-tasks-per-child=200 --hostname=default@%h
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -229,7 +229,7 @@ services:
     command: celery -A app.worker.celery_app worker -Q messenger --loglevel=info --concurrency=2 --max-tasks-per-child=50 --hostname=messenger@%h
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -265,7 +265,7 @@ services:
     command: celery -A app.worker.celery_app worker -Q meta --loglevel=info --concurrency=2 --max-tasks-per-child=200 --hostname=meta@%h
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -304,7 +304,7 @@ services:
     command: celery -A app.worker.celery_app worker -Q reports --loglevel=info --concurrency=2 --max-tasks-per-child=50 --hostname=reports@%h
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -347,7 +347,7 @@ services:
     command: celery -A app.worker.celery_app beat --loglevel=info --scheduler=celery.beat:PersistentScheduler
     env_file:
       - path: .env
-        required: false
+        required: true
     environment:
       - DATABASE_URL=postgresql+asyncpg://${SOCIAL_POSTGRES_USER:-social_user}:${SOCIAL_POSTGRES_PASSWORD}@social-postgres:5432/${SOCIAL_POSTGRES_DB:-social_automation}
       - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
