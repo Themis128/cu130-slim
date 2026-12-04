@@ -810,9 +810,15 @@ async function handleLogin(req, res) {
       await page.fill('input[name="pass"]', password);
       await page.press('input[name="pass"]', "Enter");
     } else {
-      // (c) password-only variant — profile already chosen
-      const pass = page.locator('input[name="pass"]').first();
+      // (c) password-only variant — profile already chosen.
+      // Meta Account Bloks modal inputs carry NO name attr (verified
+      // 2026-12-04: input[name=pass] waitFor times out and the login
+      // dies silently) — fall back to input[type=password].
+      const pass = page
+        .locator('input[name="pass"], input[type="password"]')
+        .first();
       await pass.waitFor({ state: "visible", timeout: 30000 });
+      await pass.click({ timeout: 5000 }).catch(() => {});
       await pass.fill(password);
       await pass.press("Enter");
     }
