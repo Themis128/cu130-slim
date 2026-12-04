@@ -2,7 +2,7 @@
 
 Scans the SocialAuto workspace's alert/ops channels for the last 24h,
 classifies what needs attention, and writes a markdown digest to a
-Nextcloud Note (``Slack Ops — YYYY-MM-DD``, category ``Ops``) so the
+Nextcloud Note (``Slack Ops — YYYY-MM-DD``, category ``ops``) so the
 workspace always carries the latest operational state — same standing
 directive as the docs mirror. A one-line summary is also journaled into
 each team's company brain so ``recall()`` surfaces it to the strategist.

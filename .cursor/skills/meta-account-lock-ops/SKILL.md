@@ -412,3 +412,45 @@ plus BOTH `.env` files and every `.env.bak-*` — old literal fully purged):
 6. Emaillogin/`web_emaillogin` links self-consume on first open — a link the
    owner's phone already used returns `invalid_link`. Codes in
    "Use NNNNNN to log into Instagram" mails are per-login too.
+
+## Account-lock gate + automated relogin (built 2026-12-04)
+
+Incident class that motivated this: Meta locks the Account → ALL
+Meta-family rows revoke at once → IG token probe returns *"This Instagram
+account needs to complete a checkpoint before it can access this app"* →
+watchers kept minting per-platform OAuth URLs that cannot succeed (each
+attempt deepens the risk flag). Two new tools close the loop:
+
+- **`scripts/meta_lock_gate.py check [--json] [--probe-text -]`** — shared
+  classifier. Verdicts: `ACCOUNT_LOCK` (lock email subject, or ≥3 Meta
+  platforms dead in one sweep), `CHECKPOINT` (probe returned Meta's
+  checkpoint error), `PER_TOKEN` (1–2 dead rows — normal OAuth lanes
+  apply), `CLEAR`. Importable `classify()` for callers that already hold
+  probe text.
+- **`scripts/meta_relogin.py --once|--status|--force`** — the relogin
+  orchestrator. Gate → cooldown (45min, max 4 attempts/24h — Meta
+  risk-flag guard) → bridge :9223 session check → `meta_unlock_bridge`
+  login with **auto number-match approval** via `meta_approval_bridge
+  match` (exact tile match only) → on `c_user`+`xs` verifies, re-mints
+  tokens: `ig_bl_session_drive` for the instagram2 business_login lane
+  plus `meta_oauth_drive` consent drives for facebook/threads with the
+  approval bridge watching in parallel. Alerts TG on every transition.
+
+Watcher integration (already wired):
+
+- `ig_bl_lane_watch.py` — dead probe → gate check with the raw VERIFY_FAIL
+  body → ACCOUNT_LOCK/CHECKPOINT engages `meta_relogin --once` and skips
+  the OAuth drive entirely.
+- `reauth-watch.py` (~/scripts, home-ops repo) — same gate before URL
+  minting; Meta platforms are suppressed from mint/drive during a lock
+  and the alert carries the lock banner instead of dead OAuth links.
+
+Related fix same day: `ig_bl_session_drive.py` no longer hardcodes the
+fb_onboarding row UUID (rows churn on merge/recreate — the old id was
+deleted and every extract crashed). It now discovers ANY instagram row
+carrying a `private_api_session_*` blob, business_login first, and
+surfaces container stderr on failure.
+
+Remaining hard requirement: the number-match approval needs the Galaxy
+S22+ on ADB (`100.84.31.85:5555`). Phone unreachable → relogin alerts
+"manual unlock needed" rather than burning a login attempt.

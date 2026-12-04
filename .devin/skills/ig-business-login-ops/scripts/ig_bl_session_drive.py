@@ -41,7 +41,7 @@ import time
 import urllib.parse
 import urllib.request
 
-IG_ROW_ID = "d2215106-7e54-4c43-a5f4-383b1ae0c61e"  # fb_onboarding cloudless.gr
+IG_ROW_ID = "d2215106-7e54-4c43-a5f4-383b1ae0c61e"  # legacy fb_onboarding id — rows get merged/recreated, do NOT hard-require
 API_CONTAINER = "social-api"
 
 
@@ -71,47 +71,89 @@ def api_python(code: str) -> str:
     return r.stdout
 
 
-def extract_ig_cookies() -> dict:
-    """Decrypt session cookies from the instagram row's meta_data."""
-    code = r'''
+def api_python_full(code: str):
+    """Run python inside social-api; returns (rc, stdout, stderr)."""
+    r = subprocess.run(["docker", "exec", "-i", API_CONTAINER, "python", "-"],
+                       input=code, capture_output=True, text=True, timeout=120)
+    return r.returncode, r.stdout, r.stderr
+
+
+_SESSION_EXTRACT = r'''
 import asyncio, json
 from sqlalchemy import select
 from app.db.session import async_session_maker
 from app.models.social_account import SocialAccount
 from app.core.security import decrypt_field
-ROW = "''' + IG_ROW_ID + '''"
+PREFERRED = ["business_login", "facebook_login", "fb_onboarding"]
+
+
+def _cookies_from_md(md):
+    out = {}
+    sid = md.get("private_api_session_id")
+    if sid:
+        try:
+            out["sessionid"] = decrypt_field(sid)
+        except Exception:
+            out["sessionid"] = sid
+    blob_enc = md.get("private_api_session_settings")
+    if blob_enc:
+        try:
+            blob = json.loads(decrypt_field(blob_enc))
+            ck = blob.get("cookies") or {}
+            if isinstance(ck, dict):
+                for k in ("ds_user_id","csrftoken","mid","ig_did","datr","rur"):
+                    if ck.get(k):
+                        out[k] = ck[k]
+            else:
+                for c in ck:
+                    n = c.get("name")
+                    if n in ("ds_user_id","csrftoken","mid","ig_did","datr","rur"):
+                        out[n] = c.get("value")
+        except Exception:
+            pass
+    return out
+
+
 async def main():
     async with async_session_maker() as db:
-        r = (await db.execute(select(SocialAccount).where(SocialAccount.id == ROW))).scalar_one()
+        rows = (await db.execute(select(SocialAccount).where(
+            SocialAccount.platform == "instagram"))).scalars().all()
+    # Try every instagram row that carries a session blob, preferred
+    # login_type first — rows get merged/recreated so ids churn.
+    rows.sort(key=lambda r: PREFERRED.index(
+        (r.meta_data or {}).get("login_type"))
+        if (r.meta_data or {}).get("login_type") in PREFERRED else 99)
+    for r in rows:
         md = r.meta_data or {}
-        out = {}
-        sid = md.get("private_api_session_id")
-        if sid:
-            try: out["sessionid"] = decrypt_field(sid)
-            except Exception: out["sessionid"] = sid
-        blob_enc = md.get("private_api_session_settings")
-        if blob_enc:
-            try:
-                blob = json.loads(decrypt_field(blob_enc))
-                ck = blob.get("cookies") or {}
-                if isinstance(ck, dict):
-                    for k in ("ds_user_id","csrftoken","mid","ig_did","datr","rur"):
-                        if ck.get(k): out[k] = ck[k]
-                else:
-                    for c in ck:
-                        n = c.get("name")
-                        if n in ("ds_user_id","csrftoken","mid","ig_did","datr","rur"):
-                            out[n] = c.get("value")
-            except Exception:
-                pass
-        print("JSONOUT" + json.dumps(out))
+        if not md.get("private_api_session_id") and not md.get("private_api_session_settings"):
+            continue
+        out = _cookies_from_md(md)
+        if out.get("sessionid"):
+            print("JSONOUT" + json.dumps({"row": str(r.id), "cookies": out}))
+            return
+    print("JSONOUT" + json.dumps({"row": None, "cookies": {}}))
 asyncio.run(main())
 '''
-    out = api_python(code)
+
+
+def extract_ig_cookies() -> dict:
+    """Decrypt session cookies from ANY instagram row's meta_data.
+
+    Rows churn (merge/recreate) so discovery is dynamic: every instagram
+    row with a private_api_session_* blob is tried, business_login first.
+    """
+    rc, out, err = api_python_full(_SESSION_EXTRACT)
     for line in out.splitlines():
         if line.startswith("JSONOUT"):
-            return json.loads(line[7:])
-    raise RuntimeError("cookie extract failed: " + out[-300:])
+            payload = json.loads(line[7:])
+            cookies = payload.get("cookies") or {}
+            if cookies.get("sessionid"):
+                print(f"[*] session blob from row {payload.get('row')}")
+                return cookies
+            break
+    tail = (out + err).strip().splitlines()
+    raise RuntimeError(
+        "cookie extract failed: " + (tail[-1][:300] if tail else f"rc={rc} no output"))
 
 
 def mint_auth_url() -> str:
