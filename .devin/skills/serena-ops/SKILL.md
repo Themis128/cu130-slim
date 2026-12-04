@@ -49,6 +49,24 @@ python3 .devin/skills/serena-ops/scripts/serena_call.py fs get_symbols_overview 
 - Newline escapes in Python code passed to the REPL are fragile — build
   strings with `chr(10)` joins.
 
+## Host topology + MANDATORY usage (owner directive 2026-12-04)
+
+**Always use Serena for code navigation/edits — no grep-first exploration.**
+The `serena` MCP server runs on the Windows 11 host; every tool call takes a
+`session` arg — call `initial_instructions` once per session to get it.
+
+Two project registrations exist — pick the right one:
+
+- `\\wsl.localhost\Ubuntu-24.04\home\tbaltzakis\cu130-slim` — indexes the
+  **LIVE WSL checkout** (the one watchdogs + the standalone stack paths use).
+  Prefer this for production-relevant reads/edits.
+- `C:\Users\tbaltzakis\cu130-slim` — the Windows-side checkout; STALE
+  duplicate (lags master). Only useful for Windows-only files.
+- `D:\cloudless.gr` — the cloudless.gr repo, also registered.
+
+When Serena's view disagrees with WSL `~/cu130-slim`, trust WSL for
+production state and check which checkout the index covers.
+
 ## Index caveat
 
 Serena indexes `~/cu130-slim` — the **shared checkout** that other agents
