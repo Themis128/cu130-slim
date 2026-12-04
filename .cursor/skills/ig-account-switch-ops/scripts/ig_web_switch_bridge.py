@@ -52,7 +52,7 @@ def _post(path, payload, timeout=25):
     r = urllib.request.Request(
         BRIDGE + path,
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "X-Platform": "instagram"},
     )
     try:
         with urllib.request.urlopen(r, timeout=timeout) as f:
