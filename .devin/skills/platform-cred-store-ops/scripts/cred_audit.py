@@ -81,8 +81,10 @@ PLATFORM_CRED_KEYS = [
     "X_OAUTH_CLIENT_ID", "X_OAUTH_CLIENT_SECRET",
     "X_BEARER_TOKEN", "X_ACCESS_TOKEN", "X_ACCESS_TOKEN_SECRET",
     "X_REFRESH_TOKEN", "X_WEB_AUTH_TOKEN", "X_WEB_CT0", "X_WEB_COOKIES_JSON",
+    "TWITTER_BEARER_TOKEN",
     # Bluesky (AT Protocol)
-    "BSKY_MAIN_PASSWORD", "BSKY_CREDENTIALS", "BSKY_RAW",
+    "BSKY_MAIN_PASSWORD", "BSKY_APP_PASSWORD", "BSKY_CREDENTIALS",
+    "BSKY_RAW",
     # Meta session jars (browser cookie exports — meta_cookie_sync.py)
     "IG_COOKIES_JSON", "FB_COOKIES_JSON", "THREADS_COOKIES_JSON",
     # Google (brand-account logins used by platform flows)
@@ -93,8 +95,11 @@ PLATFORM_CRED_KEYS = [
 # intentionally absent from host .env — listed so they aren't flagged as
 # unknown store-only keys, and so a future .env appearance gets audited).
 KNOWN_STORE_ONLY_KEYS = {
+    "CLARITY_API_TOKEN",
     "FB_USER_TOKEN",
     "LINKEDIN_MEMBER_DP_TOKEN",
+    "MATRIX_ADMIN_PASSWORD",
+    "MATRIX_ADMIN_TOKEN",
     "MESSENGER_VERIFY_TOKEN",
     "SKOOL_PASSWORD",
     "TWITTER_ACCESS_TOKEN",
