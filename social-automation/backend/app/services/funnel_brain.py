@@ -1123,7 +1123,7 @@ Return ONLY a JSON array, one object per decision in the same order:
 [{{"i":0,"instruction":"...","reason":"..."}}]"""
 
 
-def _llm_text_parse(text: str, n: int) -> list[dict[str, str]]:
+def _llm_text_parse(text: str, n: int) -> list[dict[str, Any]]:
     """Extract the JSON array from an LLM reply; [] on any malformation."""
     start, end = text.find("["), text.rfind("]")
     if start < 0 or end <= start:
