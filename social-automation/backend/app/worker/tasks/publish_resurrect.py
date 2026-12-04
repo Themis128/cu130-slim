@@ -8,6 +8,10 @@ and ``materialize_report_videos`` (20min, render retry budget 48h/2 attempts):
   errors (401/session/token/login) are skipped forever even after ops
   repairs the credential. This sweep re-arms them at a slow cadence —
   target must sit failed ≥20h, ≤7d old, ≤4 lifetime queue rows.
+- TikTok spam_risk_too_many_pending_share targets: TERMINAL by design
+  (immediate retry burns another pending-share slot), but the cap is a
+  rolling 24h window — once the target sits failed ≥25h the cap has
+  rolled and a DIRECT_POST retry is safe.
 - Posts FAILED at the video-render stage older than materialize's window:
   re-dispatch ``generate_video_asset_task`` and re-arm
   ``meta_data.pending_video_task`` so materialize_report_videos owns the
@@ -56,6 +60,12 @@ logger = logging.getLogger(__name__)
 
 _TARGET_MIN_AGE = timedelta(hours=20)  # cadence between re-arms
 _TARGET_MAX_AGE = timedelta(days=7)
+# TikTok caps API inbox drafts at 5 pending shares per creator per rolling
+# 24h. A spam_risk_too_many_pending_share failure is TERMINAL-classified (an
+# immediate retry would just burn another slot), but once the target sits
+# failed longer than the window the cap has rolled — revival is correct.
+_SPAM_RISK_MARKER = "spam_risk_too_many_pending_share"
+_SPAM_RISK_MIN_AGE = timedelta(hours=25)
 _SKIP_MIN_AGE = timedelta(minutes=45)  # let the racing publish pass settle
 _STUCK_SETTLE = timedelta(minutes=30)  # post idle before we call it stuck
 _MAX_QUEUE_ROWS = 4  # lifetime publish attempts per (post, account)
@@ -142,9 +152,15 @@ async def _sweep() -> dict:
         for tgt in failed_targets:
             err = tgt.error_message or ""
             eclass = tgt.error_class or classify_publish_error(err)
+            # Check spam_risk before auth markers — the HTTP 403 in TikTok's
+            # error text would otherwise classify it auth-shaped and revive
+            # inside the still-live 24h pending-share window.
+            spam_risk = eclass == TERMINAL and _SPAM_RISK_MARKER in err.lower()
+            if spam_risk and (not tgt.updated_at or tgt.updated_at > now - _SPAM_RISK_MIN_AGE):
+                continue  # still inside TikTok's rolling 24h pending-share cap
             if eclass != TERMINAL and not _is_auth_failure(err):
                 continue  # transient/unknown → publish_retry owns it
-            if eclass == TERMINAL and not _is_auth_failure(err):
+            if eclass == TERMINAL and not _is_auth_failure(err) and not spam_risk:
                 continue  # content-terminal → stays dead
             active = (
                 await db.execute(
