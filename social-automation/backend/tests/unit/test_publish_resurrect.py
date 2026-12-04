@@ -879,3 +879,91 @@ def test_sweep_keeps_fresh_and_null_pending_targets(monkeypatch):
     assert fresh.status == "pending"
     assert null_ts.status == "pending"
     rollup.assert_awaited_once()
+
+
+# ── TikTok spam_risk pending-share revival ─────────────────────────────
+
+_SPAM_ERR = (
+    'TikTok API error 400 for https://open.tiktokapis.com/v2/post/publish/'
+    'inbox/video/init/: {"error":{"code":"spam_risk_too_many_pending_share"}}'
+)
+
+
+def _spam_target(pid, age_hours):
+    from datetime import UTC, datetime, timedelta
+
+    tgt = _target(
+        pid,
+        error=_SPAM_ERR,
+        error_class=TERMINAL,
+    )
+    tgt.updated_at = datetime.now(UTC) - timedelta(hours=age_hours)
+    return tgt
+
+
+def test_sweep_revives_spam_risk_target_after_cap_window(monkeypatch):
+    pid = uuid.uuid4()
+    post = _post(pid=pid, status=PostStatus.PUBLISHED)
+    tgt = _spam_target(pid, age_hours=30)
+    db = _DB(
+        [
+            _Result([tgt]),
+            _Result([], scalar=0),
+            _Result([], scalar=1),
+            _Result([]),
+        ],
+        posts={pid: post},
+    )
+    _wire(monkeypatch, db)
+
+    out = R.run_publish_resurrect_sweep()
+
+    assert out["targets_revived"] == 1
+    assert tgt.status == "pending"
+
+
+def test_sweep_skips_spam_risk_target_inside_cap_window(monkeypatch):
+    pid = uuid.uuid4()
+    post = _post(pid=pid, status=PostStatus.PUBLISHED)
+    tgt = _spam_target(pid, age_hours=10)
+    db = _DB(
+        [
+            _Result([tgt]),
+            _Result([]),
+        ],
+        posts={pid: post},
+    )
+    _wire(monkeypatch, db)
+
+    out = R.run_publish_resurrect_sweep()
+
+    assert out["targets_revived"] == 0
+    assert tgt.status == "failed"
+
+
+def test_sweep_spam_risk_403_text_still_waits_full_window(monkeypatch):
+    # TikTok documents spam_risk as HTTP 403 — the "403" substring matches
+    # _AUTH_MARKERS, but the pending-share cap must still gate revival.
+    from datetime import UTC, datetime, timedelta
+
+    pid = uuid.uuid4()
+    post = _post(pid=pid, status=PostStatus.PUBLISHED)
+    tgt = _target(
+        pid,
+        error="TikTok API error 403 spam_risk_too_many_pending_share",
+        error_class=TERMINAL,
+    )
+    tgt.updated_at = datetime.now(UTC) - timedelta(hours=22)
+    db = _DB(
+        [
+            _Result([tgt]),
+            _Result([]),
+        ],
+        posts={pid: post},
+    )
+    _wire(monkeypatch, db)
+
+    out = R.run_publish_resurrect_sweep()
+
+    assert out["targets_revived"] == 0
+    assert tgt.status == "failed"
