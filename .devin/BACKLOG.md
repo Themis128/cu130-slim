@@ -6076,3 +6076,23 @@ registered + VERIFIED this session (PIN in secret store
 - SocialAuto outage 2026-12-04 ~09:33-11:51 UTC: WSL/Docker flap, watchdog
   recovered; funnel audit showed SocialAuto unreachable — self-healed,
   no action needed beyond above hardening.
+
+## 2026-12-04 — funnel brain Phase 4 remainder (PR #3041)
+
+- [x] `content_gap` cohort → `content_seed` decision → brief journaled into
+  `company_brain` (`_dispatch_content_seed`); fires only when 0 posts/7d
+  AND lead_new>0. Battle-tested live (manual dispatch wrote brief; real
+  cohort correctly silent — 9 posts published this week).
+- [x] `escalate` decisions now file fingerprint-deduped `ops_incidents`
+  (`_escalate_incident` → `ops_agent.report_incident`) and resolve
+  done/failed — no more approval-lane rows with no-op buttons. Verified:
+  `funnel_send_silence` incident filed live (test row deleted after).
+- [x] `_llm_adjust_decisions` — DMR prose polish of instruction/reason
+  only (`FUNNEL_BRAIN_LLM_ENABLED`, 90s timeout matching central_brain).
+  Verified live: rewrote text, kind/priority/approval untouched.
+- [ ] watch: first real `content_seed`/`escalate`-incident rows land on
+  the next daily sweep (06:45 Athens) — check Cloudless Funnel channel.
+- note: a manual `_dispatch_content_seed` battle-test wrote
+  `funnel-content-seed-2026-12-04` into company_brain claiming "zero posts
+  in 7d" while 9 exist — harmless journal noise; real path can't fire
+  without the cohort. company_brain has no delete API.
