@@ -100,6 +100,7 @@ def _collect_results(**over):
         "last_send": _NOW - timedelta(days=3),
         "pending_any": 5,
         "bounced": 2,
+        "posts_7d": 3,
         "persons_new": 7,
         "survey_responses": 4,
     }
@@ -116,6 +117,7 @@ def _collect_results(**over):
         r["last_send"],
         r["pending_any"],
         r["bounced"],
+        r["posts_7d"],
         r["persons_new"],
         r["survey_responses"],
     ]
@@ -288,6 +290,10 @@ def _patched_io(monkeypatch):
 
     monkeypatch.setattr(cb, "remember", AsyncMock())
     monkeypatch.setattr(sn, "send_telegram_alert", alert)
+    # LLM prose polish is covered in test_funnel_brain.py — keep the
+    # DB-shell tests on the deterministic path (call_inference would
+    # otherwise consume the fake DB's canned execute queue).
+    monkeypatch.setattr(settings, "FUNNEL_BRAIN_LLM_ENABLED", False)
     return alert
 
 

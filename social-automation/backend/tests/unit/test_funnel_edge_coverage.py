@@ -115,6 +115,7 @@ def _collect_results(**over):
         "last_send": None,
         "pending_any": 0,
         "bounced": 0,
+        "posts_7d": 3,
         "persons_new": 0,
         "survey_responses": 0,
     }
@@ -131,6 +132,7 @@ def _collect_results(**over):
         r["last_send"],
         r["pending_any"],
         r["bounced"],
+        r["posts_7d"],
         r["persons_new"],
         r["survey_responses"],
     ]
