@@ -190,3 +190,36 @@ with Instagram login"). The dev-dashboard "Generate access tokens" table
 can mint a token for @cloudless.gr directly once an IG web session
 exists — but our own `instagram2` authorize URL reaches the same OAuth
 consent and stores the row end-to-end.
+
+## 2026-12-04 findings — password-rotation recovery session
+
+- **Token-graft repair pattern**: the `instagram` FB-dialog OAuth consent
+  binds the FIRST IG professional object in the Meta Account (was
+  t_baltzakis's, `17841463022505300`), NOT necessarily the page-linked
+  cloudless.gr one (`17841436821573754`). After minting, verify
+  `row.account_id == page.linked_ig` with the lane doctor; if wrong, graft
+  the fresh token onto the correct-existing row:
+  `update social_accounts … set access_token_enc=(…from new row…),
+   status='active' where id=<correct-row>` then revoke the mis-bound row.
+  Unique constraint `uq_social_account(team,platform,account_id)` blocks
+  repointing by UPDATE — graft tokens, not account_ids.
+- **Password paradox RESOLVED**: cloudless.gr has an IG-NATIVE password
+  (phone Google Password Manager holds an 8-char entry, distinct from the
+  12-char Meta Account password). Meta-Account password works on
+  facebook.com but is REJECTED for cloudless.gr on every IG surface,
+  including Meta-Account-card gates. The 8-char autofill entry did not
+  demonstrably pass either (possibly stale).
+- **PPA confirm path (verified live in the IG app)**: profile → Edit
+  profile → scroll → *Public business information* → row
+  `Facebook — cloudless.gr — Confirm` → review screen
+  "Review your Page and Instagram connection" → Confirm → **demands an
+  instagram.com login in a Chrome custom tab**. Automated logins hit
+  `auth_platform/recaptcha` (empty-body wall) after 1-2 scripted attempts —
+  the wall did not appear on the FIRST humanlike (autofill) attempt.
+  PPA cannot be completed via Graph API (confirmed — UI-only identity flow).
+- The `enable_fb_login` IG login surface does NOT render a
+  "Log in with Facebook" button in the OAuth chain — federated-login
+  shortcut is not available there.
+- Threads OAuth chains (`threads.com/login/?next=…oauth/authorize…`)
+  surface spontaneously during IG-app confirm flows; their `state` is
+  single-use and goes stale in minutes — complete immediately or ignore.
