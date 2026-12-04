@@ -1104,7 +1104,7 @@ async def resolve_decision(
 # Advisory only — the LLM may rewrite instruction/reason phrasing; kind,
 # priority, approval flags, targets and caps are structurally untouchable.
 
-_LLM_TEXT_TIMEOUT = 30.0
+_LLM_TEXT_TIMEOUT = 90.0  # matches central_brain._LLM_DECISION_TIMEOUT (DMR cold-load)
 
 _LLM_TEXT_PROMPT = """You are the funnel brain's writer. Rewrite each decision's text into plain English for a non-technical business owner.
 
