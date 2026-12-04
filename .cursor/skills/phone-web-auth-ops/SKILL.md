@@ -195,3 +195,19 @@ number-match/device-approval gates that need the phone-app approval lane.
 - `keyevent 66` (Go) submits focused forms; avoid `keyevent 4`.
 - Threads OAuth authorize `state` is account-scoped: mint a fresh URL
   per account via `meta-oauth-ops/scripts/mint_authorize.sh threads`.
+
+## 2026-12-04 (evening) — dual-credential resolution + IG web login landed
+
+- Meta Account password ≠ IG-native password. Verify the Meta Account
+  one non-destructively: `scripts/meta_password_verify.py` (Accounts
+  Center → Change password → same value ×3 → "must be different"
+  error = current pw accepted).
+- IG-native password (`INSTAGRAM_PASSWORD`) logged `cloudless.gr`
+  into instagram.com web on phone Chrome — session live; business_login
+  re-mint is the authorize-URL + consent tail.
+- Bloks login submit needs trusted input: `Input.insertText` or a real
+  uiautomator tap with Chrome foregrounded — JS value-set + synthetic
+  clicks leave "Log in" inert.
+- `phone_cdp.py open` truncates URLs at `&` — use CDP `Page.navigate`.
+- All background Chrome tabs' CDP websockets die within minutes —
+  foreground tab only. ADB serial port rotates — check `adb devices`.

@@ -197,3 +197,32 @@ refs are terminal (completed/published) — nothing needed repointing;
 - fb_onboarding row: `d2215106-7e54-4c43-a5f4-383b1ae0c61e`,
   account_id `17841436821573754`
 - Page: `116436681562585` (cloudless.gr)
+
+## 2026-12-04 (evening) — IG web session live; re-mint tail remaining
+
+State after the Meta Account password rotation + dual-credential
+resolution (see `phone-web-auth-ops` same-date section):
+
+- `cloudless.gr` IG **web session is LIVE in phone Chrome** — logged in
+  via the IG-native password (`INSTAGRAM_PASSWORD`) on
+  `instagram.com/accounts/login/`. The Meta Account password is a
+  DIFFERENT credential and is rejected by that form ("Incorrect
+  Password" → Get code / Try again interstitial).
+- Remaining tail for row `38ddbd44`: mint fresh instagram2 authorize
+  URL → `Page.navigate` the live IG tab to it (never `am start` —
+  App Links hijack into the IG app) → consent Allow →
+  `instagram2/callback?code=…` → verify row + `graph.instagram.com`
+  token. `phone-web-auth-ops/scripts/phone_oauth_drive.py --mint
+  instagram2` does the tail generically.
+- `ig_phone_reauth.py` recovery chain is STALE: Meta Account unified
+  login now shows a "Meta Account | <profile> and N more" chooser +
+  "Choose a way to log in" (SMS vs Enter password) instead of the old
+  email-code → WhatsApp-2FA → backup-code sequence. Prefer the
+  credential lane (`ig_phone_credential_login.py`, now with
+  type-based selectors + uiautomator fallback) when the IG-native
+  password is valid — it is.
+- business_login additionally requires the IG account to be
+  PROFESSIONAL — the instagram2 consent hits a "Change to
+  professional profile?" gate on personal accounts (cancelled
+  2026-12-04 to avoid switching the personal IG). Verify
+  cloudless.gr's account type before driving consent.

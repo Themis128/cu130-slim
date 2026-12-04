@@ -292,3 +292,45 @@ WhatsApp) + "We prevented a login" integrity flag, verified:
    (EAAb token, probes via graph.facebook.com/me — NOT
    graph.instagram.com which 400s). The business_login (IGAAU) row
    stays revoked until a web session can be minted.
+
+## 2026-12-04 (evening) — dual-credential resolution + IG web login landed
+
+The two Meta credentials are now PROVEN distinct and both live:
+
+- **Meta Account password** (`FACEBOOK_PASSWORD`/`FB_PASSWORD`/
+  `META_ACCOUNT_PASSWORD` = current value in `social_secrets`) —
+  verified non-destructively via
+  `scripts/meta_password_verify.py`: Accounts Center → Change password
+  → same value in all 3 fields → "New password must be different /
+  cannot reuse" means the CURRENT password was accepted. An
+  "Incorrect password" interstitial on the IG-native form does NOT
+  mean the Meta Account password is wrong — that form wants the
+  IG-native credential.
+- **IG-native password** (`INSTAGRAM_PASSWORD` = `zx12as…`, recovered
+  via Google Password Manager sheet on 2026-12-04) — logs
+  `cloudless.gr` into `instagram.com/accounts/login/` on phone Chrome
+  END-TO-END (verified: "Incorrect Password" interstitial → Try again
+  → feed + "Introducing the Instagram map" → Not now). The IG web
+  session for cloudless.gr is now LIVE in phone Chrome — next step is
+  the instagram2 authorize URL → consent → `38ddbd44` re-mint.
+
+Drive notes from the same session:
+
+- JS `.value` setter + synthetic mouse/Enter does NOT submit the
+  Meta-Account-era Bloks login — the "Log in" control stays inert.
+  What works: `Input.insertText` after focusing (trusted text) OR a
+  real uiautomator `input tap` on the button while Chrome is
+  FOREGROUND (`monkey -p com.android.chrome … LAUNCHER 1` first —
+  the IG app steals focus constantly).
+- uiautomator XML attrs are DOUBLE-quoted; the label is `text` or
+  `content-desc` (not `desc`); bounds attr comes last.
+- `phone_cdp.py open <url>` TRUNCATES at `&` (adb intent arg) — mint
+  OAuth URLs and navigate via CDP `Page.navigate` on an existing tab
+  instead (also avoids App-Link hijack into the IG app).
+- Chrome suspends EVERY background tab's renderer within minutes —
+  all old tab websockets die; only the foreground tab answers CDP.
+  Re-`Page.bringToFront` or open a fresh tab per drive.
+- "Incorrect Password" interstitial offers "Get code"/"Try again" —
+  Try again returns to the form with values intact.
+- ADB serial port ROTATES (5555 → e.g. 46631): `adb devices` first,
+  export `ADB_SERIAL` before running any phone script.
