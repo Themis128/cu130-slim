@@ -150,16 +150,39 @@ def _bridge_alive() -> bool:
         return False
 
 
-def _phone_alive() -> bool:
-    serial = os.environ.get("ADB_SERIAL", "100.84.31.85:5555")
+def _adb_candidates() -> list[str]:
+    """Live phone endpoints: ADB_SERIAL env > connected ip:port devices
+    (wireless debugging rebinds a random port per toggle — never assume
+    :5555) > tailnet default."""
+    env = os.environ.get("ADB_SERIAL")
+    if env:
+        return [env]
     try:
-        r = subprocess.run(["adb", "connect", serial],
-                           capture_output=True, text=True, timeout=12)
-        g = subprocess.run(["adb", "-s", serial, "get-state"],
-                           capture_output=True, text=True, timeout=12)
-        return g.stdout.strip() == "device"
+        out = subprocess.run(["adb", "devices"], capture_output=True,
+                             text=True, timeout=15).stdout
+        devs = [l.split()[0] for l in out.splitlines()[1:]
+                if len(l.split()) == 2 and l.split()[1] == "device"
+                and "emulator" not in l.split()[0]]
+        if devs:
+            return devs
     except Exception:
-        return False
+        pass
+    return ["100.84.31.85:5555"]
+
+
+def _phone_alive() -> bool:
+    for serial in _adb_candidates():
+        try:
+            subprocess.run(["adb", "connect", serial],
+                           capture_output=True, text=True, timeout=12)
+            g = subprocess.run(["adb", "-s", serial, "get-state"],
+                               capture_output=True, text=True, timeout=12)
+            if g.stdout.strip() == "device":
+                os.environ["ADB_SERIAL"] = serial
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _page_text() -> str:

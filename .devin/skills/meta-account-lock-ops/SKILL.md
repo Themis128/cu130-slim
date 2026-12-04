@@ -454,3 +454,34 @@ surfaces container stderr on failure.
 Remaining hard requirement: the number-match approval needs the Galaxy
 S22+ on ADB (`100.84.31.85:5555`). Phone unreachable → relogin alerts
 "manual unlock needed" rather than burning a login attempt.
+
+### Live run 2026-12-04 — verified path + new gates found
+
+First live `meta_relogin --force` run exposed three more facts:
+
+1. **Wireless-debugging port drift**: phone ADB was "on" but unreachable
+   — the random port had rebound (found `192.168.1.77:40699` by port
+   scan; mDNS advertised nothing to WSL *or* Windows adb). Fixes shipped:
+   `phone-adb-watch.sh` now persists `$STATE_DIR/last-endpoint` and
+   retries it first; `meta_relogin._adb_candidates()` and
+   `ig_bl_lane_watch._phone_reachable()` scan live `adb devices`
+   endpoints instead of assuming `:5555`. omv `last-endpoint` updated.
+2. **"We prevented a login" on the PHONE, not just web**: the bridge
+   credential login was risk-flagged; the phone FB app surfaced the
+   prevented-login screen for the attempt. Tapping **"Not now"** (NEVER
+   "Change password") cleared the checkpoint server-side — same unlock
+   move as 2026-12-01.
+3. **Deeper recovery gate after "Not now"**: the app walked into
+   account recovery — "How can we reach you?" → email confirm
+   (`baltzakis.themis@gmail.com`, both fields) → "Enter confirmation
+   code" → code pulled from Gmail (`gmail_code_fetch` lane / gmail API
+   with `%APPDATA%\devin\secrets\gmail-token.json`) → **"Take a video
+   selfie"** — biometric identity check, HUMAN-ONLY, no alternative
+   verification offered. After it: likely forced password creation
+   (never-rotate rule applies — reuse the stored value if accepted) then
+   unlock completes server-side.
+4. **Credential drift found**: `social_secrets` FB/IG/THREADS passwords
+   (sha c83b…, len 8) diverge from root `.env` (sha 2a77…, len 12) and
+   deploy `.env` (c83b…). BOTH candidates were rejected on the bridge
+   login — inconclusive whether wrong-password or risk-flag; re-verify
+   and re-sync all stores after the selfie unlock.

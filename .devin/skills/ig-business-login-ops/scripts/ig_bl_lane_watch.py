@@ -212,16 +212,38 @@ def _run_relogin() -> int:
 
 
 def _phone_reachable() -> bool:
-    """Galaxy S22+ on tailnet ADB — the phone-Chrome re-mint lane."""
-    serial = os.environ.get("ADB_SERIAL", "100.84.31.85:5555")
-    try:
-        r = subprocess.run(
-            ["adb", "-s", serial, "get-state"],
-            capture_output=True, text=True, timeout=10,
-        )
-        return r.stdout.strip() == "device"
-    except Exception:
-        return False
+    """Galaxy S22+ reachable over ADB — the phone-Chrome re-mint lane.
+    Wireless debugging rebinds a random port per toggle, so scan live
+    `adb devices` endpoints before falling back to the tailnet default."""
+    serials = []
+    env_serial = os.environ.get("ADB_SERIAL")
+    if env_serial:
+        serials = [env_serial]
+    else:
+        try:
+            out = subprocess.run(["adb", "devices"], capture_output=True,
+                                 text=True, timeout=15).stdout
+            serials = [l.split()[0] for l in out.splitlines()[1:]
+                       if len(l.split()) == 2 and l.split()[1] == "device"
+                       and "emulator" not in l.split()[0]]
+        except Exception:
+            pass
+        if not serials:
+            serials = ["100.84.31.85:5555"]
+    for serial in serials:
+        try:
+            subprocess.run(["adb", "connect", serial],
+                           capture_output=True, text=True, timeout=12)
+            r = subprocess.run(
+                ["adb", "-s", serial, "get-state"],
+                capture_output=True, text=True, timeout=10,
+            )
+            if r.stdout.strip() == "device":
+                os.environ["ADB_SERIAL"] = serial
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _backup_codes_left() -> int:
@@ -239,7 +261,9 @@ def _phone_reauth() -> int:
     if not PHONE_REAUTH.is_file():
         _log(f"phone reauth script missing: {PHONE_REAUTH}")
         return 1
-    env = {**os.environ, "ADB_SERIAL": os.environ.get("ADB_SERIAL", "100.84.31.85:5555")}
+    env = dict(os.environ)
+    # Don't force the stale tailnet:5555 default — downstream pickers
+    # discover the live ip:port endpoint from `adb devices` themselves.
     r = subprocess.run(
         [sys.executable, str(PHONE_REAUTH)],
         capture_output=True, text=True, timeout=600, env=env,
