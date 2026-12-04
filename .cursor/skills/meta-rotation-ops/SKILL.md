@@ -11,7 +11,7 @@ recovery with zero human steps.
 > Center drives, credential-reset-ops). This runbook exists ONLY for the
 > aftermath of an OWNER-initiated rotation — propagating a password the
 > owner already set. If a lane demands a new password, STOP and hand to
-> the owner. Last owner rotation: 2026-11-30.
+> the owner. Last owner rotation: 2026-12-04.
 
 ## When to use
 

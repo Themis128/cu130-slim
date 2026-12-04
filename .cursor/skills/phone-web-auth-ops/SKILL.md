@@ -66,7 +66,7 @@ the IG APP on the phone:
 ## Lane 2 — Meta Account password gate
 
 Instagram flows that hit "Log into your Meta Account — <profile> and N
-more" take the **Meta Account password** — owner-rotated 2026-11-30.
+more" take the **Meta Account password** — owner-rotated 2026-12-04.
 The value lives in `social_secrets` (`FACEBOOK_PASSWORD`/`FB_PASSWORD`/
 `INSTAGRAM_PASSWORD`/`INSTAGRAM_PASSWORD_T_BALTZAKIS`/`THREADS_PASSWORD`)
 mirrored to both `.env` files — NEVER write it into this repo. It covers
