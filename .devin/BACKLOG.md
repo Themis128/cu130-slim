@@ -6076,3 +6076,11 @@ registered + VERIFIED this session (PIN in secret store
 - SocialAuto outage 2026-12-04 ~09:33-11:51 UTC: WSL/Docker flap, watchdog
   recovered; funnel audit showed SocialAuto unreachable — self-healed,
   no action needed beyond above hardening.
+- [x] dependabot #216 (ws CVE-2026-140009, high) — PR #3043: npm override
+  `ws@^8.23.0` → lockfile resolves 8.23.1, `found 0 vulnerabilities`.
+  engine.io-client's `~8.21.0` pin required the override, not an update.
+- [ ] human: Windows pagefile is FIXED 32GB (AutomaticManagedPagefile=false);
+  host commit hit the 63.7GB ceiling → Serena MCP WinError 1455. Measured
+  peak commit ~56GB. Fix: SystemPropertiesPerformance → Advanced → Virtual
+  Memory → custom size ~48GB on D: (85GB free) or re-enable system-managed.
+  Needs admin + reboot.
