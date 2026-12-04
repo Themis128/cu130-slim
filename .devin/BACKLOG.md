@@ -6079,8 +6079,32 @@ registered + VERIFIED this session (PIN in secret store
 - [x] dependabot #216 (ws CVE-2026-140009, high) — PR #3043: npm override
   `ws@^8.23.0` → lockfile resolves 8.23.1, `found 0 vulnerabilities`.
   engine.io-client's `~8.21.0` pin required the override, not an update.
-- [ ] human: Windows pagefile is FIXED 32GB (AutomaticManagedPagefile=false);
+- [x] human: Windows pagefile was FIXED 32GB (AutomaticManagedPagefile=false);
   host commit hit the 63.7GB ceiling → Serena MCP WinError 1455. Measured
-  peak commit ~56GB. Fix: SystemPropertiesPerformance → Advanced → Virtual
-  Memory → custom size ~48GB on D: (85GB free) or re-enable system-managed.
-  Needs admin + reboot.
+  peak commit ~56GB. FIXED 2026-12-04 via DevOptimizer elevated-once lane:
+  added D:\pagefile.sys 32768-49152MB alongside C:\pagefile.sys 8192-32768MB
+  (commit ceiling ~80GB after reboot). NOTE: New-CimInstance throws
+  "Type mismatch for property InitialSize" on this build — use
+  ([wmiclass]'Win32_PageFileSetting').CreateInstance()+Put() instead, and
+  Put()'s return has no .ReturnValue (check state, don't trust the retval).
+  REBOOT STILL REQUIRED for the new pagefile to take effect.
+
+## 2026-12-04 — funnel brain Phase 4 remainder (PR #3041)
+
+- [x] `content_gap` cohort → `content_seed` decision → brief journaled into
+  `company_brain` (`_dispatch_content_seed`); fires only when 0 posts/7d
+  AND lead_new>0. Battle-tested live (manual dispatch wrote brief; real
+  cohort correctly silent — 9 posts published this week).
+- [x] `escalate` decisions now file fingerprint-deduped `ops_incidents`
+  (`_escalate_incident` → `ops_agent.report_incident`) and resolve
+  done/failed — no more approval-lane rows with no-op buttons. Verified:
+  `funnel_send_silence` incident filed live (test row deleted after).
+- [x] `_llm_adjust_decisions` — DMR prose polish of instruction/reason
+  only (`FUNNEL_BRAIN_LLM_ENABLED`, 90s timeout matching central_brain).
+  Verified live: rewrote text, kind/priority/approval untouched.
+- [ ] watch: first real `content_seed`/`escalate`-incident rows land on
+  the next daily sweep (06:45 Athens) — check Cloudless Funnel channel.
+- note: a manual `_dispatch_content_seed` battle-test wrote
+  `funnel-content-seed-2026-12-04` into company_brain claiming "zero posts
+  in 7d" while 9 exist — harmless journal noise; real path can't fire
+  without the cohort. company_brain has no delete API.

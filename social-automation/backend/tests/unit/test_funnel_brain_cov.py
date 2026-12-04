@@ -100,6 +100,7 @@ def _collect_results(**over):
         "last_send": _NOW - timedelta(days=3),
         "pending_any": 5,
         "bounced": 2,
+        "posts_7d": 3,
         "persons_new": 7,
         "survey_responses": 4,
     }
@@ -116,6 +117,7 @@ def _collect_results(**over):
         r["last_send"],
         r["pending_any"],
         r["bounced"],
+        r["posts_7d"],
         r["persons_new"],
         r["survey_responses"],
     ]
@@ -192,6 +194,22 @@ class TestCollect:
         assert stats == {"decisions": 2, "dispatches": 2, "effective": 1, "failed": 0, "awaiting": 0}
         assert snap.decision_stats["human_gate:proposal_stuck"]["awaiting"] == 1
 
+    @pytest.mark.asyncio
+    async def test_content_gap_queue_when_zero_posts(self):
+        db = _SeqDB(_collect_results(posts_7d=0))
+        snap = await fb.collect(db, uuid.uuid4())
+        # lead_new=5 from the default stage_counts fixture
+        assert snap.queues["content_gap"].persons == 5
+
+    @pytest.mark.asyncio
+    async def test_no_content_gap_when_posts_or_no_leads(self):
+        db = _SeqDB(_collect_results(posts_7d=3))
+        snap = await fb.collect(db, uuid.uuid4())
+        assert "content_gap" not in snap.queues
+        db2 = _SeqDB(_collect_results(posts_7d=0, stage_counts=[("lead_nurtured", 3)]))
+        snap2 = await fb.collect(db2, uuid.uuid4())
+        assert "content_gap" not in snap2.queues
+
 
 class TestDispatchers:
     @pytest.mark.asyncio
@@ -259,6 +277,27 @@ class TestDispatchers:
         out = await fb._dispatch_segment_sync(_SeqDB(), uuid.uuid4())
         assert out == {"rc": 0, "tail": "sync tail output"}
 
+    @pytest.mark.asyncio
+    async def test_content_seed_writes_brief(self, monkeypatch):
+        import app.services.company_brain as cb
+
+        remember = AsyncMock()
+        monkeypatch.setattr(cb, "remember", remember)
+        db = _SeqDB(
+            [
+                [("lead_new", 5), ("lead_nurtured", 3)],  # stage_rows .all()
+                date(2026, 12, 1),  # latest snapshot day .scalar()
+                [("lead_new", 0.4), ("won", 0.9), ("audit_done", None)],  # conv rows .all()
+            ]
+        )
+        out = await fb._dispatch_content_seed(db, uuid.uuid4())
+        assert out["seeded"] is True and out["persons"] == 8
+        remember.assert_awaited_once()
+        brief = remember.await_args.args[2]
+        assert "zero posts" in brief
+        assert "Weakest measured link: lead_new" in brief
+        assert "lead_new: 5" in brief
+
 
 class _Team:
     def __init__(self):
@@ -288,6 +327,10 @@ def _patched_io(monkeypatch):
 
     monkeypatch.setattr(cb, "remember", AsyncMock())
     monkeypatch.setattr(sn, "send_telegram_alert", alert)
+    # LLM prose polish is covered in test_funnel_brain.py — keep the
+    # DB-shell tests on the deterministic path (call_inference would
+    # otherwise consume the fake DB's canned execute queue).
+    monkeypatch.setattr(settings, "FUNNEL_BRAIN_LLM_ENABLED", False)
     return alert
 
 
@@ -373,6 +416,37 @@ class TestRunForTeam:
         out = await fb.run_for_team(db, _Team())
         assert out["written"] == 0 and db.added == []
 
+    @pytest.mark.asyncio
+    async def test_escalate_decision_files_ops_incident(self, monkeypatch, _patched_io):
+        monkeypatch.setattr(fb, "collect", AsyncMock(return_value=_run_snap()))
+        monkeypatch.setattr(
+            fb,
+            "decide",
+            lambda _snap: [
+                BrainDecision(
+                    kind="escalate",
+                    cohort="send_silence",
+                    instruction="Investigate silent sends",
+                    reason="no sends in 3d",
+                    priority=95,
+                )
+            ],
+        )
+        import app.services.ops_agent as oa
+
+        inc = SimpleNamespace(fingerprint="funnel_send_silence", id=uuid.uuid4())
+        report = AsyncMock(return_value=inc)
+        monkeypatch.setattr(oa, "report_incident", report)
+        db = _SeqDB([[], []])
+        out = await fb.run_for_team(db, _Team())
+        row = next(r for r in db.added if r.kind == "escalate")
+        assert row.status == FunnelDecisionStatus.done
+        assert row.outcome["mode"] == "incident"
+        assert row.outcome["incident"] == "funnel_send_silence"
+        assert row.outcome["incident_id"] == str(inc.id)
+        assert report.await_args.kwargs["kind"] == "funnel_send_silence"
+        assert out["status"] == "ok"
+
 
 class TestTextBuilders:
     def test_days_old_text(self):
@@ -393,11 +467,13 @@ class TestTextBuilders:
             "suppression_add": {"ok": True, "result": {"added": 2}},
             "segment_sync": {"ok": True, "result": {"rc": 1}},
             "nurture_enroll": {"ok": False, "error": "nope"},
+            "content_seed": {"ok": True, "result": {"seeded": True, "persons": 8}},
         }
         text = _summary_text(snap, decisions, outcomes, written=3, today=_NOW.date())
         assert "Nurture sweep: checked 10, sent 3" in text
         assert "added 2 bounced" in text
         assert "finished with issues" in text
+        assert "Content seed: funnel-aware brief journaled" in text
         assert "Funnel check" in text
 
     def test_summary_text_empty_outcomes(self):
