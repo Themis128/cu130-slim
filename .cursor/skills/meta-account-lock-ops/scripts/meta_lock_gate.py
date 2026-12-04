@@ -30,9 +30,13 @@ Exit codes: 0 always for `check` (verdict in JSON/stdout); 2 on infra error.
 from __future__ import annotations
 
 import argparse
+import email.utils
+import imaplib
 import json
+import re
 import subprocess
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[4]
@@ -83,10 +87,70 @@ def latest_lock_email_subject() -> str:
         return ""
 
 
+def latest_meta_email_envelope() -> tuple[str, "datetime | None"]:
+    """(subject, parsed Date) of the NEWEST Meta security email.
+
+    Needed because lock emails announce a fixed-duration lock
+    ("locked for 1 day") — once email_date + duration + buffer has passed,
+    the lock is over and the signal must not keep the gate closed
+    (2026-12-04: stale lock email + 3 residue dead rows deadlocked every
+    OAuth healer). Returns ("", None) on any infra failure — callers then
+    behave exactly as before (no email signal)."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import meta_lock_check as mlc  # noqa: PLC0415
+        pw = mlc._env("MAIL_TBALTZAKIS_PASSWORD") or mlc._env("MAILBOX_PASSWORD")
+        if not pw:
+            return "", None
+        m = imaplib.IMAP4_SSL("192.168.1.130", 993, timeout=20)
+        try:
+            m.login("tbaltzakis@cloudless.gr", pw)
+            m.select("INBOX")
+            _, data = m.search(None, '(FROM "facebook" SINCE "01-Nov-2026")')
+            ids = data[0].split()
+            if not ids:
+                return "", None
+            _, msg = m.fetch(ids[-1], "(BODY[HEADER.FIELDS (SUBJECT DATE)])")
+            raw = msg[0][1].decode("utf-8", "replace")
+        finally:
+            try:
+                m.logout()
+            except Exception:
+                pass
+        msgobj = email.message_from_string(raw)
+        subject = str(msgobj.get("Subject", "")).strip()
+        dt = email.utils.parsedate_to_datetime(str(msgobj.get("Date", "")))
+        if dt is not None and dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return subject, dt
+    except Exception:
+        return "", None
+
+
+def _lock_ttl(subject: str) -> timedelta:
+    """Stated lock duration + 6h safety buffer. 'locked for 1 day' -> 30h."""
+    m = re.search(r"locked for (\d+)\s*days?", subject, re.IGNORECASE)
+    days = int(m.group(1)) if m else 1
+    return timedelta(days=days, hours=6)
+
+
+def _lock_email_stale(subject: str, dt: "datetime | None") -> bool:
+    """True when the lock email's stated duration + buffer has elapsed.
+    Unparseable/missing dates stay 'fresh' — never unlock on a guess."""
+    if dt is None:
+        return False
+    return datetime.now(timezone.utc) - dt > _lock_ttl(subject)
+
+
 def classify(meta_dead: int, probe_text: str = "",
-              email_subject: str = "") -> dict:
+              email_subject: str = "",
+              lock_explained: bool = False) -> dict:
     """Pure classifier — all inputs explicit so callers can pass probe
-    output they already captured (no hidden IO)."""
+    output they already captured (no hidden IO).
+
+    lock_explained=True means a stale lock email already accounts for the
+    mass revocation: the >=3 dead-rows heuristic must not re-trigger
+    ACCOUNT_LOCK on residue rows that are mid-heal via per-token OAuth."""
     probe_l = (probe_text or "").lower()
     mail_l = (email_subject or "").lower()
     reasons = []
@@ -94,9 +158,12 @@ def classify(meta_dead: int, probe_text: str = "",
         reasons.append("lock-email")
     if any(s in probe_l for s in CHECKPOINT_RE):
         reasons.append("checkpoint-probe")
-    if meta_dead >= 3:
+    if meta_dead >= 3 and not lock_explained:
         reasons.append(f"mass-revocation({meta_dead})")
-    account_level = ("lock-email" in reasons) or meta_dead >= 3
+    elif meta_dead >= 3:
+        reasons.append(f"mass-revocation-residue({meta_dead})")
+    account_level = ("lock-email" in reasons) or (
+        meta_dead >= 3 and not lock_explained)
     if account_level:
         return {"verdict": "ACCOUNT_LOCK", "reasons": reasons,
                 "meta_dead": meta_dead}
@@ -112,20 +179,27 @@ def classify(meta_dead: int, probe_text: str = "",
 
 def check(probe_text: str = "", email_subject: str = "") -> dict:
     rows = meta_dead_rows()
+    lock_explained = False
+    latest_subject = email_subject
+    if not email_subject:
+        # IMAP leg: envelope gives subject+Date so a stale lock email
+        # (stated duration + buffer elapsed) stops holding the gate shut.
+        latest_subject, email_dt = latest_meta_email_envelope()
+        subj_l = (latest_subject or "").lower()
+        if any(s in subj_l for s in LOCK_EMAIL_RE):
+            if _lock_email_stale(latest_subject, email_dt):
+                lock_explained = True
+                email_subject = ""
+            else:
+                email_subject = latest_subject
     result = classify(len(rows), probe_text=probe_text,
-                      email_subject=email_subject)
+                      email_subject=email_subject,
+                      lock_explained=lock_explained)
     result["dead"] = [{"platform": p, "username": u, "status": s}
                       for p, u, s in rows]
-    if not email_subject:
-        # Only hit IMAP when no subject was supplied — it is the slow leg.
-        result["email_subject"] = latest_lock_email_subject()
-        email_l = result["email_subject"].lower()
-        if any(s in email_l for s in LOCK_EMAIL_RE):
-            recheck = classify(len(rows), probe_text=probe_text,
-                               email_subject=result["email_subject"])
-            recheck["dead"] = result["dead"]
-            recheck["email_subject"] = result["email_subject"]
-            return recheck
+    result["email_subject"] = latest_subject
+    if lock_explained:
+        result["lock_email_stale"] = True
     return result
 
 

@@ -223,3 +223,43 @@ consent and stores the row end-to-end.
 - Threads OAuth chains (`threads.com/login/?next=…oauth/authorize…`)
   surface spontaneously during IG-app confirm flows; their `state` is
   single-use and goes stale in minutes — complete immediately or ignore.
+
+## PPA SOLVED — disconnect/reconnect beats confirm (verified live 2026-12-04)
+
+The confirm wizard's final commit fails reproducibly with Meta's
+server-side "something went wrong — there's an issue on our end" (the step
+that internally unlinks commerce/account assets). **The working fix is to
+NOT confirm at all — disconnect the Page↔IG link and reconnect it fresh:**
+
+1. IG app (as the IG account) → Edit profile → *Public business
+   information* → Facebook row → wizard → step through the Continues to
+   the "Confirm your Facebook Page and Instagram connection" screen →
+   **Disconnect Page** → confirm the dialog. The edit-profile row then
+   reads "Connect".
+2. Tap **Connect** → "Connect or create a Facebook Page" → Continue →
+   Login to Facebook (uses the FB app session via SSO — no password) →
+   "Review your Facebook account" → Continue → pick the Page (radio
+   pre-selected) → tap the big bottom **Connect** button (bounds approx
+   y=1806-1924; the tap lands but the UI does NOT navigate away — a
+   spinner shows, then the screen looks unchanged. **The connect still
+   commits server-side** — verify with the lane doctor, not the UI).
+3. `ig_lane_doctor.py report` shows `linked-ok` again and
+   `publish-probe` passes: a FRESH connection carries full publishing
+   authorization — the separate PPA confirm handshake is not needed.
+   First verified container: 18115149704227386.
+
+Corollaries verified in the same pass:
+
+- **`repoint` needs the active-row guard** — run with no acct prefix it
+  moved targets onto the REVOKED wrong-object row `c1c44274`. Guard added
+  2026-12-04: refuses non-active targets. Correct repoint target is the
+  active cloudless.gr row `4f8be548`.
+- The connect-commit spinner state means automated drives must verify
+  via Graph, never via the app UI.
+- business.facebook.com/settings is gated by a business-level 2FA
+  step-up ("cloudless.gr requires a security code") — Commerce Manager
+  is NOT gated and showed two legacy "Products for Θεμιστοκλής personal
+  catalog" catalogs (the commerce-link boilerplate the wizard warns
+  about; they did not block the fresh connect).
+- META_TOTP_SECRET in .env is stored with grouping spaces — strip them
+  before pyotp (`sec.replace(' ','')`).

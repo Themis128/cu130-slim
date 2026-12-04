@@ -220,6 +220,11 @@ async def cmd_repoint(acct_prefix: str) -> None:
     target = next((a for a in accounts if str(a.id).startswith(acct_prefix)), None)
     if not target:
         raise SystemExit(f"no instagram account matching {acct_prefix}")
+    if target.status != "active":
+        raise SystemExit(
+            f"refusing: target account {target.username} [{str(target.id)[:8]}] is status={target.status}, not active — "
+            "re-pointing to a dead lane strands the targets again"
+        )
     print(f"re-pointing pending IG targets → {target.username} [{str(target.id)[:8]}] ({(target.meta_data or {}).get('login_type')})")
     from app.db.session import async_session_maker
 
