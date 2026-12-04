@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 
@@ -116,21 +117,27 @@ def main() -> int:
     ev = lambda e: tab.evaluate(e)
 
     print("tab:", (ev("location.href") or "")[:120])
-    has_form = ev("!!document.querySelector('input[name=username]')"
-                  "&&!!document.querySelector('input[name=password]')")
+    # 2026-12-04: the Meta-Account-era Bloks form renders inputs WITHOUT
+    # name attrs — select by type instead (first visible text/password).
+    has_form = ev("!!([...document.querySelectorAll('input')].find("
+                  "i=>i.type==='text'&&i.getClientRects().length))"
+                  "&&!!([...document.querySelectorAll('input')].find("
+                  "i=>i.type==='password'&&i.getClientRects().length))")
     if not has_form:
         print("no credential form on page — already logged in or different gate")
         print("BODY:", (ev("document.body.innerText.slice(0,300)") or "")[:200])
         return 0
 
-    if not clear_and_type(tab, "input[name=username]", user):
+    if not clear_and_type(tab, "input[type=text]", user):
         print("username field not found")
         return 3
-    if not clear_and_type(tab, "input[name=password]", pw):
+    if not clear_and_type(tab, "input[type=password]", pw):
         print("password field not found")
         return 3
-    print("filled:", ev("JSON.stringify({u:document.querySelector('input[name=username]')?.value,"
-                       "pwlen:(document.querySelector('input[name=password]')?.value||'').length})"))
+    print("filled:", ev("JSON.stringify({u:([...document.querySelectorAll('input')].find("
+                       "i=>i.type==='text'&&i.getClientRects().length)||{}).value,"
+                       "pwlen:((([...document.querySelectorAll('input')].find("
+                       "i=>i.type==='password'&&i.getClientRects().length)||{}).value)||'').length})"))
 
     # real click on the Log in control
     btn = ev("""(()=>{const els=[...document.querySelectorAll(
@@ -144,6 +151,30 @@ return JSON.stringify({x:r.x+r.width/2,y:r.y+r.height/2,dis:b.getAttribute('aria
         return 3
     p = json.loads(btn)
     click_at(tab, p)
+
+    # 2026-12-04: Bloks sometimes ignores CDP mouse events entirely —
+    # fall back to a REAL uiautomator tap (requires Chrome foregrounded).
+    time.sleep(5)
+    still_wall = ev("location.href") or ""
+    if re.search(r"accounts/login|force_authentication", still_wall, re.I):
+        out = subprocess.run(
+            ["adb", "-s", ADB_SERIAL, "shell", "uiautomator", "dump",
+             "/sdcard/ui.xml"], capture_output=True, text=True,
+            timeout=30)
+        xml = subprocess.run(
+            ["adb", "-s", ADB_SERIAL, "shell", "cat", "/sdcard/ui.xml"],
+            capture_output=True, text=True, timeout=30).stdout
+        for m in re.finditer(
+                r'(?:text|content-desc)="Log in"[^>]*'
+                r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+            x1, y1, x2, y2 = m.groups()
+            subprocess.run(
+                ["adb", "-s", ADB_SERIAL, "shell", "input", "tap",
+                 str((int(x1) + int(x2)) // 2),
+                 str((int(y1) + int(y2)) // 2)],
+                capture_output=True, timeout=30)
+            print("uiautomator tap on Log in")
+            break
 
     for i in range(15):
         time.sleep(4)

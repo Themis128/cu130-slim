@@ -197,3 +197,27 @@ refs are terminal (completed/published) — nothing needed repointing;
 - fb_onboarding row: `d2215106-7e54-4c43-a5f4-383b1ae0c61e`,
   account_id `17841436821573754`
 - Page: `116436681562585` (cloudless.gr)
+
+## 2026-12-04 (evening) — IG web session live; re-mint tail remaining
+
+State after the Meta Account password rotation + dual-credential
+resolution (see `phone-web-auth-ops` same-date section):
+
+- `cloudless.gr` IG **web session is LIVE in phone Chrome** — logged in
+  via the IG-native password (`INSTAGRAM_PASSWORD`) on
+  `instagram.com/accounts/login/`. The Meta Account password is a
+  DIFFERENT credential and is rejected by that form ("Incorrect
+  Password" → Get code / Try again interstitial).
+- **RESOLVED same evening**: row `38ddbd44` re-minted ACTIVE via
+  `phone-web-auth-ops/scripts/ig_inapp_oauth_drive.py` — the IG app's
+  in-app browser completes OAuth consent even when the web
+  integrity wall blocks new instagram.com sessions. Lane doctor:
+  token-valid + publish-OK. The professional-profile gate was NOT
+  hit — cloudless.gr is already `account_type=BUSINESS`.
+- `ig_phone_reauth.py` recovery chain is STALE: Meta Account unified
+  login now shows a "Meta Account | <profile> and N more" chooser +
+  "Choose a way to log in" (SMS vs Enter password) instead of the old
+  email-code → WhatsApp-2FA → backup-code sequence. Prefer the
+  credential lane (`ig_phone_credential_login.py`, now with
+  type-based selectors + uiautomator fallback) or the in-app OAuth
+  drive when the IG-native password is valid — it is.
