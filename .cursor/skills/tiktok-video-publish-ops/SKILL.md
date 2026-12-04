@@ -136,3 +136,20 @@ gate means fix the content, not the gate.
   the script is fixed.
 - Stack dead from fsbridge poison → see `stack-rescue-ops` for the
   baked-image rescue path that keeps this whole pipeline usable.
+
+## Auth-failed target re-pointing
+
+When a target was created against the older revoked/expired row but a fresh
+row for the same open_id is active, do not hand-edit SQL and do not bypass
+the publish pipeline. Use:
+
+```bash
+docker exec social-api python3 /app/scripts/tiktok_lane_doctor.py report
+docker exec social-api python3 /app/scripts/tiktok_lane_doctor.py \
+  repoint-failed <active-account-prefix> --post <post-prefix> --dry-run
+```
+
+Then apply without `--dry-run`. The tool validates the destination token +
+creator_info first, re-points the target, clears the auth error, and inserts
+a normal `publish_queue` row; duplicate/quality gates still decide whether
+publishing is allowed.

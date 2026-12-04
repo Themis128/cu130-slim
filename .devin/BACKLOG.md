@@ -6108,3 +6108,24 @@ registered + VERIFIED this session (PIN in secret store
   `funnel-content-seed-2026-12-04` into company_brain claiming "zero posts
   in 7d" while 9 exist — harmless journal noise; real path can't fire
   without the cohort. company_brain has no delete API.
+
+## 2026-12-04 — inbox-sweep leftovers (human gates)
+
+- [ ] **watch:** Prosecutor mail SENT to protokollo@eispa.gr (msg
+  `1a242a9463b47403`, thread `1a1d9c20dd027b7f`) — cites police
+  case-file no. 1016/92/4914 + gov.gr 680809907, 4 canonical PDFs +
+  evidence.cloudless.gr links. Awaiting reply from Eisaggelia
+  Protodikon Athinon; `eispa-mpinisi` gmail watch armed on the thread.
+- [ ] **human:** Fly.io billing — Mastercard *7569 declined a $5.07
+  charge (Stripe failed-payment mail). Update the card at the fly.io
+  dashboard or apps risk suspension.
+- [ ] **human:** Second Gmail themis.baltzakis@gmail.com still unswept —
+  needs ONE Google login inside the debug Chrome profile
+  (C:/Users/tbaltzakis/chrome-debug-profile; :9229 lane is up).
+  Infisical GMAIL_REFRESH_TOKEN_THEMIS_BALTZAKIS is mislabeled (mints
+  baltzakis.themis tokens). After the login, mint a gmail.modify token
+  via gmail-send-auth.py (ACCOUNT/TOKEN_OUT parameterized) and run the
+  14d triage + trash pass.
+- [ ] **info:** Cursor cloud-agent automations paused on the $200 spend
+  cap — auto-resume 2026-12-05 unless the cap is raised at
+  cursor.com/dashboard/spending. No action if resume is acceptable.
