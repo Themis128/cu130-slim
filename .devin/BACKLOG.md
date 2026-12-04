@@ -6079,12 +6079,15 @@ registered + VERIFIED this session (PIN in secret store
 - [x] dependabot #216 (ws CVE-2026-140009, high) — PR #3043: npm override
   `ws@^8.23.0` → lockfile resolves 8.23.1, `found 0 vulnerabilities`.
   engine.io-client's `~8.21.0` pin required the override, not an update.
-- [ ] human: Windows pagefile is FIXED 32GB (AutomaticManagedPagefile=false);
+- [x] human: Windows pagefile was FIXED 32GB (AutomaticManagedPagefile=false);
   host commit hit the 63.7GB ceiling → Serena MCP WinError 1455. Measured
-  peak commit ~56GB. Fix: SystemPropertiesPerformance → Advanced → Virtual
-  Memory → custom size ~48GB on D: (85GB free) or re-enable system-managed.
-  Needs admin + reboot. Elevated-launch attempts from WSL produced no
-  log/no-op — UAC never completed; sudo.exe exists but is disabled.
+  peak commit ~56GB. FIXED 2026-12-04 via DevOptimizer elevated-once lane:
+  added D:\pagefile.sys 32768-49152MB alongside C:\pagefile.sys 8192-32768MB
+  (commit ceiling ~80GB after reboot). NOTE: New-CimInstance throws
+  "Type mismatch for property InitialSize" on this build — use
+  ([wmiclass]'Win32_PageFileSetting').CreateInstance()+Put() instead, and
+  Put()'s return has no .ReturnValue (check state, don't trust the retval).
+  REBOOT STILL REQUIRED for the new pagefile to take effect.
 
 ## 2026-12-04 — funnel brain Phase 4 remainder (PR #3041)
 
