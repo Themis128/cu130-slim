@@ -3937,7 +3937,18 @@ async def _instagram_find_live(client: InstagramAPIClient, caption: str, *, with
     return None
 
 
-_AI_MEDIA_SOURCES = {"ai-generated", "comfyui", "ai-enhanced", "ai-logo"}
+# MediaAsset.source values whose content is AI-generated and must carry
+# Meta's is_ai_generated label (Dec-2-2026 policy: unlabeled realistic AI
+# is excluded from recommendations). Verified against live media_assets
+# inventory 2026-12-04: n8n-cf-pipe/cf-carousel-pipeline = CF Workers AI
+# FLUX slides, comfyui-wan22/comfyui-ltxv = AI video, branded-slideshow =
+# Kokoro TTS AI voiceover. "generated"/"brand-compose" rows are branded
+# overlays on real photos (no generation_prompt) — deliberately excluded.
+_AI_MEDIA_SOURCES = {
+    "ai-generated", "comfyui", "ai-enhanced", "ai-logo",
+    "n8n-cf-pipe", "cf-carousel-pipeline",
+    "comfyui-wan22", "comfyui-ltxv", "branded-slideshow",
+}
 
 
 async def _post_has_ai_media(post: Post, db: AsyncSession | None) -> bool:
