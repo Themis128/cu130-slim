@@ -982,10 +982,7 @@ async def test_funnel_by_keyword_breakdown(monkeypatch):
 
 
 def test_slug_from_espo_extracts_profile_url():
-    lead = {
-        "description": "LinkedIn newsletter subscriber\nHeadline text\n"
-        "https://www.linkedin.com/in/jane-doe/\nLI-URN:urn:li:in:janedoe"
-    }
+    lead = {"description": "LinkedIn newsletter subscriber\nHeadline text\nhttps://www.linkedin.com/in/jane-doe/\nLI-URN:urn:li:in:janedoe"}
     assert SIO._slug_from_espo(lead) == "jane-doe"
     assert SIO._slug_from_espo({"description": "subscriber, no link"}) == ""
     assert SIO._slug_from_espo({}) == ""
@@ -1264,9 +1261,7 @@ async def test_register_cohort_invite_upserts_and_marks(monkeypatch):
     monkeypatch.setattr(DBS, "async_session_maker", lambda: _TACM(_TDB()))
     monkeypatch.setattr(SIO, "_mark_invited", _mark)
 
-    await SIO._register_cohort_invite(
-        {"person_id": "p1", "slug": "jane-doe", "name": "Jane Doe"}, degree="1st"
-    )
+    await SIO._register_cohort_invite({"person_id": "p1", "slug": "jane-doe", "name": "Jane Doe"}, degree="1st")
     assert upserted["profile_slug"] == "jane-doe"
     assert upserted["extra_signals"] == {
         "source": "newsletter_cohort",
