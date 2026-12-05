@@ -883,10 +883,7 @@ def test_sweep_keeps_fresh_and_null_pending_targets(monkeypatch):
 
 # ── TikTok spam_risk pending-share revival ─────────────────────────────
 
-_SPAM_ERR = (
-    'TikTok API error 400 for https://open.tiktokapis.com/v2/post/publish/'
-    'inbox/video/init/: {"error":{"code":"spam_risk_too_many_pending_share"}}'
-)
+_SPAM_ERR = 'TikTok API error 400 for https://open.tiktokapis.com/v2/post/publish/inbox/video/init/: {"error":{"code":"spam_risk_too_many_pending_share"}}'
 
 
 def _spam_target(pid, age_hours):
