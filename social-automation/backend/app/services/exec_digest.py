@@ -108,21 +108,15 @@ def _fail_human(platform: str, err: str | None) -> str:
     return f"[{platform}] {raw[:110] or 'unknown error'}"
 
 
-async def _funnel_pipeline_rows(
-    since: datetime, now: datetime
-) -> tuple[list, list, Any, list, list]:
+async def _funnel_pipeline_rows(since: datetime, now: datetime) -> tuple[list, list, Any, list, list]:
     """Funnel-person pipeline, nurture cohorts, brain receipts and the
     latest datalake signals — advisory reads; any failure degrades to
     empty rows so the digest never dies on a missing funnel table."""
     try:
         async with async_session_maker() as db:
-            stage_rows = (
-                await db.execute(select(FunnelPerson.stage, func.count()).group_by(FunnelPerson.stage))
-            ).all()
+            stage_rows = (await db.execute(select(FunnelPerson.stage, func.count()).group_by(FunnelPerson.stage))).all()
             prev_day = (
-                select(func.max(FunnelStageSnapshot.snapshot_date))
-                .where(FunnelStageSnapshot.snapshot_date < datetime.now(ATHENS).date())
-                .scalar_subquery()
+                select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.snapshot_date < datetime.now(ATHENS).date()).scalar_subquery()
             )
             snap_rows = (
                 await db.execute(
@@ -148,31 +142,31 @@ async def _funnel_pipeline_rows(
             nurture_row = (
                 await db.execute(
                     select(
-                        func.count().filter(
-                            FunnelPerson.stage == FunnelStage.lead_nurtured, *mailable, *due_now
-                        ).label("nurture_due"),
-                        func.count().filter(
+                        func.count().filter(FunnelPerson.stage == FunnelStage.lead_nurtured, *mailable, *due_now).label("nurture_due"),
+                        func.count()
+                        .filter(
                             FunnelPerson.stage == FunnelStage.lead_nurtured,
                             *mailable,
                             FunnelPerson.local_lead_id.is_(None),
-                        ).label("nurture_unenrolled"),
-                        func.count().filter(
-                            FunnelPerson.stage == FunnelStage.lead_new, *mailable, *due_now
-                        ).label("drip_due"),
-                        func.count().filter(
+                        )
+                        .label("nurture_unenrolled"),
+                        func.count().filter(FunnelPerson.stage == FunnelStage.lead_new, *mailable, *due_now).label("drip_due"),
+                        func.count()
+                        .filter(
                             FunnelPerson.stage == FunnelStage.lead_new,
                             FunnelPerson.has_email.is_(False),
                             FunnelPerson.linkedin_reachable.is_(True),
                             FunnelPerson.first_seen_at < now - timedelta(days=14),
                             *consent_clean,
-                        ).label("linkedin_only"),
-                        func.count().filter(
-                            FunnelPerson.stage.in_(
-                                [FunnelStage.audit_done, FunnelStage.proposal_sent]
-                            ),
+                        )
+                        .label("linkedin_only"),
+                        func.count()
+                        .filter(
+                            FunnelPerson.stage.in_([FunnelStage.audit_done, FunnelStage.proposal_sent]),
                             FunnelPerson.stage_entered_at < now - timedelta(days=7),
                             *consent_clean,
-                        ).label("booking_silent"),
+                        )
+                        .label("booking_silent"),
                     ).select_from(FunnelPerson)
                 )
             ).one()
@@ -263,9 +257,7 @@ async def build_exec_digest() -> FunnelReport:
             unverified.append(f"{plat} target on {str(post_id)[:8]} — {str(text or '')[:60]}")
 
     pub_lines = [f"• {p}: {n}" for p, n in sorted(per_platform.items(), key=lambda kv: -kv[1])] or ["none in window"]
-    pub_lines.append(
-        f"— {len(pub_rows)} targets across {len(post_ids)} posts; {verified} verified with platform_post_id"
-    )
+    pub_lines.append(f"— {len(pub_rows)} targets across {len(post_ids)} posts; {verified} verified with platform_post_id")
     pub_lines.append(f"• context: {int(pub_3h)} in last 3h · {int(pub_7d)} in 7d ({int(pub_7d) / 7:.1f}/day avg)")
     report.line(
         "Published (24h)",
@@ -369,8 +361,7 @@ async def build_exec_digest() -> FunnelReport:
         report.line(
             "Funnel pipeline",
             " • ".join(flow_parts) if flow_parts else "empty",
-            f"— {sum(stage_now.values())} persons tracked"
-            + ("" if stage_prev else " · no prior-day snapshot for deltas"),
+            f"— {sum(stage_now.values())} persons tracked" + ("" if stage_prev else " · no prior-day snapshot for deltas"),
         )
     else:
         report.line("Funnel pipeline", "• no persons tracked yet")
@@ -641,10 +632,7 @@ async def build_exec_digest() -> FunnelReport:
     )
     report.sections.insert(0, ("Bottom line", [verdict]))
 
-    report.subject = (
-        report.subject.format(d=day)
-        + f" · {len(pub_rows)} published · {n_fail} failed · {lead_total} leads · {state}"
-    )
+    report.subject = report.subject.format(d=day) + f" · {len(pub_rows)} published · {n_fail} failed · {lead_total} leads · {state}"
     return report
 
 
