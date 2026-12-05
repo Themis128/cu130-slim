@@ -26,7 +26,7 @@ async def record_ingest_artifact(action: str, result: dict[str, Any]) -> None:
             team = (await db.execute(select(Team).limit(1))).scalars().first()
             if team is None:
                 return
-            detail = " ".join(f"{k}={v}" for k, v in result.items() if not isinstance(v, (dict, list)))[:900]
+            detail = " ".join(f"{k}={v}" for k, v in result.items() if not isinstance(v, dict | list))[:900]
             db.add(
                 AuditLog(
                     team_id=team.id,
