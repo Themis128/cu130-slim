@@ -54,10 +54,24 @@ def _token() -> str | None:
 _NTFY_PRIO = {"critical": "5", "ops": "4", "intel": "3", "digest": "2"}
 
 
+def _cluster() -> str:
+    """Failure-domain cluster: ALERT_CLUSTER env wins, else hostname-derived."""
+    c = _env("ALERT_CLUSTER")
+    if c:
+        return c
+    import socket
+    hn = socket.gethostname().split(".")[0].lower()
+    if hn.startswith("box"):
+        return "cluster-box"
+    if hn.startswith(("omv", "pi")):
+        return "cluster-pi"
+    return "cluster-ws"
+
+
 def _ntfy_publish(sev: str, text: str) -> str | None:
     base = (_env("NTFY_ALERT_BASE_URL") or "").rstrip("/")
     tok = _env("NTFY_ALERT_TOKEN")
-    topic = _env("NTFY_ALERT_TOPIC") or "cloudless-alerts"
+    topic = _env("NTFY_ALERT_TOPIC") or ("cloudless-" + _cluster())
     if not (base and tok):
         return None
     body = text.encode()
@@ -65,7 +79,7 @@ def _ntfy_publish(sev: str, text: str) -> str | None:
         f"{base}/{topic}", data=body, method="POST",
         headers={
             "Authorization": f"Bearer {tok}",
-            "Title": f"[{sev}] cloudless",
+            "Title": f"[{sev}] {_cluster()}",
             "Priority": _NTFY_PRIO.get(sev, "3"),
             "Tags": sev,
             # Cloudflare 403s urllib's default UA — send a browser UA.
@@ -129,7 +143,7 @@ def send(sev: str, text: str) -> str:
     tok = _token()
     if not tok:
         return ntfy_res or "no-bot-token"
-    chat = CH.get(sev, CH["ops"])
+    chat = _env("TG_CH_" + _cluster().upper().replace("-", "_")) or CH.get(sev, CH["ops"])
     r = _api(tok, "sendMessage", {"chat_id": chat, "text": text})
     if r.get("ok"):
         _archive(sev, r["result"]["message_id"], text)

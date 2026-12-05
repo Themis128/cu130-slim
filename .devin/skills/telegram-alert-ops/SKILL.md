@@ -21,6 +21,16 @@ description: >
 `tg_alert.py ops "msg"` — one-shot
 
 Env overrides: `TG_CH_CRITICAL/OPS/INTEL/DIGEST` (in repo `.env`, `-100`-prefixed).
+
+Per-cluster routing (2026-12-05): `_cluster()` resolves `ALERT_CLUSTER` env, else
+hostname (`box*`→cluster-box, `omv*`/`pi*`→cluster-pi, else cluster-ws). Two
+surfaces split by it:
+- **Telegram**: `TG_CH_<CLUSTER>` env (e.g. `TG_CH_CLUSTER_BOX=-100…`) overrides
+  the severity chat; unset → severity fallback keeps working. Channels must be
+  user-created + bot made admin (bots cannot create channels).
+- **ntfy**: topic = `NTFY_ALERT_TOPIC` env, else `cloudless-<cluster>` — the
+  `alert-relay` ntfy user has write on `cloudless-cluster-*` (wildcard grant).
+  urllib UA is Cloudflare-403'd — sends use a browser UA.
 Token order: `$TELEGRAM_BOT_TOKEN` env -> `TELEGRAM_BOT_TOKEN` in repo `.env`.
 The live stack keeps the token encrypted in Postgres `social_accounts`
 (`platform='telegram'`) — re-extract via `docker exec social-api` + Fernet
