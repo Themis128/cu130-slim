@@ -190,11 +190,16 @@ async def _funnel_pipeline_rows(
             ).all()
             # Latest datalake_signals event per team — the 6h insights sweep
             # persists computed signals + suggested actions here; the digest
-            # surfaces them instead of recomputing.
+            # surfaces them instead of recomputing. Scoped to teams that
+            # actually run the funnel — the table is full of E2E/CI teams
+            # emitting identical junk signals.
             sig_rows = (
                 await db.execute(
                     select(AnalyticsEvent.team_id, AnalyticsEvent.meta_data)
-                    .where(AnalyticsEvent.event_type == "datalake_signals")
+                    .where(
+                        AnalyticsEvent.event_type == "datalake_signals",
+                        AnalyticsEvent.team_id.in_(select(FunnelPerson.team_id).distinct()),
+                    )
                     .order_by(AnalyticsEvent.occurred_at.desc())
                     .limit(50)
                 )
@@ -437,6 +442,10 @@ async def build_exec_digest() -> FunnelReport:
                     signal_actions.append(f"{act.get('type')}: {reason[:80]}")
         except Exception:  # noqa: BLE001 — signals are advisory, never fatal
             continue
+    # Many teams emit near-identical signal text each sweep — dedupe so the
+    # section reads as insights, not a repeated wall.
+    signal_bullets = list(dict.fromkeys(signal_bullets))
+    signal_actions = list(dict.fromkeys(signal_actions))
     if signal_bullets or signal_actions:
         report.line(
             "Datalake signals (latest sweep)",
