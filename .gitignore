@@ -175,3 +175,6 @@ run_pw_e2e.sh
 
 # mautrix-meta bridge runtime state (config, db, logs — contains tokens)
 matrix/
+# Root package.json is npm-only (all CI runs `npm ci`); a stray pnpm-lock.yaml
+# here trips Renovate's deprecated multi-lockfile warning.
+/pnpm-lock.yaml
