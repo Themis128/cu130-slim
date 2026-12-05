@@ -1,20 +1,24 @@
 """Executive morning digest — one daily email replacing the scattered
 operational scan reports (lead pulse + attribution dailies folded in).
 
-Three sections, every number carrying its window inline, plus a
-conditional "Awaiting your review" block when human-gate queues are
-non-empty (draft proposals, funnel-brain decisions awaiting approval):
+Sections, every number carrying its window inline, plus a conditional
+"Awaiting your review" block when human-gate queues are non-empty (draft
+proposals, funnel-brain decisions awaiting approval):
 
+0. **Bottom line** — a one-sentence verdict (action needed vs clean) so the
+   reader gets the "so what" before the data.
 1. **Publishing truth (24h)** — per-platform published *targets* counted
    from ``post_targets.published_at`` with ``platform_post_id`` present
-   (real publishes, not status counts), real failures, guard-skipped
-   targets summarized by reason class, stale queue locks.
-2. **Funnel pulse** — SocialAuto + EspoCRM leads, consultation visits and
-   bookings by source, unread inbox threads from the persisted snapshot,
-   WhatsApp unanswered threads.
-3. **Exceptions + verification** — non-active accounts, failed posts with
-   their error signature, LinkedIn ad spend, and a self-audit line that
-   compares claimed publishes against verifiable platform_post_id rows.
+   (real publishes, not status counts), real failures humanized into
+   cause + implied action, guard-skipped targets summarized by reason
+   class, 3h/7d publish rollups, stale queue locks.
+2. **Funnel pulse** — SocialAuto + EspoCRM leads (24h + 7d totals),
+   consultation visits and bookings by source, unread inbox threads from
+   the persisted snapshot, WhatsApp unanswered threads.
+3. **Exceptions + verification** — recently-changed non-active accounts
+   (long-dead rows collapse to one line), sessions healed overnight,
+   LinkedIn ad spend, and a self-audit line that compares claimed
+   publishes against verifiable platform_post_id rows.
 
 Builders reuse the ``FunnelReport`` contract from ``funnel_reports`` so the
 existing Redis dedupe + delivery watcher apply unchanged.
@@ -64,6 +68,33 @@ def _skip_class(err: str | None) -> str:
     return "other"
 
 
+# Map post_targets.error_message → (human cause, implied action). Raw API
+# signatures stay appended in parens for debugging, but the reader gets the
+# plain-language "what happened / what to do" first.
+_FAIL_PATTERNS: list[tuple[re.Pattern[str], str, str]] = [
+    (
+        re.compile(r"spam_risk_too_many_pending_share", re.I),
+        "TikTok inbox-draft cap (max 5 pending shares/24h)",
+        "auto-retries when the cap rolls",
+    ),
+    (re.compile(r"rate_limit_exceeded|\b429\b", re.I), "rate limit hit", "transient — retry backoff handles it"),
+    (
+        re.compile(r"session.{0,20}expir|login_required|logged_out|checkpoint|needs_upgrade", re.I),
+        "session expired",
+        "needs a relogin — see instagram-ops",
+    ),
+    (re.compile(r"oauthexception|token.{0,20}expir|\berror 190\b|subcode", re.I), "auth token rejected", "refresh/re-auth lane"),
+]
+
+
+def _fail_human(platform: str, err: str | None) -> str:
+    raw = (err or "").strip()
+    for pat, label, action in _FAIL_PATTERNS:
+        if raw and pat.search(raw):
+            return f"[{platform}] {label} — {action} · sig: {raw[:60]}"
+    return f"[{platform}] {raw[:110] or 'unknown error'}"
+
+
 async def build_exec_digest() -> FunnelReport:
     now = datetime.now(UTC)
     since = _since_hours(24)
@@ -92,7 +123,18 @@ async def build_exec_digest() -> FunnelReport:
                 .where(PostTarget.status == "published", PostTarget.published_at >= since)
             )
         ).all()
+        week_ago = now - timedelta(days=7)
+        recent_since = now - timedelta(hours=3)
+        pub_rollup = (
+            await db.execute(
+                select(
+                    func.count().filter(PostTarget.published_at >= recent_since),
+                    func.count(),
+                ).where(PostTarget.status == "published", PostTarget.published_at >= week_ago)
+            )
+        ).one()
 
+    pub_3h, pub_7d = (pub_rollup or (0, 0))[:2] if pub_rollup else (0, 0)
     per_platform: dict[str, int] = {}
     verified = 0
     unverified: list[str] = []
@@ -106,10 +148,13 @@ async def build_exec_digest() -> FunnelReport:
             unverified.append(f"{plat} target on {str(post_id)[:8]} — {str(text or '')[:60]}")
 
     pub_lines = [f"• {p}: {n}" for p, n in sorted(per_platform.items(), key=lambda kv: -kv[1])] or ["none in window"]
+    pub_lines.append(
+        f"— {len(pub_rows)} targets across {len(post_ids)} posts; {verified} verified with platform_post_id"
+    )
+    pub_lines.append(f"• context: {int(pub_3h)} in last 3h · {int(pub_7d)} in 7d ({int(pub_7d) / 7:.1f}/day avg)")
     report.line(
         "Published (24h)",
         *pub_lines,
-        f"— {len(pub_rows)} targets across {len(post_ids)} posts; {verified} verified with platform_post_id",
         *([f"⚠️ unverified: {u}" for u in unverified[:5]] if unverified else []),
     )
 
@@ -145,7 +190,7 @@ async def build_exec_digest() -> FunnelReport:
     if real_failed or failed_posts:
         report.line(
             "Real failures (24h)",
-            *[f"• [{p}] {e}" for p, e in real_failed[:8]],
+            *[_fail_human(p, e) for p, e in real_failed[:8]],
             *[f"• post {str(pid)[:8]} — {(reason or '')[:110]}" for pid, reason in failed_posts],
         )
     if skip_classes:
@@ -167,11 +212,15 @@ async def build_exec_digest() -> FunnelReport:
     sa_leads = await _social_leads_by_source(since)
     espo_leads = await _espo_count("Lead", since=since)
     espo_opps = await _espo_count("Opportunity", since=since, group_attr="stage")
+    sa_leads_7d = await _social_leads_by_source(_since_hours(24 * 7))
+    espo_leads_7d = await _espo_count("Lead", since=_since_hours(24 * 7))
+    leads_7d = sum(sa_leads_7d.values()) + sum(max(v, 0) for v in espo_leads_7d.values())
     report.line(
         "Leads (24h)",
         f"• SocialAuto: {', '.join(f'{k} {v}' for k, v in sa_leads.items()) or 'none'}",
         f"• EspoCRM: {', '.join(f'{k} {v}' for k, v in espo_leads.items() if v > 0) or 'none'}",
         f"• Opportunities: {', '.join(f'{k} {v}' for k, v in espo_opps.items() if v > 0) or 'none'}",
+        f"• context: {leads_7d} leads in 7d",
     )
 
     utm_src = WebAnalyticsEvent.payload["utm_source"].astext
@@ -275,12 +324,20 @@ async def build_exec_digest() -> FunnelReport:
         report.line("Awaiting your review", *review_lines)
 
     # ── 3. exceptions + spend + verification ─────────────────────────────
+    week_ago_dt = now - timedelta(days=7)
     async with async_session_maker() as db:
         dead_accounts = (
             await db.execute(
-                select(SocialAccount.platform, SocialAccount.username, SocialAccount.status)
+                select(SocialAccount.platform, SocialAccount.username, SocialAccount.status, SocialAccount.updated_at)
                 .where(SocialAccount.status != "active")
                 .order_by(SocialAccount.platform)
+            )
+        ).all()
+        healed_rows = (
+            await db.execute(
+                select(SocialAccount.platform, func.count())
+                .where(SocialAccount.meta_data["session_healed_at"].astext >= since.isoformat())
+                .group_by(SocialAccount.platform)
             )
         ).all()
         spend_rows = (
@@ -291,11 +348,18 @@ async def build_exec_digest() -> FunnelReport:
             )
         ).one()
 
-    if dead_accounts:
+    recent_dead = [(p, u, s) for p, u, s, ts in dead_accounts if ts is not None and ts >= week_ago_dt]
+    old_dead_n = len(dead_accounts) - len(recent_dead)
+    if recent_dead:
         report.line(
-            "Account exceptions",
-            *[f"• {p} @{u or '?'} — {s}" for p, u, s in dead_accounts[:10]],
+            "Account exceptions (changed in 7d)",
+            *[f"• {p} @{u or '?'} — {s}" for p, u, s in recent_dead[:10]],
         )
+    if old_dead_n:
+        report.line("Account exceptions", f"• +{old_dead_n} long-dead rows unchanged (>7d) — not re-alerting")
+    if healed_rows:
+        healed_txt = ", ".join(f"{p}×{n}" for p, n in healed_rows)
+        report.line("Automation (24h)", f"• sessions healed: {healed_txt}")
     if spend_rows and any(spend_rows):
         report.line(
             "LinkedIn ads (24h)",
@@ -310,8 +374,47 @@ async def build_exec_digest() -> FunnelReport:
         f"• {lead_total} new leads · {sum(bcounts.values())} bookings in window",
     )
 
+    # Recovery signal — publishes landing after a bad stretch mean the
+    # pipeline self-healed; surface it so "0 published" doesn't read as
+    # ongoing breakage hours after the fact.
+    if real_failed or failed_posts:
+        if int(pub_3h) > 0:
+            report.line(
+                "Recovery",
+                f"• {int(pub_3h)} target(s) published in the last 3h — pipeline is delivering again",
+            )
+        else:
+            report.line("Recovery", "• nothing published in the last 3h — failures may be ongoing")
+
+    # Bottom line — one-sentence verdict up front. "ACTION" when anything
+    # needs a human or is actively broken; "OK" when the window was clean
+    # or self-healed.
     n_fail = len(real_failed) + len(failed_posts)
-    report.subject = report.subject.format(d=day) + (f" · {len(pub_rows)} published · {n_fail} failed · {lead_total} leads")
+    n_review = len(draft_props) + len(pending_decisions)
+    issues: list[str] = []
+    if n_fail:
+        issues.append(f"{n_fail} publish failure(s)")
+    # Zero publishes only counts as an issue when failures explain it —
+    # a genuinely quiet day with nothing scheduled stays OK.
+    if not pub_rows and n_fail:
+        issues.append("no posts published")
+    if recent_dead:
+        issues.append(f"{len(recent_dead)} account(s) down")
+    if stale_locks:
+        issues.append(f"{stale_locks} stale queue lock(s)")
+    if n_review:
+        issues.append(f"{n_review} item(s) awaiting review")
+    state = "ACTION" if issues else "OK"
+    verdict = (
+        f"{'⚠️ ' if issues else '✅ '}{'; '.join(issues) if issues else 'clean window'}"
+        f" — {len(pub_rows)} published, {lead_total} new leads, {sum(bcounts.values())} bookings"
+    )
+    report.sections.insert(0, ("Bottom line", [verdict]))
+
+    report.subject = (
+        report.subject.format(d=day)
+        + f" · {len(pub_rows)} published · {n_fail} failed · {lead_total} leads · {state}"
+    )
     return report
 
 
