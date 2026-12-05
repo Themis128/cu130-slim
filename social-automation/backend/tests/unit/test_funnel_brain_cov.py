@@ -153,12 +153,7 @@ class TestCollect:
         the human_gate re-flags already-worked leads every sweep."""
         db = _SeqDB(_collect_results())
         await fb.collect(db, uuid.uuid4())
-        hits = [
-            s
-            for s in db.statements
-            if "linkedin_invite_at" in str(s.compile().params)
-            and "linkedin_url_missing" in str(s.compile().params)
-        ]
+        hits = [s for s in db.statements if "linkedin_invite_at" in str(s.compile().params) and "linkedin_url_missing" in str(s.compile().params)]
         assert hits, "linkedin_only cohort must exclude worked-stamped persons"
 
     @pytest.mark.asyncio

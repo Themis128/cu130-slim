@@ -551,10 +551,7 @@ async def _mark_invited_slug(slug: str, plain: bool = False, degree: str = "") -
 # that drains the brain cohort; linkedin_url_missing marks Espo leads
 # with no profile link so they stop being rescanned.
 
-_COHORT_NOTE = (
-    "Hi {first} — thanks for subscribing to Cloudless on LinkedIn. "
-    "I write about helping SMBs run their digital side; happy to connect."
-)
+_COHORT_NOTE = "Hi {first} — thanks for subscribing to Cloudless on LinkedIn. I write about helping SMBs run their digital side; happy to connect."
 _LI_PROFILE_RE = re.compile(r"linkedin\.com/in/([^/?#\s]+)")
 _LI_URN_RE = re.compile(r"LI-URN:urn:li:in:([A-Za-z0-9_-]+)")
 _COHORT_SCAN = 30  # persons inspected per run — bounds Espo lookups
@@ -659,26 +656,23 @@ async def _cohort_targets(sent_set: set, limit: int) -> list[dict]:
     now = datetime.now(UTC)
     async with async_session_maker() as db:
         rows = (
-            (
-                await db.execute(
-                    select(FunnelPerson.id, FunnelPerson.espo_lead_id, FunnelPerson.display_name)
-                    .where(
-                        FunnelPerson.stage == FunnelStage.lead_new,
-                        FunnelPerson.has_email.is_(False),
-                        FunnelPerson.linkedin_reachable.is_(True),
-                        FunnelPerson.first_seen_at < now - timedelta(days=14),
-                        FunnelPerson.do_not_contact.is_(False),
-                        FunnelPerson.is_test.is_(False),
-                        FunnelPerson.is_owner.is_(False),
-                        FunnelPerson.meta_data["linkedin_invite_at"].astext.is_(None),
-                        FunnelPerson.meta_data["linkedin_url_missing"].astext.is_(None),
-                    )
-                    .order_by(FunnelPerson.first_seen_at.asc())
-                    .limit(_COHORT_SCAN)
+            await db.execute(
+                select(FunnelPerson.id, FunnelPerson.espo_lead_id, FunnelPerson.display_name)
+                .where(
+                    FunnelPerson.stage == FunnelStage.lead_new,
+                    FunnelPerson.has_email.is_(False),
+                    FunnelPerson.linkedin_reachable.is_(True),
+                    FunnelPerson.first_seen_at < now - timedelta(days=14),
+                    FunnelPerson.do_not_contact.is_(False),
+                    FunnelPerson.is_test.is_(False),
+                    FunnelPerson.is_owner.is_(False),
+                    FunnelPerson.meta_data["linkedin_invite_at"].astext.is_(None),
+                    FunnelPerson.meta_data["linkedin_url_missing"].astext.is_(None),
                 )
+                .order_by(FunnelPerson.first_seen_at.asc())
+                .limit(_COHORT_SCAN)
             )
-            .all()
-        )
+        ).all()
 
     targets: list[dict] = []
     for pid, espo_id, name in rows:
