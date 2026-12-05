@@ -583,7 +583,7 @@ async def _cohort_slug(espo_lead_id: str) -> str | None:
     from app.services.espocrm_client import espo_get
 
     try:
-        lead = await espo_get(f"Lead/{espo_lead_id}")
+        lead = await espo_get(f"/Lead/{espo_lead_id}")
     except Exception as exc:
         logger.info("[li-cohort] espo fetch failed for %s: %s", espo_lead_id, str(exc)[:120])
         return None
