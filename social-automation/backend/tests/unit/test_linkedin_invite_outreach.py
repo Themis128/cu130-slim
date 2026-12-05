@@ -1132,3 +1132,245 @@ async def test_cohort_pending_and_connected_stamped_terminal(monkeypatch):
     assert vias == {"p1": "pending", "p2": "already_connected"}
     assert regs[1]["degree"] == "1st"
     assert regs[1]["mark_invited"] is False
+
+
+@pytest.mark.asyncio
+async def test_stamp_cohort_merges_meta_and_touch(monkeypatch):
+    row = SimpleNamespace(
+        meta_data={"existing": 1},
+        touch_count=0,
+        last_touch_at=None,
+        last_touch_channel=None,
+    )
+
+    class _GetDB:
+        def __init__(self):
+            self.commits = 0
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, model, pid):
+            return row
+
+        async def commit(self):
+            self.commits += 1
+
+    import app.db.session as SESSION
+
+    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _GetDB())
+    await SIO._stamp_cohort("p1", {"linkedin_invite_at": "2026-12-05T00:00:00+00:00"}, touch=True)
+    assert row.meta_data == {"existing": 1, "linkedin_invite_at": "2026-12-05T00:00:00+00:00"}
+    assert row.touch_count == 1
+    assert row.last_touch_channel == "linkedin"
+    assert row.last_touch_at is not None
+
+    # db failure is swallowed — stamping must never break a send loop
+    class _BoomDB(_GetDB):
+        async def get(self, model, pid):
+            raise RuntimeError("db down")
+
+    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _BoomDB())
+    await SIO._stamp_cohort("p2", {"x": 1})  # no raise
+
+    # missing person row → early return, no write
+    class _NoneDB(_GetDB):
+        async def get(self, model, pid):
+            return None
+
+    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _NoneDB())
+    await SIO._stamp_cohort("ghost", {"x": 1})  # no raise
+
+
+@pytest.mark.asyncio
+async def test_register_cohort_invite_upserts_and_marks(monkeypatch):
+    import app.services.engagement as eng
+
+    marked = []
+
+    async def _upsert(name, headline, degree, db, **kw):
+        return {"handle": "jane doe"}
+
+    async def _mark(handle, plain=False):
+        marked.append((handle, plain))
+
+    monkeypatch.setattr(eng, "upsert_linkedin_prospect", _upsert)
+    monkeypatch.setattr(SIO, "_mark_invited", _mark)
+    _session(monkeypatch, _TDB([]))
+
+    await SIO._register_cohort_invite({"slug": "jane-doe", "name": "Jane Doe"}, plain=True)
+    assert marked == [("jane doe", True)]
+
+    # already-connected path registers but never marks invited
+    marked.clear()
+    await SIO._register_cohort_invite({"slug": "jane-doe", "name": "Jane Doe"}, degree="1st", mark_invited=False)
+    assert marked == []
+
+    # registration failure is swallowed
+    async def _boom(*a, **k):
+        raise RuntimeError("espo/db down")
+
+    monkeypatch.setattr(eng, "upsert_linkedin_prospect", _boom)
+    await SIO._register_cohort_invite({"slug": "x", "name": "X"})  # no raise
+
+
+@pytest.mark.asyncio
+async def test_cohort_targets_zero_limit_and_scan_cap(monkeypatch):
+    assert await SIO._cohort_targets(set(), 0) == []
+
+    rows = [(f"p{i}", f"e{i}", f"P{i}") for i in range(3)]
+    _session(monkeypatch, _TDB([rows]))
+
+    import app.services.espocrm_client as espo
+
+    async def _espo_get(path):
+        return {"description": f"https://www.linkedin.com/in/slug-{path.rsplit('/', 1)[-1]}/"}
+
+    monkeypatch.setattr(espo, "espo_get", _espo_get)
+
+    stamps = []
+
+    async def _stamp(person_id, patch, *, touch=False):
+        stamps.append(person_id)
+
+    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
+
+    # limit=1 → second row hits the targets>=limit break before resolving
+    targets = await SIO._cohort_targets(set(), 1)
+    assert len(targets) == 1
+    assert targets[0]["slug"] == "slug-e0"
+
+
+@pytest.mark.asyncio
+async def test_cohort_send_budget_break(monkeypatch):
+    calls, _ = _patch_common(monkeypatch, connect={"invited": True})
+
+    async def _cohort(sent_set, limit):
+        return [
+            {"person_id": "p1", "slug": "s-one", "name": "One"},
+            {"person_id": "p2", "slug": "s-two", "name": "Two"},
+        ]
+
+    async def _reg(t, **kw):
+        pass
+
+    async def _stamp(pid, patch, *, touch=False):
+        pass
+
+    monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
+    monkeypatch.setattr(SIO, "_register_cohort_invite", _reg)
+    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
+
+    res = await SIO.send_profile_invites(1)
+    # count=1: first invite fills the budget, the rest break early
+    assert res["sent"] == ["s-one"]
+    assert len(calls["connect"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_cohort_send_error_branches(monkeypatch):
+    calls, _ = _patch_common(monkeypatch)
+    stamps = []
+
+    async def _cohort(sent_set, limit):
+        return [
+            {"person_id": "p1", "slug": "s-one", "name": "One"},
+            {"person_id": "p2", "slug": "s-two", "name": "Two"},
+            {"person_id": "p3", "slug": "s-three", "name": "Three"},
+            {"person_id": "p4", "slug": "s-four", "name": "Four"},
+        ]
+
+    results = iter(
+        [
+            {"invited": True},
+            RuntimeError("transport down"),
+            {"code": "NO_RECIPIENT"},
+            {"error": "odd failure"},
+        ]
+    )
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        if path == "/connect":
+            calls["connect"].append(payload)
+            r = next(results)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        return {}
+
+    async def _stamp(pid, patch, *, touch=False):
+        stamps.append((pid, patch))
+
+    async def _reg(t, **kw):
+        pass
+
+    monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
+    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
+    monkeypatch.setattr(SIO, "_register_cohort_invite", _reg)
+    monkeypatch.setattr(SIO, "_post", _post)
+
+    res = await SIO.send_profile_invites(4)
+    assert res["sent"] == ["s-one"]
+    assert res["attempted"] == 4
+    assert len(calls["connect"]) == 4
+    # NO_RECIPIENT marks the person unreachable; the odd failure is not stamped
+    url_missing = [pid for pid, patch in stamps if patch.get("linkedin_url_missing")]
+    assert url_missing == ["p3"]
+
+
+@pytest.mark.asyncio
+async def test_cohort_scan_failure_and_already_connected(monkeypatch):
+    calls, _ = _patch_common(monkeypatch)
+
+    # cohort scan raising must not break the run — warm/cold lanes continue
+    async def _boom_cohort(sent_set, limit):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(SIO, "_cohort_targets", _boom_cohort)
+    res = await SIO.send_profile_invites(1)
+    assert res["status"] != "rate_limited"
+
+    # already_connected + PENDING + RATE_LIMITED branches
+    async def _cohort(sent_set, limit):
+        return [
+            {"person_id": "p1", "slug": "s-one", "name": "One"},
+            {"person_id": "p2", "slug": "s-two", "name": "Two"},
+            {"person_id": "p3", "slug": "s-three", "name": "Three"},
+        ]
+
+    results = iter(
+        [
+            {"already_connected": True, "degree": "1st"},
+            {"code": "PENDING"},
+            {"code": "RATE_LIMITED"},
+        ]
+    )
+
+    async def _post(path, payload, timeout=90.0, allow_error=False):
+        if path == "/connect":
+            calls["connect"].append(payload)
+            return next(results)
+        return {}
+
+    regs = []
+
+    async def _reg(t, **kw):
+        regs.append((t["slug"], kw))
+
+    async def _stamp(pid, patch, *, touch=False):
+        pass
+
+    monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
+    monkeypatch.setattr(SIO, "_post", _post)
+    monkeypatch.setattr(SIO, "_register_cohort_invite", _reg)
+    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
+
+    res = await SIO.send_profile_invites(3)
+    assert res["status"] == "rate_limited"
+    assert res["cohort_targets"] == 3
+    # already_connected registers without mark_invited; PENDING registers normally
+    assert regs[0] == ("s-one", {"degree": "1st", "mark_invited": False})
+    assert regs[1][0] == "s-two"
