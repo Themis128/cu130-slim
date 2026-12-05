@@ -199,7 +199,7 @@ async def _funnel_pipeline_rows(
                     .limit(50)
                 )
             ).all()
-        return stage_rows, snap_rows, nurture_row, dec_rows, sig_rows
+        return list(stage_rows), list(snap_rows), nurture_row, list(dec_rows), list(sig_rows)
     except Exception:
         logger.warning("exec digest: funnel pipeline section failed", exc_info=True)
         return [], [], None, [], []
