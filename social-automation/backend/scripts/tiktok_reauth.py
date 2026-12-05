@@ -167,18 +167,22 @@ def _db_rows(sql, *args):
 
 
 def _targets():
-    """TikTok accounts needing re-auth: [{'id','account_id','username'}]."""
+    """TikTok accounts needing re-auth: [{'id','account_id','username','team_id'}]."""
     try:
         rows = _db_rows(
-            """SELECT id, account_id, username FROM social_accounts
+            """SELECT id, account_id, username, team_id FROM social_accounts
                WHERE platform='tiktok'
                  AND status IN ('active','expired')
+                 AND (meta_data->>'retired_at') IS NULL
                  AND (status='expired'
                       OR token_expires_at < now() + interval '1 hour')"""
         )
     except Exception:
         return None  # caller falls back to the API surface
-    return [{"id": str(r[0]), "account_id": r[1] or "", "username": r[2] or ""} for r in rows]
+    return [
+        {"id": str(r[0]), "account_id": r[1] or "", "username": r[2] or "", "team_id": str(r[3] or "")}
+        for r in rows
+    ]
 
 
 def _needs_reauth_api() -> list:
@@ -403,8 +407,15 @@ def main() -> int:
     print("minting authorize URL")
     try:
         tok = _admin_token()
-        teams = _get(f"{API}/api/v1/teams", headers={"Authorization": f"Bearer {tok}"})
-        team_id = (teams[0] if isinstance(teams, list) else teams.get("items", [{}])[0]).get("id")
+        # Mint under the TARGET row's team — teams[0] is unordered and the
+        # OAuth callback upserts by (team_id, platform, account_id): picking
+        # a random team revives duplicate rows for the same TikTok identity
+        # under other teams (verified 2026-12-06: the dup row kept flipping
+        # back to active on every successful drive).
+        team_id = next((t.get("team_id") for t in targets if t.get("team_id")), None)
+        if not team_id:
+            teams = _get(f"{API}/api/v1/teams", headers={"Authorization": f"Bearer {tok}"})
+            team_id = (teams[0] if isinstance(teams, list) else teams.get("items", [{}])[0]).get("id")
         auth = _get(f"{API}/api/v1/auth/oauth/tiktok/authorize?team_id={team_id}", headers={"Authorization": f"Bearer {tok}"})
         url = auth.get("authorization_url")
         if not url:
