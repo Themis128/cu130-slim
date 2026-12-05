@@ -152,6 +152,44 @@ async def test_understated_drift_alerts_once():
 
 
 @pytest.mark.asyncio
+async def test_understated_non_session_platform_promotes():
+    """No session-health lane owns tiktok — a probe-active row must
+    promote itself (else it stays dark forever; 2026-12-05 drift)."""
+    acc = MagicMock()
+    acc.token_expires_at = None
+    acc.access_token_enc = b"x"
+    acc.status = "revoked"
+    acc.meta_data = {}
+    acc.platform = "tiktok"
+    acc.username = "cloudless"
+    acc.account_id = "1"
+    acc.id = "uuid-1"
+
+    fake_db = MagicMock()
+    fake_db.execute = AsyncMock(return_value=MagicMock(scalars=lambda: MagicMock(all=lambda: [acc])))
+    fake_db.commit = AsyncMock()
+
+    class _Sess:
+        async def __aenter__(self):
+            return fake_db
+
+        async def __aexit__(self, *a):
+            return False
+
+    with (
+        patch.object(R, "task_session", lambda: _Sess()),
+        patch.object(R, "decrypt_token", return_value="tok"),
+        patch.object(R, "post_alert_to_slack", new=AsyncMock()) as alert,
+        patch.object(R, "_probe", new=AsyncMock(return_value="active")),
+    ):
+        counts = await R._reconcile()
+        assert acc.status == "active"
+        assert counts["drifted"] == 1
+        alert.assert_not_awaited()
+        fake_db.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
 async def test_web_lane_instagram_is_unprobed():
     """IG rows with a live web_rupload session must not be Graph-probed —
     the token is revoked by design and the sweep would flip-flop status."""
