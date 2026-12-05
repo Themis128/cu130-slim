@@ -486,6 +486,24 @@ Environment variables:
 - `DMR_BASE` — Base URL (default: `http://localhost:12435`)
 - `DMR_TIMEOUT` — Request timeout in seconds (default: 120)
 
+## Docker Desktop context gotcha (verified 2026-12-04)
+
+The auto-detected `docker model` context can use the internal management
+listener `localhost:12434`; after Desktop upgrades that listener may be
+IPv6-refused (`dial tcp [::1]:12434`) while the TCP endpoint at
+`127.0.0.1:12435` is healthy and `/engines/v1/models` still serves. Symptom:
+`docker model ls` is empty or pulls die mid-download. Fix the CLI context,
+not the model list:
+
+```powershell
+docker.exe model context create dmr-12435 http://127.0.0.1:12435   # if absent
+docker.exe model context use dmr-12435
+docker.exe model pull hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M
+```
+
+WSL cannot usually reach `127.0.0.1:12435`; run management pulls through
+`docker.exe` on Windows and use the container fallback for inference probes.
+
 ## Scripts
 
 | Script | Description |
