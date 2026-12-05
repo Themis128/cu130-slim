@@ -96,6 +96,31 @@ async def test_build_exec_digest_truth(monkeypatch):
             _Result(rows=[(uuid.uuid4(), "video render failed: [Errno -2] Name or service not known")]),
             _Result(scalar=1),  # stale locks
             _Result(rows=[("pending", 3), ("completed", 40)]),
+            # session 2b — funnel pipeline, snapshots, nurture queue, brain, signals
+            _Result(rows=[("audience", 142), ("lead_new", 23), ("lead_nurtured", 8), ("won", 1)]),
+            _Result(rows=[("audience", 140), ("lead_new", 19)]),
+            _Result(one=(12, 1, 3, 5, 2)),  # nurture_due, unenrolled, drip, linkedin_only, booking_silent
+            _Result(
+                rows=[
+                    ("nurture_wave", "done", 2, 38),
+                    ("content_seed", "dispatched", 1, 0),
+                    ("escalate", "done", 1, 0),
+                    ("segment_sync", "failed", 1, 0),
+                ]
+            ),
+            _Result(
+                rows=[
+                    (
+                        tid,
+                        {
+                            "best_converting": "linkedin",
+                            "platform_funnels": {"linkedin": {"views": 100, "leads": 4}},
+                            "lead_sources": [["espo_crm", 22]],
+                            "actions": [{"type": "content_topic", "reason": "'cloud cost' showed up 6x in survey pain answers"}],
+                        },
+                    )
+                ]
+            ),
             # session 3 — consult visits, bookings
             _Result(rows=[("linkedin", 4), (None, 2)]),
             _Result(rows=[("linkedin", 1)]),
@@ -162,6 +187,20 @@ async def test_build_exec_digest_truth(monkeypatch):
     assert "website 18" in text
     assert "linkedin: 4" in text or "linkedin 4" in text
 
+    # person-level funnel — pipeline deltas, nurture queue, brain receipts,
+    # datalake signals
+    assert "FUNNEL PIPELINE" in text.upper()
+    assert "new 23 (+4)" in text and "audience 142 (+2)" in text
+    assert "NURTURE QUEUE" in text.upper()
+    assert "12 nurture due" in text and "5 LinkedIn-only" in text and "2 booking-silent" in text
+    assert "FUNNEL BRAIN (24H)" in text.upper()
+    assert "nurture_wave×2" in text and "~38 est. sends" in text
+    assert "1 escalated → ops_incidents" in text and "1 failed" in text
+    assert "DATALAKE SIGNALS" in text.upper()
+    assert "best funnel: linkedin (100 views → 4 leads)" in text
+    assert "leads from espo_crm: 22" in text
+    assert "suggest: content_topic" in text
+
     # exceptions + verification — recent death shown, old death collapsed
     assert "revoked" in text
     assert "+1 long-dead rows unchanged" in text
@@ -191,6 +230,12 @@ async def test_build_exec_digest_clean_window(monkeypatch):
             _Result(rows=[]),  # no failed posts
             _Result(scalar=0),  # no stale locks
             _Result(rows=[]),  # empty queue
+            # session 2b — pipeline/snapshot/nurture/brain/signals all empty
+            _Result(rows=[]),  # stage counts
+            _Result(rows=[]),  # prior-day snapshots
+            _Result(one=(0, 0, 0, 0, 0)),  # nurture queue
+            _Result(rows=[]),  # brain decisions 24h
+            _Result(rows=[]),  # datalake signals
             _Result(rows=[]),  # consult
             _Result(rows=[]),  # bookings
             _Result(rows=[]),  # team ids → inbox loop never runs
@@ -230,6 +275,12 @@ async def test_build_exec_digest_inbox_failures_nonfatal(monkeypatch):
             _Result(rows=[]),  # no failed posts
             _Result(scalar=0),  # no stale locks
             _Result(rows=[]),  # empty queue
+            # session 2b — pipeline/snapshot/nurture/brain/signals all empty
+            _Result(rows=[]),  # stage counts
+            _Result(rows=[]),  # prior-day snapshots
+            _Result(one=(0, 0, 0, 0, 0)),  # nurture queue
+            _Result(rows=[]),  # brain decisions 24h
+            _Result(rows=[]),  # datalake signals
             _Result(rows=[]),  # consult
             _Result(rows=[]),  # bookings
             _Result(rows=[tid]),  # team ids → inbox loop runs
@@ -261,6 +312,12 @@ async def test_build_exec_digest_review_queue(monkeypatch):
             _Result(rows=[]),  # no failed posts
             _Result(scalar=0),  # no stale locks
             _Result(rows=[]),  # empty queue
+            # session 2b — pipeline/snapshot/nurture/brain/signals all empty
+            _Result(rows=[]),  # stage counts
+            _Result(rows=[]),  # prior-day snapshots
+            _Result(one=(0, 0, 0, 0, 0)),  # nurture queue
+            _Result(rows=[]),  # brain decisions 24h
+            _Result(rows=[]),  # datalake signals
             _Result(rows=[]),  # consult
             _Result(rows=[]),  # bookings
             _Result(rows=[]),  # team ids → inbox loop never runs
@@ -312,6 +369,12 @@ async def test_build_exec_digest_failures_no_recent_publishes(monkeypatch):
             _Result(rows=[]),  # no failed posts
             _Result(scalar=0),  # no stale locks
             _Result(rows=[]),  # empty queue
+            # session 2b — pipeline/snapshot/nurture/brain/signals all empty
+            _Result(rows=[]),  # stage counts
+            _Result(rows=[]),  # prior-day snapshots
+            _Result(one=(0, 0, 0, 0, 0)),  # nurture queue
+            _Result(rows=[]),  # brain decisions 24h
+            _Result(rows=[]),  # datalake signals
             _Result(rows=[]),  # consult
             _Result(rows=[]),  # bookings
             _Result(rows=[]),  # team ids

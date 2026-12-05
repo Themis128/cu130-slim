@@ -15,6 +15,9 @@ proposals, funnel-brain decisions awaiting approval):
 2. **Funnel pulse** — SocialAuto + EspoCRM leads (24h + 7d totals),
    consultation visits and bookings by source, unread inbox threads from
    the persisted snapshot, WhatsApp unanswered threads.
+   Followed by the person-level funnel: stage pipeline with day-over-day
+   deltas, the nurture cohorts due for action, the funnel brain's 24h
+   decision receipts, and the latest datalake-insights signals/actions.
 3. **Exceptions + verification** — recently-changed non-active accounts
    (long-dead rows collapse to one line), sessions healed overnight,
    LinkedIn ad spend, and a self-audit line that compares claimed
@@ -26,6 +29,7 @@ existing Redis dedupe + delivery watcher apply unchanged.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -34,8 +38,15 @@ from sqlalchemy import func, select
 
 from app.db.session import async_session_maker
 from app.models.agency import AgencyProposal, AgencyProposalStatus
+from app.models.analytics import AnalyticsEvent
 from app.models.content import Post, PostStatus, PostTarget
-from app.models.funnel_state import FunnelDecision, FunnelDecisionStatus
+from app.models.funnel_state import (
+    FunnelDecision,
+    FunnelDecisionStatus,
+    FunnelPerson,
+    FunnelStage,
+    FunnelStageSnapshot,
+)
 from app.models.linkedin_ads import AdDailyMetric
 from app.models.queue import PublishQueue, QueueStatus
 from app.models.social_account import SocialAccount
@@ -49,6 +60,8 @@ from app.services.funnel_reports import (
     _since_hours,
     _social_leads_by_source,
 )
+
+logger = logging.getLogger(__name__)
 
 # Map post_targets.error_message text → a coarse reason class so the digest
 # can say "124 skipped · dedup 118, orphan sweep 4, QA 2" instead of listing
@@ -93,6 +106,103 @@ def _fail_human(platform: str, err: str | None) -> str:
         if raw and pat.search(raw):
             return f"[{platform}] {label} — {action} · sig: {raw[:60]}"
     return f"[{platform}] {raw[:110] or 'unknown error'}"
+
+
+async def _funnel_pipeline_rows(
+    since: datetime, now: datetime
+) -> tuple[list, list, Any, list, list]:
+    """Funnel-person pipeline, nurture cohorts, brain receipts and the
+    latest datalake signals — advisory reads; any failure degrades to
+    empty rows so the digest never dies on a missing funnel table."""
+    try:
+        async with async_session_maker() as db:
+            stage_rows = (
+                await db.execute(select(FunnelPerson.stage, func.count()).group_by(FunnelPerson.stage))
+            ).all()
+            prev_day = (
+                select(func.max(FunnelStageSnapshot.snapshot_date))
+                .where(FunnelStageSnapshot.snapshot_date < datetime.now(ATHENS).date())
+                .scalar_subquery()
+            )
+            snap_rows = (
+                await db.execute(
+                    select(FunnelStageSnapshot.stage, func.sum(FunnelStageSnapshot.persons))
+                    .where(FunnelStageSnapshot.snapshot_date == prev_day)
+                    .group_by(FunnelStageSnapshot.stage)
+                )
+            ).all()
+            consent_clean = [
+                FunnelPerson.do_not_contact.is_(False),
+                FunnelPerson.is_test.is_(False),
+                FunnelPerson.is_owner.is_(False),
+            ]
+            mailable = [
+                FunnelPerson.has_email.is_(True),
+                FunnelPerson.marketing_ok.is_(True),
+                *consent_clean,
+            ]
+            due_now = [
+                FunnelPerson.nurture_next_due.isnot(None),
+                FunnelPerson.nurture_next_due <= now,
+            ]
+            nurture_row = (
+                await db.execute(
+                    select(
+                        func.count().filter(
+                            FunnelPerson.stage == FunnelStage.lead_nurtured, *mailable, *due_now
+                        ).label("nurture_due"),
+                        func.count().filter(
+                            FunnelPerson.stage == FunnelStage.lead_nurtured,
+                            *mailable,
+                            FunnelPerson.local_lead_id.is_(None),
+                        ).label("nurture_unenrolled"),
+                        func.count().filter(
+                            FunnelPerson.stage == FunnelStage.lead_new, *mailable, *due_now
+                        ).label("drip_due"),
+                        func.count().filter(
+                            FunnelPerson.stage == FunnelStage.lead_new,
+                            FunnelPerson.has_email.is_(False),
+                            FunnelPerson.linkedin_reachable.is_(True),
+                            FunnelPerson.first_seen_at < now - timedelta(days=14),
+                            *consent_clean,
+                        ).label("linkedin_only"),
+                        func.count().filter(
+                            FunnelPerson.stage.in_(
+                                [FunnelStage.audit_done, FunnelStage.proposal_sent]
+                            ),
+                            FunnelPerson.stage_entered_at < now - timedelta(days=7),
+                            *consent_clean,
+                        ).label("booking_silent"),
+                    ).select_from(FunnelPerson)
+                )
+            ).one()
+            dec_rows = (
+                await db.execute(
+                    select(
+                        FunnelDecision.kind,
+                        FunnelDecision.status,
+                        func.count(),
+                        func.sum(FunnelDecision.est_sends),
+                    )
+                    .where(FunnelDecision.created_at >= since)
+                    .group_by(FunnelDecision.kind, FunnelDecision.status)
+                )
+            ).all()
+            # Latest datalake_signals event per team — the 6h insights sweep
+            # persists computed signals + suggested actions here; the digest
+            # surfaces them instead of recomputing.
+            sig_rows = (
+                await db.execute(
+                    select(AnalyticsEvent.team_id, AnalyticsEvent.meta_data)
+                    .where(AnalyticsEvent.event_type == "datalake_signals")
+                    .order_by(AnalyticsEvent.occurred_at.desc())
+                    .limit(50)
+                )
+            ).all()
+        return stage_rows, snap_rows, nurture_row, dec_rows, sig_rows
+    except Exception:
+        logger.warning("exec digest: funnel pipeline section failed", exc_info=True)
+        return [], [], None, [], []
 
 
 async def build_exec_digest() -> FunnelReport:
@@ -222,6 +332,117 @@ async def build_exec_digest() -> FunnelReport:
         f"• Opportunities: {', '.join(f'{k} {v}' for k, v in espo_opps.items() if v > 0) or 'none'}",
         f"• context: {leads_7d} leads in 7d",
     )
+
+    # ── 2b. funnel pipeline + nurture queue + brain receipts ────────────
+    # The person-level funnel the brain sweeps every morning — stage
+    # headcounts with day-over-day deltas, the actionable nurture cohorts,
+    # and what the brain actually dispatched/failed in the last 24h.
+    stage_rows, snap_rows, nurture_row, dec_rows, sig_rows = await _funnel_pipeline_rows(since, now)
+
+    stage_now = {str(getattr(s, "value", s)): int(c) for s, c in stage_rows}
+    stage_prev = {str(getattr(s, "value", s)): int(p or 0) for s, p in snap_rows}
+    _STAGE_LABELS = [
+        (FunnelStage.audience, "audience"),
+        (FunnelStage.lead_new, "new"),
+        (FunnelStage.lead_nurtured, "nurtured"),
+        (FunnelStage.engaged, "engaged"),
+        (FunnelStage.audit_done, "audit"),
+        (FunnelStage.proposal_sent, "proposal"),
+        (FunnelStage.consult_booked, "booked"),
+        (FunnelStage.won, "won"),
+        (FunnelStage.lost, "lost"),
+    ]
+    if stage_now:
+        flow_parts = []
+        for stage, label in _STAGE_LABELS:
+            key = stage.value
+            n = stage_now.get(key, 0)
+            if n or key in ("lead_new", "proposal_sent", "won", "lost"):
+                delta = n - stage_prev.get(key, 0) if stage_prev else 0
+                suffix = f" ({delta:+d})" if delta else ""
+                flow_parts.append(f"{label} {n}{suffix}")
+        report.line(
+            "Funnel pipeline",
+            " • ".join(flow_parts) if flow_parts else "empty",
+            f"— {sum(stage_now.values())} persons tracked"
+            + ("" if stage_prev else " · no prior-day snapshot for deltas"),
+        )
+    else:
+        report.line("Funnel pipeline", "• no persons tracked yet")
+
+    if nurture_row is not None:
+        n_due, n_unenrolled, n_drip, n_linkedin, n_silent = (int(x or 0) for x in nurture_row[:5])
+        nurture_bits = []
+        if n_due:
+            nurture_bits.append(f"{n_due} nurture due")
+        if n_drip:
+            nurture_bits.append(f"{n_drip} drip due")
+        if n_linkedin:
+            nurture_bits.append(f"{n_linkedin} LinkedIn-only (>14d, no email)")
+        if n_silent:
+            nurture_bits.append(f"{n_silent} booking-silent (>7d)")
+        if n_unenrolled:
+            nurture_bits.append(f"{n_unenrolled} unenrolled (no local lead row)")
+        report.line(
+            "Nurture queue",
+            " • ".join(nurture_bits) if nurture_bits else "• nothing due — pipeline is quiet",
+        )
+
+    acted_kinds: dict[str, int] = {}
+    brain_failed = 0
+    brain_sends = 0
+    for kind, status, n, est in dec_rows:
+        status_v = getattr(status, "value", status)
+        n = int(n or 0)
+        if status_v == FunnelDecisionStatus.failed.value:
+            brain_failed += n
+            continue
+        if status_v in (
+            FunnelDecisionStatus.proposed.value,
+            FunnelDecisionStatus.rejected.value,
+            FunnelDecisionStatus.expired.value,
+        ):
+            continue
+        kind_v = str(getattr(kind, "value", kind))
+        acted_kinds[kind_v] = acted_kinds.get(kind_v, 0) + n
+        if kind_v == "nurture_wave":
+            brain_sends += int(est or 0)
+    if acted_kinds or brain_failed:
+        bits = [f"{k}×{v}" for k, v in sorted(acted_kinds.items())]
+        extra = []
+        if brain_sends:
+            extra.append(f"~{brain_sends} est. sends")
+        if acted_kinds.get("escalate"):
+            extra.append(f"{acted_kinds['escalate']} escalated → ops_incidents")
+        if brain_failed:
+            extra.append(f"{brain_failed} failed")
+        report.line("Funnel brain (24h)", " • ".join(bits) + (" · " + " · ".join(extra) if extra else ""))
+
+    # Datalake signals — reuse the insights sweep's own renderer so the
+    # email and the Slack signal digest can never drift apart.
+    latest_signals: dict[Any, dict] = {}
+    for team_id, meta in sig_rows:
+        latest_signals.setdefault(team_id, meta or {})
+    signal_bullets: list[str] = []
+    signal_actions: list[str] = []
+    for meta in latest_signals.values():
+        try:
+            from app.services.datalake_insights import render_slack_lines
+
+            lines = render_slack_lines(meta)
+            signal_bullets.extend(line.lstrip("*• ").rstrip() for line in lines[1:6])
+            for act in (meta.get("actions") or [])[:3]:
+                reason = str(act.get("reason") or "")
+                if reason:
+                    signal_actions.append(f"{act.get('type')}: {reason[:80]}")
+        except Exception:  # noqa: BLE001 — signals are advisory, never fatal
+            continue
+    if signal_bullets or signal_actions:
+        report.line(
+            "Datalake signals (latest sweep)",
+            *([f"• {b}" for b in signal_bullets[:8]] if signal_bullets else ["• no signal lines"]),
+            *([f"→ suggest: {a}" for a in signal_actions[:3]] if signal_actions else []),
+        )
 
     utm_src = WebAnalyticsEvent.payload["utm_source"].astext
     booking_src = WebAnalyticsEvent.payload["utm_source"].astext
