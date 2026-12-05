@@ -6198,3 +6198,23 @@ Other 7 workflows stay on `copilot/claude-sonnet-5.5`. Owner actions
 documented on #1955: rotate ANTHROPIC_API_KEY (revert to sonnet) OR
 re-mint COPILOT_GITHUB_TOKEN. Upstream evidence comment landed on
 gh-aw#84088.
+
+## 2026-12-05 (final) — gh-aw fleet RESOLVED via Infisical GEMINI_API_KEY
+
+User directed MCP/secret-store hunt for a working LLM credential.
+Infisical (cloudless-infra/prod) held a LIVE GEMINI_API_KEY — pushed to
+the cloudless.gr repo secret and the whole gh-aw fleet migrated to the
+`gemini` engine (no GitHub credential needed at all):
+
+- #2556 activity-report engine switch; #2557/#2558/#2559 model repins
+  (2.5-pro retired->3.8-flash quota-dead->3.5-flash silently substituted
+  by gemini-cli 0.64.0->**gemini-2.5-flash works**); #2560 remaining 7
+  workflows + all threat-detection blocks -> gemini (5 keep
+  gemini-2.5-flash-lite per #1485 quota-avoidance).
+- Proof: activity-report run 47495203631 agent job SUCCESS, real report
+  in agent_output.json. Detection now produces real verdicts (was masked).
+- Caveats on #1955: free-tier per-model daily quotas; flash-lite fallback;
+  detection was migrated after Sentry flagged the dead copilot pin.
+- gh-aw learnings: gemini-cli 0.64.0 substitutes model IDs it doesn't
+  know (3.5-flash->3.8-flash on the wire); check upstream-errors.jsonl
+  endpoint field for the REAL model, not init.model.
