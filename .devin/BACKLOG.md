@@ -6182,3 +6182,19 @@ copilot/ prefix to `model: sonnet`. Full chain commented on #1955.
 cu130-slim: #3056 (dependabot) merged on its own auto-merge; #3058
 (.gitignore stray-pnpm-lock guard) confirmed merged. Zero open PRs in
 all three repos.
+
+
+## 2026-12-05 (later) — gh-aw credential audit closed out
+
+Second leftover pass on cloudless.gr #1955: probed the last credential
+lane — `COPILOT_GITHUB_TOKEN` PAT is dead too (401 "Authentication
+failed with provider", run 47488572598). Final state: all three
+inference credentials verified dead (ANTHROPIC_API_KEY 401 upstream,
+PAT 401 provider, github.token 502 during the Dec 2-4 Copilot AI
+Model Providers incident). #2554 tested the PAT path, #2555 reverted
+it — activity-report back on `copilot-requests: write`/github.token,
+the only non-expiring lane, so runs self-heal when CAPI recovers.
+Other 7 workflows stay on `copilot/claude-sonnet-5.5`. Owner actions
+documented on #1955: rotate ANTHROPIC_API_KEY (revert to sonnet) OR
+re-mint COPILOT_GITHUB_TOKEN. Upstream evidence comment landed on
+gh-aw#84088.
