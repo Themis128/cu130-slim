@@ -91,6 +91,21 @@ class TestRunCheck:
         db.commit.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_alive_cookies_and_restore_revoked(self, monkeypatch):
+        """Revoked rows (reconcile 401/403 demotion) restore the same way —
+        a live sidecar session proves the token works."""
+        import app.services.secret_store as ss
+
+        store_set = AsyncMock()
+        monkeypatch.setattr(ss, "secret_store", SimpleNamespace(set=store_set))
+        revoked = SimpleNamespace(id=uuid.uuid4(), status="revoked", team_id=uuid.uuid4())
+        _, db = _wire(monkeypatch, health={"status": "ok"}, refresh={"logged_in": True, "cookies": {"li_at": "cookie-val"}}, db_results=[_scalars([revoked])])
+        out = await T._run_check()
+        assert out["accounts_restored"] == 1
+        assert revoked.status == "active"
+        db.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
     async def test_alive_no_cookies(self, monkeypatch):
         _wire(monkeypatch, health={"status": "ok"}, refresh={"logged_in": True, "cookies": {}}, db_results=[_scalars([])])
         out = await T._run_check()
