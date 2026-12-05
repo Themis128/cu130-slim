@@ -140,31 +140,48 @@ def _admin_token() -> str:
 
 
 def _db_url():
-    """DATABASE_URL is asyncpg — rewrite to sync psycopg for a quick check."""
+    """DATABASE_URL is asyncpg — strip the driver suffix for a plain
+    postgresql:// DSN that asyncpg.connect accepts."""
     url = os.environ["DATABASE_URL"]
     for a, b in (("postgresql+asyncpg://", "postgresql://"), ("+asyncpg", "")):
         url = url.replace(a, b)
     return url
 
 
+def _db_rows(sql, *args):
+    """Small synchronous read via asyncpg — the worker image ships
+    asyncpg, not psycopg (the old psycopg path silently degraded every
+    DB check to the API fallback and disabled orphan detection)."""
+    import asyncio
+
+    import asyncpg
+
+    async def _run():
+        conn = await asyncpg.connect(_db_url())
+        try:
+            return await conn.fetch(sql, *args)
+        finally:
+            await conn.close()
+
+    return asyncio.run(_run())
+
+
 def _targets():
     """TikTok accounts needing re-auth: [{'id','account_id','username'}]."""
     try:
-        import psycopg
-    except ImportError:
-        return None  # caller falls back to the API surface
-    out = []
-    with psycopg.connect(_db_url()) as c, c.cursor() as cur:
-        cur.execute(
+        rows = _db_rows(
             """SELECT id, account_id, username FROM social_accounts
                WHERE platform='tiktok'
                  AND status IN ('active','expired')
                  AND (status='expired'
                       OR token_expires_at < now() + interval '1 hour')"""
         )
-        for row in cur.fetchall():
-            out.append({"id": str(row[0]), "account_id": row[1] or "", "username": row[2] or ""})
-    return out
+    except Exception:
+        return None  # caller falls back to the API surface
+    return [
+        {"id": str(r[0]), "account_id": r[1] or "", "username": r[2] or ""}
+        for r in rows
+    ]
 
 
 def _needs_reauth_api() -> list:
@@ -297,21 +314,19 @@ def _targets_refreshed(targets: list) -> tuple[bool, str]:
     or which foreign account got refreshed instead.
     """
     try:
-        import psycopg
-    except ImportError:
+        _db_rows("SELECT 1")
+    except Exception:
         return (not _needs_reauth_api(), "api-check")
     ids = [t["account_id"] for t in targets if t.get("account_id")]
     if not ids:
         return (not _targets_needing_reauth_db(), "no-account-id")
-    with psycopg.connect(_db_url()) as c, c.cursor() as cur:
-        cur.execute(
-            """SELECT account_id, username, status,
-                      token_expires_at < now() + interval '1 hour' AS stale
-               FROM social_accounts
-               WHERE platform='tiktok' AND account_id = ANY(%s)""",
-            (ids,),
-        )
-        rows = cur.fetchall()
+    rows = _db_rows(
+        """SELECT account_id, username, status,
+                  token_expires_at < now() + interval '1 hour' AS stale
+           FROM social_accounts
+           WHERE platform='tiktok' AND account_id = ANY($1)""",
+        ids,
+    )
     by_id = {r[0]: r for r in rows}
     stale = [by_id[i] for i in ids if i in by_id and (by_id[i][2] != "active" or by_id[i][3])]
     missing = [i for i in ids if i not in by_id]
@@ -335,20 +350,17 @@ def _targets_needing_reauth_db() -> bool:
 def _foreign_refresh(targets: list) -> str | None:
     """account_id of a tiktok row refreshed in the last 15 min that is NOT
     a reauth target — i.e. the sidecar authorized a different account."""
-    try:
-        import psycopg
-    except ImportError:
-        return None
     target_ids = {t["account_id"] for t in targets}
-    with psycopg.connect(_db_url()) as c, c.cursor() as cur:
-        cur.execute(
+    try:
+        rows = _db_rows(
             """SELECT account_id, username FROM social_accounts
                WHERE platform='tiktok'
                  AND updated_at > now() - interval '15 minutes'
-                 AND account_id <> ALL(%s)""",
-            (list(target_ids),),
+                 AND account_id <> ALL($1)""",
+            list(target_ids),
         )
-        rows = cur.fetchall()
+    except Exception:
+        return None
     if rows:
         return f"{rows[0][1] or rows[0][0]}({rows[0][0][:12]}…)"
     return None
