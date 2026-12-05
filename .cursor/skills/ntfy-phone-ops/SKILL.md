@@ -119,3 +119,20 @@ ssh github-omv "sudo k3s kubectl -n ntfy exec deploy/ntfy -- \
   the text line (text sits in the band's upper third and taps there can
   miss); and nodes carry `text=""` BEFORE `content-desc`, so attr regexes
   must join both attributes.
+
+## Per-cluster topics + the reconnecting fix (2026-12-05)
+
+Cluster alert routing added `cloudless-cluster-box`, `cloudless-cluster-pi`,
+`cloudless-cluster-ws` (see telegram-alert-ops / home-ops). All subscribed on the
+phone via `ntfy://ntfy.cloudless.gr/<topic>` deep-link intents (auto-subscribe).
+
+**The mass-"reconnecting …" failure**: every topic including working ones showed
+reconnecting while raw HTTPS from Termux was fine. Root cause — the `phone` user
+lacked read access on the `cloudless-*` family: one failing subscription poisons
+the app's whole connection loop. Fix inside the k3s ntfy container on omv:
+
+    ntfy user change-access phone 'cloudless-*' read
+
+Any NEW topic family needs a grant for `phone` before subscribing or the same
+outage recurs. `alert-relay` (publish) already has write on `cloudless-cluster-*`;
+`ui-viewer` (read-only, browser/PWA sign-ins) has read on `cloudless-*`.

@@ -39,7 +39,7 @@ python3 $W pair --code 123456   # first-time pair; --auto scrapes the dialog
 - Pairing is one-time per host key; after `adb pair` succeeds, `connect`
   works until the toggle flips or keys rotate.
 - The connect port rotates — never hardcode it; always `discover`/`connect`.
-- mDNS needs same L2 subnet (LAN), NOT tailnet — use LAN IP endpoints.
+- mDNS needs same L2 subnet (LAN), NOT tailnet — BUT pairing+connect works fine over tailnet without mDNS (verified 2026-12-05): scan the tailnet IP `100.84.31.85` for open TCP ports, `adb pair` on the pairing port with the fresh 6-digit dialog code, `adb connect` on the adbd port shown under Wireless debugging. LAN `192.168.1.77` is actually UNREACHABLE from WSL — tailnet is the only working wireless lane. Ports rotate per toggle/dialog; pairing codes regenerate each dialog open.
 - Legacy `:5555` and TLS can coexist; `status` reports which is live.
 
 ## Usage (`phone_adb.py`)
