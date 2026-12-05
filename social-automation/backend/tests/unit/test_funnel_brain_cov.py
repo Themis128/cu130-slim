@@ -54,8 +54,10 @@ class _SeqDB:
         self._q = list(results)
         self.added = []
         self.flushed = 0
+        self.statements = []
 
     async def execute(self, stmt, *a, **k):
+        self.statements.append(stmt)
         return _Res(self._q.pop(0) if self._q else None)
 
     def add(self, obj):
@@ -143,6 +145,21 @@ class TestCollect:
         assert snap.queues["send_silence"].persons == 5
         assert snap.queues["unsub_bounce_spike"].persons == 2
         assert snap.funnel_events_7d == {"persons_new": 7, "survey_responses": 4}
+
+    @pytest.mark.asyncio
+    async def test_linkedin_only_excludes_worked_stamped_persons(self):
+        """The connect lane stamps meta_data.linkedin_invite_at /
+        linkedin_url_missing — the cohort query must filter both out or
+        the human_gate re-flags already-worked leads every sweep."""
+        db = _SeqDB(_collect_results())
+        await fb.collect(db, uuid.uuid4())
+        hits = [
+            s
+            for s in db.statements
+            if "linkedin_invite_at" in str(s.compile().params)
+            and "linkedin_url_missing" in str(s.compile().params)
+        ]
+        assert hits, "linkedin_only cohort must exclude worked-stamped persons"
 
     @pytest.mark.asyncio
     async def test_empty_everything(self):
