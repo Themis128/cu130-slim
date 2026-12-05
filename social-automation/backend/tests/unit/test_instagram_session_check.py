@@ -381,6 +381,16 @@ class TestRunCheck:
         db.commit.assert_awaited()
 
     @pytest.mark.asyncio
+    async def test_restore_revoked_to_active(self, monkeypatch):
+        """A reconcile-marked revoked row heals too — the probe is the
+        authority; a working token must not stay dark (2026-12-05 drift)."""
+        acct = _acct(status="revoked", meta_data={"private_api_session_id": "s"})
+        db = _wire_run(monkeypatch, [acct])
+        await T._run_check()
+        assert acct.status == "active"
+        db.commit.assert_awaited()
+
+    @pytest.mark.asyncio
     async def test_business_login_graph_ok(self, monkeypatch):
         acct = _acct(meta_data={"login_type": "business_login", "private_api_session_id": "s"})
         _wire_run(monkeypatch, [acct], graph=True)
