@@ -285,7 +285,7 @@ async def _watch() -> dict:
                 await post_alert_to_slack(
                     "🎓 *Skool session expired* — the VEC watcher can't reach the "
                     "classroom (redirected to the logged-out page). Re-login at "
-                    "http://localhost:6080/vnc.html → https://www.skool.com/login, "
+                    "http://localhost:6085/vnc.html → https://www.skool.com/login, "
                     "then the next sweep resumes automatically."
                 )
                 await r.set(_SESSION_ALERT, "1", ex=86400)
