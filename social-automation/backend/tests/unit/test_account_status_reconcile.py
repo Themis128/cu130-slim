@@ -274,6 +274,110 @@ def test_web_lane_helper_matrix():
 
 
 @pytest.mark.asyncio
+async def test_dup_row_held_at_revoked_when_active_sibling_binds():
+    """A non-active duplicate whose (platform, account_id) is already bound by
+    an active sibling must never promote — it is held at `revoked` regardless
+    of the probe result (the probe may still pass on the stale token)."""
+    sibling = MagicMock()
+    sibling.token_expires_at = None
+    sibling.access_token_enc = b"x"
+    sibling.status = "active"
+    sibling.meta_data = {}
+    sibling.platform = "tiktok"
+    sibling.username = "cloudless"
+    sibling.account_id = "dup1"
+    sibling.id = "uuid-active"
+
+    dup = MagicMock()
+    dup.token_expires_at = None
+    dup.access_token_enc = b"x"
+    dup.status = "expired"
+    dup.meta_data = {}
+    dup.platform = "tiktok"
+    dup.username = "cloudless-old-team"
+    dup.account_id = "dup1"
+    dup.id = "uuid-dup"
+
+    fake_db = MagicMock()
+    fake_db.execute = AsyncMock(return_value=MagicMock(scalars=lambda: MagicMock(all=lambda: [sibling, dup])))
+    fake_db.commit = AsyncMock()
+
+    class _Sess:
+        async def __aenter__(self):
+            return fake_db
+
+        async def __aexit__(self, *a):
+            return False
+
+    with (
+        patch.object(R, "task_session", lambda: _Sess()),
+        patch.object(R, "decrypt_token", return_value="tok"),
+        patch.object(R, "post_alert_to_slack", new=AsyncMock()) as alert,
+        patch.object(R, "_probe", new=AsyncMock(return_value="active")),
+    ):
+        counts = await R._reconcile()
+    assert sibling.status == "active"
+    assert dup.status == "revoked"  # held, never promoted
+    assert dup.meta_data["token_probe_status"] == "active"
+    assert counts["drifted"] == 1
+    alert.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_revoked_dup_row_short_circuits():
+    """A dup already at `revoked` is left untouched — no drift, no stamp."""
+    sibling = MagicMock()
+    sibling.token_expires_at = None
+    sibling.access_token_enc = b"x"
+    sibling.status = "active"
+    sibling.meta_data = {}
+    sibling.platform = "facebook"
+    sibling.username = "page-live"
+    sibling.account_id = "pg1"
+    sibling.id = "uuid-active"
+
+    dup = MagicMock()
+    dup.token_expires_at = None
+    dup.access_token_enc = b"x"
+    dup.status = "revoked"
+    dup.meta_data = {}
+    dup.platform = "facebook"
+    dup.username = "page-old"
+    dup.account_id = "pg1"
+    dup.id = "uuid-dup"
+
+    fake_db = MagicMock()
+    fake_db.execute = AsyncMock(return_value=MagicMock(scalars=lambda: MagicMock(all=lambda: [sibling, dup])))
+    fake_db.commit = AsyncMock()
+
+    class _Sess:
+        async def __aenter__(self):
+            return fake_db
+
+        async def __aexit__(self, *a):
+            return False
+
+    with (
+        patch.object(R, "task_session", lambda: _Sess()),
+        patch.object(R, "decrypt_token", return_value="tok"),
+        patch.object(R, "_probe", new=AsyncMock(return_value="active")),
+    ):
+        counts = await R._reconcile()
+    assert dup.status == "revoked"
+    assert dup.meta_data == {}  # early continue — nothing stamped
+    assert counts["drifted"] == 0
+
+
+@pytest.mark.asyncio
+async def test_probe_whatsapp_phone_numbers_list_fallback():
+    """WA rows carrying a `phone_numbers` list (not `phone_number_id`) resolve
+    the id from the first entry."""
+    meta = {"phone_numbers": [{"id": "555"}]}
+    with patch.object(R, "SafeAsyncClient", lambda **k: _Client(_Resp(200, {"code_verification_status": "VERIFIED"}))):
+        assert await R._probe("whatsapp", "x", "tok", meta) == "active"
+
+
+@pytest.mark.asyncio
 async def test_reconcile_stamps_last_verified_at():
     acc = MagicMock()
     acc.token_expires_at = None
