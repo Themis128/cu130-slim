@@ -542,8 +542,165 @@ async def _mark_invited_slug(slug: str, plain: bool = False, degree: str = "") -
         logger.warning("cold invite registration failed for %s: %s", slug, exc)
 
 
+# ── funnel cohort lane ─────────────────────────────────────────────
+# funnel_persons stage=lead_new + linkedin_reachable + no email + >14d —
+# the brain's linkedin_only human_gate cohort (LinkedIn newsletter
+# subscribers; connect request is the only channel). These are CRM
+# leads, so they outrank engaged prospects and cold search for the
+# daily invite budget. meta_data.linkedin_invite_at is the worked-stamp
+# that drains the brain cohort; linkedin_url_missing marks Espo leads
+# with no profile link so they stop being rescanned.
+
+_COHORT_NOTE = (
+    "Hi {first} — thanks for subscribing to Cloudless on LinkedIn. "
+    "I write about helping SMBs run their digital side; happy to connect."
+)
+_LI_PROFILE_RE = re.compile(r"linkedin\.com/in/([^/?#\s]+)")
+_LI_URN_RE = re.compile(r"LI-URN:urn:li:in:([A-Za-z0-9_-]+)")
+_COHORT_SCAN = 30  # persons inspected per run — bounds Espo lookups
+
+
+def _cohort_note(name: str) -> str:
+    first = (name or "").split()[0].strip(",") if name else ""
+    return _COHORT_NOTE.replace("{first}", first or "there")[:_NOTE_MAX]
+
+
+def _slug_from_espo(lead: dict) -> str:
+    text = str(lead.get("description") or "")
+    m = _LI_PROFILE_RE.search(text)
+    if m:
+        return m.group(1).rstrip("/")
+    m = _LI_URN_RE.search(text)
+    return m.group(1) if m else ""
+
+
+async def _cohort_slug(espo_lead_id: str) -> str | None:
+    """Resolve the LinkedIn vanity slug from the Espo lead description.
+
+    Returns None on a transient Espo failure (retry next run, no stamp)
+    and "" when the lead genuinely carries no profile link.
+    """
+    from app.services.espocrm_client import espo_get
+
+    try:
+        lead = await espo_get(f"Lead/{espo_lead_id}")
+    except Exception as exc:
+        logger.info("[li-cohort] espo fetch failed for %s: %s", espo_lead_id, str(exc)[:120])
+        return None
+    return _slug_from_espo(lead)
+
+
+async def _stamp_cohort(person_id: Any, patch: dict, *, touch: bool = False) -> None:
+    """Merge meta_data patch onto a funnel_person; optionally record the
+    connect request as the person's latest touch."""
+    from datetime import UTC, datetime
+
+    from app.db.session import async_session_maker
+    from app.models.funnel_state import FunnelPerson
+
+    try:
+        async with async_session_maker() as db:
+            row = await db.get(FunnelPerson, person_id)
+            if row is None:
+                return
+            md = dict(row.meta_data or {})
+            md.update(patch)
+            row.meta_data = md
+            if touch:
+                row.touch_count = (row.touch_count or 0) + 1
+                row.last_touch_at = datetime.now(UTC)
+                row.last_touch_channel = "linkedin"
+            await db.commit()
+    except Exception as exc:
+        logger.warning("[li-cohort] stamp failed for %s: %s", person_id, str(exc)[:120])
+
+
+async def _register_cohort_invite(t: dict, *, plain: bool = False, degree: str = "", mark_invited: bool = True) -> None:
+    """Register a cohort invitee as a LinkedinProspect so the acceptance
+    loop (_check_accepted) detects the degree flip and sends the
+    thank-you DM — same contract as cold-search invites."""
+    try:
+        from app.db.session import async_session_maker
+        from app.services.engagement import upsert_linkedin_prospect
+
+        async with async_session_maker() as db:
+            res = await upsert_linkedin_prospect(
+                t["name"] or t["slug"].replace("-", " "),
+                "",
+                degree,
+                db,
+                profile_slug=t["slug"],
+                extra_signals={"source": "newsletter_cohort", "cohort": "linkedin_only"},
+            )
+            await db.commit()
+        if mark_invited and res and res.get("handle"):
+            await _mark_invited(res["handle"], plain=plain)
+    except Exception as exc:
+        logger.warning("[li-cohort] prospect registration failed for %s: %s", t["slug"], str(exc)[:120])
+
+
+async def _cohort_targets(sent_set: set, limit: int) -> list[dict]:
+    """funnel_persons linkedin_only cohort → [{person_id, slug, name}].
+
+    Persons already in the Redis sent-set get stamped as worked (the
+    invite went out via another lane) so the brain cohort drains; Espo
+    leads with no profile link get linkedin_url_missing. Oldest waits
+    first.
+    """
+    if limit <= 0:
+        return []
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.db.session import async_session_maker
+    from app.models.funnel_state import FunnelPerson, FunnelStage
+
+    now = datetime.now(UTC)
+    async with async_session_maker() as db:
+        rows = (
+            (
+                await db.execute(
+                    select(FunnelPerson.id, FunnelPerson.espo_lead_id, FunnelPerson.display_name)
+                    .where(
+                        FunnelPerson.stage == FunnelStage.lead_new,
+                        FunnelPerson.has_email.is_(False),
+                        FunnelPerson.linkedin_reachable.is_(True),
+                        FunnelPerson.first_seen_at < now - timedelta(days=14),
+                        FunnelPerson.do_not_contact.is_(False),
+                        FunnelPerson.is_test.is_(False),
+                        FunnelPerson.is_owner.is_(False),
+                        FunnelPerson.meta_data["linkedin_invite_at"].astext.is_(None),
+                        FunnelPerson.meta_data["linkedin_url_missing"].astext.is_(None),
+                    )
+                    .order_by(FunnelPerson.first_seen_at.asc())
+                    .limit(_COHORT_SCAN)
+                )
+            )
+            .all()
+        )
+
+    targets: list[dict] = []
+    for pid, espo_id, name in rows:
+        if len(targets) >= limit:
+            break
+        slug = await _cohort_slug(espo_id) if espo_id else ""
+        if slug is None:
+            continue  # transient Espo failure — retry next run, no stamp
+        if not slug:
+            await _stamp_cohort(pid, {"linkedin_url_missing": True})
+            continue
+        if slug in sent_set:
+            await _stamp_cohort(pid, {"linkedin_invite_at": now.isoformat(), "linkedin_invite_via": "prior_invite"})
+            continue
+        targets.append({"person_id": pid, "slug": slug, "name": name or ""})
+    return targets
+
+
 async def send_profile_invites(count: int = 5) -> dict[str, Any]:
     """Send up to `count` connection invites to scraped relevant profiles."""
+    from datetime import UTC, datetime
+
     if not await _session_ok():
         return {"status": "skipped", "reason": "sidecar session not active"}
 
@@ -561,6 +718,61 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
 
     sent: list[str] = []
     attempted = 0
+
+    # Cohort lane first — funnel linkedin_only leads are CRM contacts, so
+    # they outrank engaged prospects and cold search for today's budget.
+    try:
+        cohort = await _cohort_targets(sent_set, count - len(sent))
+    except Exception as exc:
+        logger.warning("[li-cohort] target scan failed: %s", exc)
+        cohort = []
+    cohort_targets = len(cohort)
+    for t in cohort:
+        if len(sent) >= count:
+            break
+        attempted += 1
+        try:
+            res = await _send_invite(t["slug"], _cohort_note(t["name"]))
+        except Exception as exc:
+            logger.info("[li-cohort] invite %s transport error: %s", t["slug"], str(exc)[:160])
+            continue
+        code = res.get("code") or ""
+        if res.get("invited"):
+            sent.append(t["slug"])
+            sent_set.add(t["slug"])
+            await _register_cohort_invite(t, plain=bool(res.get("note_dropped")))
+            await _stamp_cohort(
+                t["person_id"],
+                {"linkedin_invite_at": datetime.now(UTC).isoformat(), "linkedin_invite_via": "connect"},
+                touch=True,
+            )
+            await asyncio.sleep(random.uniform(30, 90))
+        elif code == "RATE_LIMITED":
+            return {
+                "status": "rate_limited",
+                "sent": sent,
+                "attempted": attempted,
+                "cohort_targets": cohort_targets,
+            }
+        elif res.get("already_connected"):
+            sent_set.add(t["slug"])
+            await _register_cohort_invite(t, degree="1st", mark_invited=False)
+            await _stamp_cohort(
+                t["person_id"],
+                {"linkedin_invite_at": datetime.now(UTC).isoformat(), "linkedin_invite_via": "already_connected"},
+            )
+        elif code == "PENDING":
+            sent_set.add(t["slug"])
+            await _register_cohort_invite(t)
+            await _stamp_cohort(
+                t["person_id"],
+                {"linkedin_invite_at": datetime.now(UTC).isoformat(), "linkedin_invite_via": "pending"},
+            )
+        elif code == "NO_RECIPIENT":
+            sent_set.add(t["slug"])
+            await _stamp_cohort(t["person_id"], {"linkedin_url_missing": True})
+        else:
+            logger.info("[li-cohort] invite %s not sent: %s", t["slug"], str(res)[:160])
 
     # Warm path first — engage-then-connect: registry prospects who earned
     # an invite through prior member acts outrank cold keyword matches.
@@ -647,6 +859,7 @@ async def send_profile_invites(count: int = 5) -> dict[str, Any]:
         "status": "sent" if sent else "none",
         "sent": sent,
         "attempted": attempted,
+        "cohort_targets": cohort_targets,
         "keywords_used": len({(_SLUG_META.get(s) or {}).get("kw") for s in sent} - {None}),
         "accepted": len(accepted),
         "funnel": funnel,

@@ -261,6 +261,11 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         FunnelPerson.linkedin_reachable.is_(True),
         FunnelPerson.first_seen_at < now - timedelta(days=14),
         *consent_clean,
+        # Worked-stamped persons leave the queue: linkedin_invite_at = the
+        # connect lane sent/pending/connected them; linkedin_url_missing =
+        # no profile link exists, so no lane can ever reach them.
+        FunnelPerson.meta_data["linkedin_invite_at"].astext.is_(None),
+        FunnelPerson.meta_data["linkedin_url_missing"].astext.is_(None),
     )
     queues["booking_silent"] = await _persons_cohort(
         "booking_silent",
