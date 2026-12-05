@@ -140,7 +140,7 @@ async def _run_check() -> dict:
             result = await db.execute(
                 select(SocialAccount).where(
                     SocialAccount.platform == "linkedin",
-                    SocialAccount.status == "expired",
+                    SocialAccount.status.in_(["expired", "revoked"]),
                 )
             )
             for account in result.scalars().all():

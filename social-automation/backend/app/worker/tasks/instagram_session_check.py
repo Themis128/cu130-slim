@@ -246,7 +246,7 @@ async def _run_check() -> dict:
             summary["checked"] += 1
             if healthy:
                 summary["healthy"] += 1
-                if account.status == "expired":
+                if account.status in ("expired", "revoked"):
                     account.status = "active"
                     await db.commit()
                 logger.info("IG session for @%s is healthy", account.username)
