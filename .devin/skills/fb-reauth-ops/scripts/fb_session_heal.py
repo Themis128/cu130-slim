@@ -23,6 +23,7 @@ State: ~/.local/state/fb-debug-session/  (outside the repo — never commit)
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -76,6 +77,9 @@ EVAL_STATE = r"""
     captcha, needCode, title: document.title});
 })()
 """
+
+CHECKPOINT_RE = re.compile(
+    r"checkpoint|two_factor|approvals|login\.php|login/")
 
 # Fill + submit the classic login form (React-controlled inputs need the
 # native setter + input events).
@@ -280,14 +284,67 @@ def _eval_quick(c, expr, timeout=20):
     return r.get("result", {}).get("value")
 
 
-def _wait_eval_live(c, tries=18):
+def _activate_tab(base, target_id):
+    """Wake a Memory-Saver-frozen/discarded background tab — page-session
+    CDP commands (Runtime.evaluate, Network.*) time out on frozen targets
+    until Target.activateTarget unfreezes them. Browser-level ws."""
+    try:
+        ver = json.loads(urllib.request.urlopen(
+            base + "/json/version", timeout=8).read())
+        ws_url = ver.get("webSocketDebuggerUrl")
+        if not ws_url:
+            return
+        c = CDP(ws_url)
+        try:
+            c.cmd("Target.activateTarget", {"targetId": target_id},
+                  timeout=10)
+        finally:
+            c.close()
+    except Exception:
+        pass
+
+
+def _wait_eval_live(c, tries=18, wake=None):
     """Poll until the tab answers evals (FB renderer boot can take a
-    while); returns True once responsive."""
-    for _ in range(tries):
+    while); returns True once responsive. `wake` (optional) re-runs
+    between tries to unfreeze a Memory-Saver'd tab."""
+    for i in range(tries):
         if _eval_quick(c, "1", timeout=12) is not None:
             return True
+        if wake and i:
+            wake()
         time.sleep(5)
     return False
+
+
+def _wait_cmd_live(c, tries=6):
+    """Browser-level liveness — Storage.getCookies is served by the
+    browser process and answers even while the tab's renderer main
+    thread is stalled (the feed blocks evals for 80s+ under host RAM
+    pressure). The old eval-'1' check misread those stalls as dead tabs
+    and triggered destructive tab replaces / false logout verdicts."""
+    for _ in range(tries):
+        r = c.cmd("Storage.getCookies", {}, timeout=8)
+        if "_error" not in r:
+            return True
+        time.sleep(2)
+    return False
+
+
+def _tab_url(base, tab_id):
+    """Target URL from /json — browser-level, always fresh even when the
+    renderer is stalled."""
+    if not tab_id:
+        return ""
+    try:
+        tabs = json.loads(urllib.request.urlopen(
+            base + "/json", timeout=8).read())
+        for t in tabs:
+            if t.get("id") == tab_id:
+                return t.get("url") or ""
+    except Exception:
+        pass
+    return ""
 
 
 def _open_fb_tab(base, url):
@@ -316,19 +373,22 @@ def with_fb_tab(base, fn, settle_url=None):
             _close_tab(base, tab.get("id", ""))
             tab = None
     if tab is not None:
+        _activate_tab(base, tab.get("id", ""))
         try:
             if settle_url and settle_url not in (tab.get("url") or ""):
                 c.cmd("Page.enable")
                 _ensure_viewport(c)
                 c.cmd("Page.navigate", {"url": settle_url})
-            if _wait_eval_live(c, tries=10):
-                time.sleep(3)
+            # Browser-level liveness — a stalled renderer is NOT a dead
+            # tab; probes and cookie ops work through it, and navigation
+            # revives it. Only a target that ignores even browser-level
+            # commands gets replaced.
+            if _wait_cmd_live(c):
                 c.tab_id = tab.get("id", "")
                 return fn(c)
         finally:
             c.close()
-        # attached tab never answered — it's a wedged leftover; drop it
-        # and fall through to a fresh tab
+        # attached tab ignores even browser-level commands — dead target
         print("attached FB tab unresponsive — replacing", flush=True)
         _close_tab(base, tab.get("id", ""))
     tab = _open_fb_tab(base, url)
@@ -343,7 +403,7 @@ def with_fb_tab(base, fn, settle_url=None):
         tab = _open_fb_tab(base, url)
         c = CDP(tab["webSocketDebuggerUrl"])
     try:
-        if not _wait_eval_live(c):
+        if not _wait_cmd_live(c):
             return {"ok": False, "reason": "tab-unresponsive"}
         time.sleep(3)
         c.tab_id = tab.get("id", "")
@@ -355,12 +415,57 @@ def with_fb_tab(base, fn, settle_url=None):
 
 
 def probe_state(c):
-    raw = _eval_quick(c, EVAL_STATE)
-    try:
-        return json.loads(raw) if raw else {"loggedIn": False,
-                                             "url": "eval-failed"}
-    except Exception:
-        return {"loggedIn": False, "url": f"eval-bad:{str(raw)[:80]}"}
+    """Browser-level truth first: Storage.getCookies and the /json target
+    URL are answered by the browser process — immune to the renderer
+    main-thread stalls (80s+ under host RAM pressure) that starve
+    Runtime.evaluate and used to misread live sessions as logged-out.
+    The DOM eval remains as best-effort enrichment: when it lands, its
+    verdict wins; when it stalls, the session cookies + URL decide."""
+    base = _cdp_base()
+    st = {"url": "", "loggedIn": False, "hasLoginForm": None,
+          "checkpoint": False, "captcha": None, "needCode": None,
+          "title": None, "dom": None, "sessionCookies": None}
+    r = c.cmd("Storage.getCookies", {}, timeout=15)
+    cookies_err = "_error" in r
+    fb = {k.get("name") for k in r.get("cookies", [])
+          if "facebook.com" in (k.get("domain") or "")}
+    if not cookies_err:
+        st["sessionCookies"] = sorted({"c_user", "xs"} & fb)
+    has_pair = {"c_user", "xs"} <= fb
+    st["url"] = _tab_url(base, getattr(c, "tab_id", "") or "")
+    raw = _eval_quick(c, EVAL_STATE, timeout=12)
+    dom = None
+    if raw:
+        try:
+            dom = json.loads(raw)
+        except Exception:
+            dom = None
+    if dom:
+        st["dom"] = "ok"
+        for k in ("hasLoginForm", "captcha", "needCode", "title"):
+            if dom.get(k) is not None:
+                st[k] = dom[k]
+        if not st["url"]:
+            st["url"] = dom.get("url") or ""
+        st["checkpoint"] = bool(dom.get("checkpoint"))
+        st["loggedIn"] = bool(dom.get("loggedIn")) or (
+            has_pair and not st["checkpoint"])
+    else:
+        st["dom"] = "stalled"
+        st["checkpoint"] = bool(CHECKPOINT_RE.search(st["url"]))
+        st["loggedIn"] = bool(
+            has_pair and not st["checkpoint"]
+            and "/login" not in st["url"]
+            and "identify" not in st["url"])
+    if cookies_err and raw is None:
+        # Neither browser-level cookies nor DOM answered — no basis for
+        # any verdict. Keep the eval-failed sentinel so callers defer
+        # rather than cookie-heal over a possibly-live session.
+        st["url"] = "eval-failed"
+        st["loggedIn"] = False
+    elif not st["url"]:
+        st["url"] = "url-unknown"
+    return st
 
 
 def cmd_status(_args):
@@ -378,7 +483,8 @@ def cmd_status(_args):
         print(f"page: {st.get('url')}")
         print(f"loggedIn: {st.get('loggedIn')}  checkpoint: "
               f"{st.get('checkpoint')}  captcha: {st.get('captcha')}  "
-              f"needCode: {st.get('needCode')}")
+              f"needCode: {st.get('needCode')}  dom: {st.get('dom')}  "
+              f"sessionCookies: {st.get('sessionCookies')}")
         return st
     with_fb_tab(base, fn)
     return 0
@@ -656,7 +762,8 @@ def _credential_login(base):
             print(f"post-login poll {attempt}: url={st.get('url','')[:70]} "
                   f"in={st.get('loggedIn')} ckpt={st.get('checkpoint')} "
                   f"code={st.get('needCode')}", flush=True)
-            if st.get("url") == "eval-failed":
+            if st.get("url") == "eval-failed" \
+                    or st.get("dom") == "stalled":
                 eval_fails += 1
                 if eval_fails >= 3:
                     reloads += 1
@@ -810,6 +917,25 @@ def cmd_heal(_args):
         print("already logged in")
         _save_state({**_state(), "last_result": "ok"})
         return 0
+    if st.get("url") == "eval-failed":
+        # A wedged renderer is NOT evidence of logout — cookie-heal on a
+        # live session clobbers fresh c_user/xs with the stored set.
+        # Reload once to revive, re-probe; only then trust the verdict.
+        def recheck(c):
+            c.cmd("Page.enable")
+            c.cmd("Page.reload", {"ignoreCache": True})
+            time.sleep(8)
+            return probe_state(c)
+        st = with_fb_tab(base, recheck)
+        if st.get("loggedIn"):
+            print("already logged in (after reload)")
+            _save_state({**_state(), "last_result": "ok"})
+            return 0
+        if st.get("url") == "eval-failed":
+            print("probe unresponsive — deferring heal")
+            _save_state({**_state(),
+                         "last_result": "defer:renderer-wedged"})
+            return 0
     print(f"logged out ({st.get('url')}) — attempting cookie heal")
     res = _heal_with_cookies(base)
     if res.get("ok"):
