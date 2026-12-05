@@ -169,6 +169,12 @@ async def _reconcile() -> dict[str, int]:
     now = datetime.now(UTC)
     async with task_session() as db:
         rows = (await db.execute(select(SocialAccount))).scalars().all()
+        # Platform identities already bound by an `active` row. A non-active
+        # duplicate row (same platform+account_id under another team) must
+        # never be promoted — reviving it recreates the double-publish /
+        # dup-bind alert loop, and writing `expired` re-enters the token-refresh
+        # and reauth lanes on a credential the OAuth flow can never reach.
+        active_keys = {(r.platform, r.account_id) for r in rows if r.status == "active"}
         for acc in rows:
             counts["checked"] += 1
             new_status: str | None = None
@@ -189,8 +195,23 @@ async def _reconcile() -> dict[str, int]:
                 continue
             if new_status is None or new_status == "unprobed":
                 continue
+            probe_status = new_status
+            if acc.status != "active" and (acc.platform, acc.account_id) in active_keys:
+                # Superseded duplicate — an active sibling row already binds
+                # this platform identity. Hold the dup at `revoked` regardless
+                # of what the probe says (its stored token may still work, but
+                # only one row may carry the bind; promoting it recreates the
+                # double-publish / dup-bind alert loop, and writing `expired`
+                # re-enters token-refresh + reauth lanes it can never satisfy).
+                if acc.status == "revoked":
+                    continue
+                logger.info(
+                    "dup-bind: %s %s %s -> revoked (probe=%s, active sibling binds %s)",
+                    acc.platform, acc.username, acc.status, new_status, acc.account_id,
+                )
+                new_status = "revoked"
             counts[new_status] += 1
-            acc.meta_data = {**(acc.meta_data or {}), "last_verified_at": now.isoformat(), "token_probe_status": new_status}
+            acc.meta_data = {**(acc.meta_data or {}), "last_verified_at": now.isoformat(), "token_probe_status": probe_status}
             if acc.status != new_status:
                 if new_status == "active" and acc.status in ("expired", "revoked") and acc.platform in _SESSION_HEALTH_OWNED:
                     logger.info("token OK but not promoting %s %s — session health owns %s", acc.platform, acc.username, acc.status)
@@ -222,6 +243,8 @@ async def _reconcile() -> dict[str, int]:
                         f"is *{new_status}* on the platform but was `active` in DB. Reconnect needed."
                     )
                 acc.status = new_status
+                if new_status == "active":
+                    active_keys.add((acc.platform, acc.account_id))
                 try:
                     from app.services.db_router import db_router
 
