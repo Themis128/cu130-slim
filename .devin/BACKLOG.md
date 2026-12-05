@@ -6218,3 +6218,23 @@ the cloudless.gr repo secret and the whole gh-aw fleet migrated to the
 - gh-aw learnings: gemini-cli 0.64.0 substitutes model IDs it doesn't
   know (3.5-flash->3.8-flash on the wire); check upstream-errors.jsonl
   endpoint field for the REAL model, not init.model.
+
+## 2026-12-05 (sweep) — linkedin cohort connect lane landed; PR deck clear
+
+- cu130-slim #3068 merged (f35ba0e5): funnel cohort connect lane for the
+  linkedin_only human_gate cohort — CRM leads (Espo newsletter
+  subscribers) outrank cold search for the daily invite budget, with
+  worked-stamps (linkedin_invite_at / linkedin_url_missing) draining the
+  brain cohort. Sweeper pushed the missing coverage: real unit tests for
+  _stamp_cohort (meta merge + touch + gone-row + dead-DB swallow),
+  _register_cohort_invite (upsert + _mark_invited + failure swallow),
+  _cohort_targets limit/zero-limit branches, and the cohort send-loop
+  edges (transport-error skip, budget-break, NO_RECIPIENT stamp,
+  unhandled-code log) — cleared the 99.0% line gate that was failing at
+  98.95%.
+- cu130-slim #3067 closed as superseded: identical feature minus the
+  coverage tests, plus a fastapi pin downgrade (>=0.130.0,<0.170.0 ->
+  >=0.115.0,<0.130.0) that resolved starlette 0.52.1 with 10 open CVEs.
+- cloudless.gr #2564 merged (gemini-2.5-flash-lite repin); #2563 closed
+  as the redundant twin once #2564 landed.
+- devoptimizer: no open PRs.
