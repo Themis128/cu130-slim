@@ -6164,3 +6164,21 @@ across all three repos. human: DOCKERHUB_USERNAME / DOCKERHUB_TOKEN repo
 secrets on cu130-slim are missing/empty — every Trivy image-scan + SBOM
 job fails at docker/login-action "Username and password required";
 non-gating today but restores itself only via repo-secret update.
+
+
+## 2026-12-05 — leftover sweep (cloudless.gr gh-aw + PR treadmill)
+
+cloudless.gr #1955 (agentic workflows 401s): upgrade to AWF 0.29.22 did
+NOT fix it. Artifact evidence proved `ANTHROPIC_API_KEY` dead upstream
+(api.anthropic.com `invalid x-api-key` on every /v1/models fetch; every
+green conclusion was continue-on-error masking — detection included).
+Shipped the credential-free lane: `copilot/` provider + literal model
+pins via `copilot-requests: write`/`github.token` (PRs #2550-2552).
+All Claude-on-Copilot models then 502'd `capi_server_error` — Copilot
+AI Model Providers is in a multi-day incident (Dec 2-4); engine:copilot
++ gpt-5.3-codex probe (#2553, activity-report) hit the same outage.
+Single remaining gate is owner-side: rotate ANTHROPIC_API_KEY → revert
+copilot/ prefix to `model: sonnet`. Full chain commented on #1955.
+cu130-slim: #3056 (dependabot) merged on its own auto-merge; #3058
+(.gitignore stray-pnpm-lock guard) confirmed merged. Zero open PRs in
+all three repos.
