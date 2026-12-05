@@ -51,6 +51,20 @@ session logs out. `scripts/fb_session_heal.py` closes that loop:
 - Reuses an existing facebook.com CDP tab when present — fresh FB tabs
   take ~60-90s before Runtime.evaluate responds on this RAM-tight host;
   the script polls for eval liveness instead of fixed sleeps.
+- **Renderer stalls ≠ dead tabs (root cause of the 2026-12-05
+  session-clobber incident)**: under host RAM pressure the feed's main
+  thread blocks `Runtime.evaluate` for 80s+ while tiny evals still land
+  in gaps. Probing via evals alone misread the live session as logged
+  out and cookie-heal clobbered fresh `c_user`/`xs` with the stored set
+  — twice in one night. `probe_state` is now browser-level first:
+  `Storage.getCookies` + the `/json` target URL are answered by the
+  browser process and immune to renderer stalls; the DOM eval is
+  best-effort enrichment (`dom: ok|stalled` in `status`). Tab liveness
+  (`_wait_cmd_live`) also uses Storage.getCookies, so stalled renderers
+  are kept, not replaced; `Target.activateTarget` still runs before
+  attach to wake Memory-Saver'd tabs. Total probe failure
+  (`eval-failed`) defers the heal — it can never inject over a
+  possibly-live session again.
 - Cookie jar: ~/.local/state/fb-debug-session/ (outside repo, 0600).
 - Cron: */30 `heal` (flock-guarded). Companion to ig_fb_session_heal.py
   which covers the facebook-browser-SIDECAR session — this one covers
