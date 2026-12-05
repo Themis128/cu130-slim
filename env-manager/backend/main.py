@@ -9,7 +9,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 
-app = FastAPI(title="Env Manager API", version="1.0.0")
+app = FastAPI(
+    title="Env Manager API",
+    version="1.0.0",
+    # fastapi 0.13x+ auto-telemetry calls opentelemetry get_logger positionally,
+    # which otel-api >= 1.4x rejects (keyword-only) — every request 500s.
+    # env-manager needs no telemetry; disable the broken path explicitly.
+    telemetry={"tracing": False, "metrics": False, "logs": False, "operation_spans": False},
+)
 
 # CORS for frontend
 app.add_middleware(
