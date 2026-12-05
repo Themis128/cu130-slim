@@ -25,9 +25,16 @@ Env overrides: `TG_CH_CRITICAL/OPS/INTEL/DIGEST` (in repo `.env`, `-100`-prefixe
 Per-cluster routing (2026-12-05): `_cluster()` resolves `ALERT_CLUSTER` env, else
 hostname (`box*`→cluster-box, `omv*`/`pi*`→cluster-pi, else cluster-ws). Two
 surfaces split by it:
-- **Telegram**: `TG_CH_<CLUSTER>` env (e.g. `TG_CH_CLUSTER_BOX=-100…`) overrides
-  the severity chat; unset → severity fallback keeps working. Channels must be
-  user-created + bot made admin (bots cannot create channels).
+- **Telegram**: `TG_CH_<CLUSTER>` env overrides the severity chat; unset →
+  severity fallback keeps working. Live channels (created 2026-12-05, private
+  broadcast, bot is scoped admin post/edit/invite/pin, owner = the
+  `~/.local/share/telegram-archive/archive.session` user):
+  `TG_CH_CLUSTER_BOX=-1005906372899`, `TG_CH_CLUSTER_PI=-1005972047385`,
+  `TG_CH_CLUSTER_WS=-1005698594516` — set in repo `.env`, omv's
+  `~/cu130-slim/.env` shim, and box1's `/etc/wmbox-watch.env`.
+  Bots cannot create channels — user session created these via Telethon
+  `channels.CreateChannelRequest` + `EditAdminRequest` (see
+  `telegram-channel-ops`); verified end-to-end per-cluster delivery.
 - **ntfy**: topic = `NTFY_ALERT_TOPIC` env, else `cloudless-<cluster>` — the
   `alert-relay` ntfy user has write on `cloudless-cluster-*` (wildcard grant).
   urllib UA is Cloudflare-403'd — sends use a browser UA.
