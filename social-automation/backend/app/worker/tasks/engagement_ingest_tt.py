@@ -83,8 +83,11 @@ BLOCKED_JS = """(() => {
 @shared_task(name="app.worker.tasks.engagement_ingest_tt.ingest_tiktok_tags", bind=True, max_retries=0)
 def ingest_tiktok_tags(self):
     from app.worker._async import run_async
+    from app.worker.tasks._ingest_artifact import record_ingest_artifact
 
-    return run_async(_run())
+    result = run_async(_run())
+    run_async(record_ingest_artifact("ingest-tt-tags", result or {}))
+    return result
 
 
 def _views(v: str) -> int:

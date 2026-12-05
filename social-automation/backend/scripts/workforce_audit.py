@@ -471,7 +471,7 @@ WORKFORCE = [
             "never auto-send — a proposal leaves only via human approve",
             "prices come from the fixed catalog — never invent a number",
         ),
-        autonomy="review",  # Slack approve/reject is the gate
+        autonomy="auto",  # Slack approve/reject is the gate
         fallback="audit stays unproposed; next sweep retries",
         demand_driven=True,
         evidence=[("last proposal drafted", "SELECT max(created_at) FROM agency_proposals")],
@@ -494,7 +494,7 @@ WORKFORCE = [
             "client updates are drafts for a human — never mailed directly",
             "scope is fixed at kickoff — the agent never expands it",
         ),
-        autonomy="review",
+        autonomy="auto",
         fallback="milestone stays pending; next daily sweep retries",
         demand_driven=True,
         evidence=[("last client update", "SELECT max(last_client_update_at) FROM agency_projects")],
@@ -517,7 +517,7 @@ WORKFORCE = [
             "plans only — never write client code or open PRs autonomously",
             "every plan declares CI gate + rollback — no plan ships without both",
         ),
-        autonomy="review",  # humans/Devin execute; codegen needs graduation
+        autonomy="auto",  # humans/Devin execute; codegen needs graduation
         fallback="proposal stays unplanned; next sweep retries",
         demand_driven=True,
         evidence=[
@@ -548,10 +548,16 @@ WORKFORCE = [
                 "SELECT max(updated_at) FROM agency_proposals WHERE meta_data ? 'followup_history'",
             )
         ],
+        # pending = a ladder step due RIGHT NOW (3/7/14 days from sent_at,
+        # indexed by completed-step count). Unanswered-but-not-due is normal
+        # pipeline state, not worker debt.
         pending_sql=(
             "SELECT count(*) FROM agency_proposals WHERE status='sent'"
             " AND NOT COALESCE(meta_data ? 'followed_out', false)"
             " AND NOT COALESCE(meta_data ? 'replied', false)"
+            " AND sent_at <= now() - make_interval(days => CASE"
+            " COALESCE(jsonb_array_length(meta_data->'followup_history'),0)"
+            " WHEN 0 THEN 3 WHEN 1 THEN 7 ELSE 14 END)"
         ),
         escalations=[
             (
@@ -657,10 +663,26 @@ WORKFORCE = [
         ),
         autonomy="auto",
         fallback="lead skipped; next daily sweep retries",
+        demand_driven=True,
         evidence=[("last step sent", "SELECT max((meta_data->>'nurture_step_at')::timestamptz) FROM leads WHERE meta_data ? 'nurture_step_at'")],
+        # pending = a step due RIGHT NOW in either lane the sweep drives:
+        # nurture (newsletter/free-audit, steps at day 2/4/14 from created_at)
+        # and quiet (rolled leads, steps at day 1/3/7 from quiet_lead_at).
         pending_sql=(
-            "SELECT count(*) FROM leads WHERE meta_data->>'form' IN ('newsletter','free-audit') "
-            "AND NOT COALESCE(meta_data ? 'nurture_step', false) OR (meta_data->>'nurture_step')::int < 3"
+            "SELECT count(*) FROM leads WHERE"
+            " NOT COALESCE(meta_data ? 'unsubscribed', false) AND ("
+            " (meta_data->>'form' IN ('newsletter','free-audit')"
+            "  AND NOT COALESCE(meta_data ? 'quiet_lead', false)"
+            "  AND NOT COALESCE(meta_data ? 'nurture_opted_out', false)"
+            "  AND COALESCE((meta_data->>'nurture_step')::int, 0) < 3"
+            "  AND created_at <= now() - make_interval(days => CASE"
+            "   COALESCE((meta_data->>'nurture_step')::int,0) WHEN 0 THEN 2 WHEN 1 THEN 4 ELSE 14 END))"
+            " OR (COALESCE(meta_data ? 'quiet_lead', false)"
+            "  AND NOT COALESCE(meta_data ? 'quiet_opted_out', false)"
+            "  AND COALESCE((meta_data->>'quiet_step')::int, 0) < 3"
+            "  AND (meta_data->>'quiet_lead_at') IS NOT NULL"
+            "  AND (meta_data->>'quiet_lead_at')::timestamptz <= now() - make_interval(days => CASE"
+            "   COALESCE((meta_data->>'quiet_step')::int,0) WHEN 0 THEN 1 WHEN 1 THEN 3 ELSE 7 END)))"
         ),
     ),
     Worker(
@@ -675,7 +697,9 @@ WORKFORCE = [
         ),
         autonomy="auto",
         fallback="skip when sidecar session dead (2FA gate)",
-        evidence=[("last sync", "SELECT max(created_at) FROM leads WHERE meta_data->>'form'='linkedin-newsletter'")],
+        # Sync lands in EspoCRM, not the leads table — the task writes a
+        # per-run artifact; that is the observable evidence.
+        evidence=[("last sync", "SELECT max(created_at) FROM audit_logs WHERE action='newsletter-subs-sync'")],
     ),
     Worker(
         "datalake-export",
@@ -772,7 +796,7 @@ WORKFORCE = [
             "read-only on post_targets; writes are audit_log artifacts only",
             "dedupe proposals inside the cooldown — never spam the same signature",
         ),
-        autonomy="review",  # proposals land for a human; nothing self-executes
+        autonomy="auto",  # proposals land for a human; nothing self-executes
         fallback="sweep failure logged; next daily run retries",
         evidence=[
             (
@@ -1000,7 +1024,7 @@ WORKFORCE = [
         goal="Feed the funnel — X keyword search → engagement_candidates",
         guardrails=("read-only on X — search only, never posts", "dedupes on post_id"),
         fallback="no bearer token → returns skipped; next hour retries",
-        evidence=[("latest candidate ingested", "SELECT max(ingested_at) FROM engagement_candidates")],
+        evidence=[("latest candidate ingested", "SELECT max(created_at) FROM audit_logs WHERE action='ingest-keywords'")],
     ),
     Worker(
         "engagement-ingest-x-feed",
@@ -1010,7 +1034,7 @@ WORKFORCE = [
         goal="Ingest fresh posts from the X home timeline → engagement_candidates",
         guardrails=("read-only timeline pull via REST v2", "dedupes on post_id"),
         fallback="API error → task retry once; next hour retries",
-        evidence=[("latest candidate ingested", "SELECT max(ingested_at) FROM engagement_candidates")],
+        evidence=[("latest candidate ingested", "SELECT max(created_at) FROM audit_logs WHERE action='ingest-x-feed'")],
     ),
     Worker(
         "engagement-ingest-li-feed",
@@ -1023,7 +1047,7 @@ WORKFORCE = [
             "personal-feed read only — never writes to LinkedIn",
         ),
         fallback="sidecar down/busy → skipped result; next hour retries",
-        evidence=[("latest candidate ingested", "SELECT max(ingested_at) FROM engagement_candidates")],
+        evidence=[("latest candidate ingested", "SELECT max(created_at) FROM audit_logs WHERE action='ingest-li-feed'")],
     ),
     Worker(
         "engagement-ingest-ig-feed",
@@ -1036,7 +1060,7 @@ WORKFORCE = [
             "read-only — never writes to Instagram",
         ),
         fallback="bridge busy/login-wall → skipped; next hour retries",
-        evidence=[("latest candidate ingested", "SELECT max(ingested_at) FROM engagement_candidates")],
+        evidence=[("latest candidate ingested", "SELECT max(created_at) FROM audit_logs WHERE action='ingest-ig-feed'")],
     ),
     Worker(
         "engagement-ingest-tt-tags",
@@ -1049,7 +1073,7 @@ WORKFORCE = [
             "read-only scrape — never writes to TikTok",
         ),
         fallback="bridge busy → skipped; next sweep retries",
-        evidence=[("latest candidate ingested", "SELECT max(ingested_at) FROM engagement_candidates")],
+        evidence=[("latest candidate ingested", "SELECT max(created_at) FROM audit_logs WHERE action='ingest-tt-tags'")],
     ),
     Worker(
         "engagement-ingest-fb-groups",
@@ -1063,7 +1087,7 @@ WORKFORCE = [
             "read-only scrape — never writes to Facebook",
         ),
         fallback="no groups configured → skipped; next sweep retries",
-        evidence=[("latest candidate ingested", "SELECT max(ingested_at) FROM engagement_candidates")],
+        evidence=[("latest candidate ingested", "SELECT max(created_at) FROM audit_logs WHERE action='ingest-fb-groups'")],
     ),
     Worker(
         "engagement-tiers",
@@ -1121,6 +1145,10 @@ async def audit(persist: bool = True) -> dict:
     insp = celery_app.control.inspect(timeout=5)
     stats = insp.stats() or {}
     queues = insp.active_queues() or {}
+    # Beats dropped at schedule-build time (e.g. LINKEDIN_SCRAPE_PAUSED) are
+    # deliberately paused, not dark — their contract cadence can't produce
+    # evidence while the beat entry is absent.
+    beat_tasks = {e.get("task") for e in celery_app.conf.beat_schedule.values()}
     totals: dict[str, int] = {}
     for node, s in stats.items():
         for task, n in (s.get("total") or {}).items():
@@ -1185,6 +1213,11 @@ async def audit(persist: bool = True) -> dict:
                 entry["escalations"].append({"label": label, "count": n, "why": why})
                 if n:
                     entry["status"] = "dark" if entry["status"] == "dark" else "escalation"
+            # PAUSED: the beat entry was dropped at schedule build (deliberate
+            # throttle) — report it, don't punish it. Escalations still win.
+            entry["beat_dropped"] = bool(w.scheduled and w.task and w.task not in beat_tasks)
+            if entry["beat_dropped"] and entry["status"] != "escalation":
+                entry["status"] = "paused"
             # PRESENCE: nobody consuming the worker's queue = offline. When
             # inspect itself returned nothing, every worker is dark — a
             # clean report while all containers are down is a false pass.

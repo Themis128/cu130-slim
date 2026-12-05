@@ -33,6 +33,10 @@ settings = get_settings()
 
 UPLOAD_DIR = os.environ.get("UPLOAD_DIR", "/app/uploads")
 _CHECK_KEY = "storage_integrity"
+# Unreferenced missing objects get this many days before a terminal
+# "written_off" stamp — long enough for an fsbridge recovery window,
+# short enough that permanently-gone bytes stop re-flagging.
+_WRITE_OFF_DAYS = 7
 _BACKEND_ORDER = (StorageBackend.r2, StorageBackend.minio, StorageBackend.local)
 _PROBE_CONCURRENCY = 8
 
@@ -203,6 +207,11 @@ async def inspect_and_repair_asset(asset: MediaAsset, *, referenced: bool) -> di
     """
     now = datetime.now(UTC).isoformat()
     previous = _integrity_meta(asset)
+    if previous.get("status") == "written_off":
+        # Terminal state — object is gone, unreferenced, and past the
+        # write-off window. Skip re-probing so dead assets don't re-flag
+        # every sweep.
+        return {"asset_id": str(asset.id), "filename": asset.filename, "referenced": referenced, "status": "written_off"}
     source, declared = await _find_asset_source(asset)
     meta = dict(asset.meta_data or {})
     integrity = dict(previous)
@@ -263,6 +272,18 @@ async def inspect_and_repair_asset(asset: MediaAsset, *, referenced: bool) -> di
     else:
         status = "size_mismatch" if declared.status == "size_mismatch" else "missing"
         first_unresolved = previous.get("status") != status or not previous.get("alerted_at")
+        if status == "missing" and not referenced and previous.get("missing_since"):
+            # Terminal write-off: unreferenced object gone for longer than
+            # the window — stop escalating it, the bytes aren't coming back.
+            try:
+                since = datetime.fromisoformat(str(previous["missing_since"]))
+                if since.tzinfo is None:
+                    since = since.replace(tzinfo=UTC)
+                if (datetime.now(UTC) - since).days >= _WRITE_OFF_DAYS:
+                    status = "written_off"
+                    first_unresolved = False
+            except (TypeError, ValueError):
+                pass
         integrity.update(
             {
                 "status": status,
