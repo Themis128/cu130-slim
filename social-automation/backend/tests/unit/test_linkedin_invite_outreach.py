@@ -1134,19 +1134,52 @@ async def test_cohort_pending_and_connected_stamped_terminal(monkeypatch):
     assert regs[1]["mark_invited"] is False
 
 
+# ── cohort lane edge branches ─────────────────────────────────────────
+
+
 @pytest.mark.asyncio
-async def test_stamp_cohort_merges_meta_and_touch(monkeypatch):
+async def test_cohort_targets_zero_limit_short_circuits():
+    """Zero/negative budget → no scan, no Espo calls, empty list."""
+    assert await SIO._cohort_targets(set(), 0) == []
+    assert await SIO._cohort_targets({"x"}, -1) == []
+
+
+@pytest.mark.asyncio
+async def test_cohort_targets_respects_limit(monkeypatch):
+    """The limit cap breaks the scan — later resolvable leads wait for
+    the next run instead of over-spending the daily budget."""
+    rows = [
+        ("p1", "e1", "Ann Lee"),
+        ("p2", "e2", "Bob Ray"),
+    ]
+    _session(monkeypatch, _TDB([rows]))
+
+    import app.services.espocrm_client as espo
+
+    async def _espo_get(path):
+        lead_id = path.rsplit("/", 1)[-1]
+        return {"description": f"sub\nhttps://www.linkedin.com/in/{lead_id}/"}
+
+    monkeypatch.setattr(espo, "espo_get", _espo_get)
+    monkeypatch.setattr(SIO, "_stamp_cohort", lambda *a, **k: _coro(None))
+
+    targets = await SIO._cohort_targets(set(), 1)
+    assert targets == [{"person_id": "p1", "slug": "e1", "name": "Ann Lee"}]
+
+
+@pytest.mark.asyncio
+async def test_stamp_cohort_merges_metadata_and_touch(monkeypatch):
+    """Real stamp: the meta_data patch merges in place, and touch=True
+    records the connect request as the person's latest LinkedIn touch."""
     row = SimpleNamespace(
-        meta_data={"existing": 1},
-        touch_count=0,
+        meta_data={"keep": 1},
+        touch_count=2,
         last_touch_at=None,
         last_touch_channel=None,
     )
+    commits = []
 
-    class _GetDB:
-        def __init__(self):
-            self.commits = 0
-
+    class _Sess:
         async def __aenter__(self):
             return self
 
@@ -1154,223 +1187,183 @@ async def test_stamp_cohort_merges_meta_and_touch(monkeypatch):
             return False
 
         async def get(self, model, pid):
-            return row
+            return row if pid == "p1" else None
 
         async def commit(self):
-            self.commits += 1
+            commits.append(1)
 
-    import app.db.session as SESSION
+    import app.db.session as DBS
 
-    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _GetDB())
-    await SIO._stamp_cohort("p1", {"linkedin_invite_at": "2026-12-05T00:00:00+00:00"}, touch=True)
-    assert row.meta_data == {"existing": 1, "linkedin_invite_at": "2026-12-05T00:00:00+00:00"}
-    assert row.touch_count == 1
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _Sess())
+    await SIO._stamp_cohort("p1", {"linkedin_invite_at": "x"}, touch=True)
+    assert row.meta_data == {"keep": 1, "linkedin_invite_at": "x"}
+    assert row.touch_count == 3
     assert row.last_touch_channel == "linkedin"
     assert row.last_touch_at is not None
+    assert commits == [1]
 
-    # db failure is swallowed — stamping must never break a send loop
-    class _BoomDB(_GetDB):
-        async def get(self, model, pid):
-            raise RuntimeError("db down")
 
-    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _BoomDB())
-    await SIO._stamp_cohort("p2", {"x": 1})  # no raise
+@pytest.mark.asyncio
+async def test_stamp_cohort_missing_row_and_db_error(monkeypatch):
+    """A vanished person is a silent no-op; a dead DB is a warning, never
+    a crash — the send loop must not die on stamp bookkeeping."""
+    import app.db.session as DBS
 
-    # missing person row → early return, no write
-    class _NoneDB(_GetDB):
+    class _NoneSess:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
         async def get(self, model, pid):
             return None
 
-    monkeypatch.setattr(SESSION, "async_session_maker", lambda: _NoneDB())
-    await SIO._stamp_cohort("ghost", {"x": 1})  # no raise
+        async def commit(self):
+            pass
+
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _NoneSess())
+    await SIO._stamp_cohort("ghost", {"a": 1})
+
+    class _Boom:
+        async def __aenter__(self):
+            raise RuntimeError("db down")
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _Boom())
+    await SIO._stamp_cohort("p1", {"a": 1}, touch=True)
 
 
 @pytest.mark.asyncio
 async def test_register_cohort_invite_upserts_and_marks(monkeypatch):
-    import app.services.engagement as eng
+    """Real registration: the cohort invitee becomes a LinkedinProspect
+    tagged newsletter_cohort, then invited_at is stamped by handle."""
+    import app.db.session as DBS
+    import app.services.engagement as ENG
 
+    upserted = {}
     marked = []
 
-    async def _upsert(name, headline, degree, db, **kw):
+    async def _upsert(name, headline, degree, db, profile_slug="", geo="", extra_signals=None):
+        upserted.update(
+            {
+                "name": name,
+                "degree": degree,
+                "profile_slug": profile_slug,
+                "extra_signals": extra_signals,
+            }
+        )
         return {"handle": "jane doe"}
 
     async def _mark(handle, plain=False):
         marked.append((handle, plain))
 
-    monkeypatch.setattr(eng, "upsert_linkedin_prospect", _upsert)
+    monkeypatch.setattr(ENG, "upsert_linkedin_prospect", _upsert)
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _TACM(_TDB()))
     monkeypatch.setattr(SIO, "_mark_invited", _mark)
-    _session(monkeypatch, _TDB([]))
 
-    await SIO._register_cohort_invite({"slug": "jane-doe", "name": "Jane Doe"}, plain=True)
-    assert marked == [("jane doe", True)]
+    await SIO._register_cohort_invite(
+        {"person_id": "p1", "slug": "jane-doe", "name": "Jane Doe"}, degree="1st"
+    )
+    assert upserted["profile_slug"] == "jane-doe"
+    assert upserted["extra_signals"] == {
+        "source": "newsletter_cohort",
+        "cohort": "linkedin_only",
+    }
+    assert marked == [("jane doe", False)]
 
-    # already-connected path registers but never marks invited
-    marked.clear()
-    await SIO._register_cohort_invite({"slug": "jane-doe", "name": "Jane Doe"}, degree="1st", mark_invited=False)
-    assert marked == []
 
-    # registration failure is swallowed
+@pytest.mark.asyncio
+async def test_register_cohort_invite_failure_swallowed(monkeypatch):
+    """A registration DB failure is logged, not raised — the invite
+    already went out; losing bookkeeping must not break the lane."""
+    import app.db.session as DBS
+    import app.services.engagement as ENG
+
     async def _boom(*a, **k):
-        raise RuntimeError("espo/db down")
+        raise RuntimeError("db down")
 
-    monkeypatch.setattr(eng, "upsert_linkedin_prospect", _boom)
-    await SIO._register_cohort_invite({"slug": "x", "name": "X"})  # no raise
-
-
-@pytest.mark.asyncio
-async def test_cohort_targets_zero_limit_and_scan_cap(monkeypatch):
-    assert await SIO._cohort_targets(set(), 0) == []
-
-    rows = [(f"p{i}", f"e{i}", f"P{i}") for i in range(3)]
-    _session(monkeypatch, _TDB([rows]))
-
-    import app.services.espocrm_client as espo
-
-    async def _espo_get(path):
-        return {"description": f"https://www.linkedin.com/in/slug-{path.rsplit('/', 1)[-1]}/"}
-
-    monkeypatch.setattr(espo, "espo_get", _espo_get)
-
-    stamps = []
-
-    async def _stamp(person_id, patch, *, touch=False):
-        stamps.append(person_id)
-
-    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
-
-    # limit=1 → second row hits the targets>=limit break before resolving
-    targets = await SIO._cohort_targets(set(), 1)
-    assert len(targets) == 1
-    assert targets[0]["slug"] == "slug-e0"
+    monkeypatch.setattr(ENG, "upsert_linkedin_prospect", _boom)
+    monkeypatch.setattr(DBS, "async_session_maker", lambda: _TACM(_TDB()))
+    await SIO._register_cohort_invite({"person_id": "p1", "slug": "ghost", "name": ""})
 
 
 @pytest.mark.asyncio
-async def test_cohort_send_budget_break(monkeypatch):
-    calls, _ = _patch_common(monkeypatch, connect={"invited": True})
+async def test_cohort_transport_error_and_budget_break(monkeypatch):
+    """A transport error on /connect is logged and skipped; when the
+    daily budget fills mid-cohort the loop breaks before probing more
+    leads."""
+    results = iter([RuntimeError("boom"), {"invited": True}])
+
+    def _connect(payload):
+        r = next(results)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    calls, _ = _patch_common(monkeypatch, scrape=[], connect=_connect)
 
     async def _cohort(sent_set, limit):
         return [
-            {"person_id": "p1", "slug": "s-one", "name": "One"},
-            {"person_id": "p2", "slug": "s-two", "name": "Two"},
+            {"person_id": "p0", "slug": "bad-slug", "name": "Bad"},
+            {"person_id": "p1", "slug": "good-slug", "name": "Good"},
+            {"person_id": "p2", "slug": "never-slug", "name": "Never"},
         ]
-
-    async def _reg(t, **kw):
-        pass
-
-    async def _stamp(pid, patch, *, touch=False):
-        pass
-
-    monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
-    monkeypatch.setattr(SIO, "_register_cohort_invite", _reg)
-    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
-
-    res = await SIO.send_profile_invites(1)
-    # count=1: first invite fills the budget, the rest break early
-    assert res["sent"] == ["s-one"]
-    assert len(calls["connect"]) == 1
-
-
-@pytest.mark.asyncio
-async def test_cohort_send_error_branches(monkeypatch):
-    calls, _ = _patch_common(monkeypatch)
-    stamps = []
-
-    async def _cohort(sent_set, limit):
-        return [
-            {"person_id": "p1", "slug": "s-one", "name": "One"},
-            {"person_id": "p2", "slug": "s-two", "name": "Two"},
-            {"person_id": "p3", "slug": "s-three", "name": "Three"},
-            {"person_id": "p4", "slug": "s-four", "name": "Four"},
-        ]
-
-    results = iter(
-        [
-            {"invited": True},
-            RuntimeError("transport down"),
-            {"code": "NO_RECIPIENT"},
-            {"error": "odd failure"},
-        ]
-    )
-
-    async def _post(path, payload, timeout=90.0, allow_error=False):
-        if path == "/connect":
-            calls["connect"].append(payload)
-            r = next(results)
-            if isinstance(r, Exception):
-                raise r
-            return r
-        return {}
-
-    async def _stamp(pid, patch, *, touch=False):
-        stamps.append((pid, patch))
-
-    async def _reg(t, **kw):
-        pass
-
-    monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
-    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
-    monkeypatch.setattr(SIO, "_register_cohort_invite", _reg)
-    monkeypatch.setattr(SIO, "_post", _post)
-
-    res = await SIO.send_profile_invites(4)
-    assert res["sent"] == ["s-one"]
-    assert res["attempted"] == 4
-    assert len(calls["connect"]) == 4
-    # NO_RECIPIENT marks the person unreachable; the odd failure is not stamped
-    url_missing = [pid for pid, patch in stamps if patch.get("linkedin_url_missing")]
-    assert url_missing == ["p3"]
-
-
-@pytest.mark.asyncio
-async def test_cohort_scan_failure_and_already_connected(monkeypatch):
-    calls, _ = _patch_common(monkeypatch)
-
-    # cohort scan raising must not break the run — warm/cold lanes continue
-    async def _boom_cohort(sent_set, limit):
-        raise RuntimeError("db gone")
-
-    monkeypatch.setattr(SIO, "_cohort_targets", _boom_cohort)
-    res = await SIO.send_profile_invites(1)
-    assert res["status"] != "rate_limited"
-
-    # already_connected + PENDING + RATE_LIMITED branches
-    async def _cohort(sent_set, limit):
-        return [
-            {"person_id": "p1", "slug": "s-one", "name": "One"},
-            {"person_id": "p2", "slug": "s-two", "name": "Two"},
-            {"person_id": "p3", "slug": "s-three", "name": "Three"},
-        ]
-
-    results = iter(
-        [
-            {"already_connected": True, "degree": "1st"},
-            {"code": "PENDING"},
-            {"code": "RATE_LIMITED"},
-        ]
-    )
-
-    async def _post(path, payload, timeout=90.0, allow_error=False):
-        if path == "/connect":
-            calls["connect"].append(payload)
-            return next(results)
-        return {}
 
     regs = []
 
     async def _reg(t, **kw):
-        regs.append((t["slug"], kw))
-
-    async def _stamp(pid, patch, *, touch=False):
-        pass
+        regs.append(t["slug"])
 
     monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
-    monkeypatch.setattr(SIO, "_post", _post)
+    monkeypatch.setattr(SIO, "_stamp_cohort", lambda *a, **k: _coro(None))
     monkeypatch.setattr(SIO, "_register_cohort_invite", _reg)
+
+    res = await SIO.send_profile_invites(1)
+    assert res["sent"] == ["good-slug"]
+    assert len(calls["connect"]) == 2  # third lead never probed — budget break
+    assert regs == ["good-slug"]
+
+
+@pytest.mark.asyncio
+async def test_cohort_no_recipient_stamps_url_missing(monkeypatch):
+    """NO_RECIPIENT is terminal for a lead: stamped url_missing so the
+    scanner stops re-offering it, and never retried this run."""
+    calls, _ = _patch_common(monkeypatch, scrape=[], connect={"code": "NO_RECIPIENT"})
+    stamps = []
+
+    async def _cohort(sent_set, limit):
+        return [{"person_id": "p1", "slug": "dead-slug", "name": "Dead"}]
+
+    async def _stamp(pid, patch, *, touch=False):
+        stamps.append({"pid": pid, "patch": patch, "touch": touch})
+
+    monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
     monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
 
     res = await SIO.send_profile_invites(3)
-    assert res["status"] == "rate_limited"
-    assert res["cohort_targets"] == 3
-    # already_connected registers without mark_invited; PENDING registers normally
-    assert regs[0] == ("s-one", {"degree": "1st", "mark_invited": False})
-    assert regs[1][0] == "s-two"
+    assert res["sent"] == []
+    assert stamps == [{"pid": "p1", "patch": {"linkedin_url_missing": True}, "touch": False}]
+
+
+@pytest.mark.asyncio
+async def test_cohort_unhandled_code_logs_not_sent(monkeypatch):
+    """An unrecognised /connect code is logged and the lead left
+    unstamped for a retry on the next run."""
+    calls, _ = _patch_common(monkeypatch, scrape=[], connect={"code": "WEIRD"})
+    stamps = []
+
+    async def _cohort(sent_set, limit):
+        return [{"person_id": "p1", "slug": "odd-slug", "name": "Odd"}]
+
+    async def _stamp(pid, patch, *, touch=False):
+        stamps.append(patch)
+
+    monkeypatch.setattr(SIO, "_cohort_targets", _cohort)
+    monkeypatch.setattr(SIO, "_stamp_cohort", _stamp)
+
+    res = await SIO.send_profile_invites(3)
+    assert res["sent"] == []
+    assert stamps == []
