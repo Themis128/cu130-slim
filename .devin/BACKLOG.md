@@ -6238,3 +6238,32 @@ the cloudless.gr repo secret and the whole gh-aw fleet migrated to the
 - cloudless.gr #2564 merged (gemini-2.5-flash-lite repin); #2563 closed
   as the redundant twin once #2564 landed.
 - devoptimizer: no open PRs.
+## 2026-12-05 (ops) — alert triage: archive fetch, deploy-watch, RAM, account drift
+
+- LinkedIn archive fetch rc=137: the SIGKILL was the documented transient
+  (host-RAM defer lane already suppresses it); the real cause was that no
+  archive was pending — the download page showed "Request archive".
+  Selected the larger-data-archive option + clicked Request via the live
+  sidecar session (linkedin-browser-sidecar:9225); page now says ready in
+  ~24h and the */45 cron will capture it automatically into
+  ~/backups/linkedin/ + Connections.csv to Windows Downloads. Caveat:
+  Dec-2026 exports drop connection emails/companies/titles.
+- master-deploy-watch divergence: auto-recovered at 16:15Z (deploy
+  worktree switched back to master, ff to 879545b94, deployed healthy,
+  7 celery nodes); verified HEAD == origin/master. No action needed.
+- host-gates RAM (WSL avail 4.2GB, recur=7): linkedin-browser-sidecar was
+  at 94% of its 2GiB cap; session persists in named volume so restart is
+  safe. Restarted sidecar + metabase -> WSL avail 3489->5151MB, sidecar
+  healthy with logged_in=True.
+- Account drift (IG 1784146302250300 live-active but DB revoked, recur=3):
+  account_truth.py showed 2 UNDERSTATED rows — that IG plus
+  facebook/Themistoklis Baltzakis (db=expired, live=active). Promoted both
+  via the app's session layer incl. the db_router D1 mirror; re-run shows
+  16/16 MATCH.
+- Root cause fix #3072: nothing promoted revoked->active even with a
+  provably-working token — reconcile refuses by design and session checks
+  only restored expired rows, so a transient 401 dark-flagged an account
+  forever. instagram_session_check + linkedin_session_check restore paths
+  now accept (expired, revoked); new tests
+  test_restore_revoked_to_active + test_alive_cookies_and_restore_revoked
+  (58/58 pass, ruff clean, merged 17:13Z).
