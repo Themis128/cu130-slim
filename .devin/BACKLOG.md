@@ -6267,3 +6267,29 @@ the cloudless.gr repo secret and the whole gh-aw fleet migrated to the
   now accept (expired, revoked); new tests
   test_restore_revoked_to_active + test_alive_cookies_and_restore_revoked
   (58/58 pass, ruff clean, merged 17:13Z).
+## 2026-12-05 (ops, late) — tiktok drift + reconcile promotion-gap fix
+
+- account_truth re-run after the earlier IG/FB heal surfaced a second
+  UNDERSTATED row: tiktok "Cloudless | Managed Cloud" db=revoked /
+  live=active. Root cause wider than #3072: account_status_reconcile
+  defers ALL promotion to "session health", but only instagram +
+  linkedin have a *_session_check lane — every other platform had no
+  owner, so any transient 401 wrote revoked and stayed dark forever
+  (the recurring credential_expired critical class).
+- PR #3074 merged (17:41Z): reconcile now defers only for
+  _SESSION_HEALTH_OWNED={instagram,linkedin}; for all other platforms a
+  probe-active row promotes through the normal drift path (status write
+  + D1 mirror). New test test_understated_non_session_platform_promotes;
+  36/36 reconcile tests pass, ruff clean.
+- Row state after triage: both Managed Cloud tiktok rows active (live
+  probe); the legacy cloudless.gr tiktok row set to expired (token dead
+  since 2026-11-04, refresh_token present — token_refresh lane owns its
+  recovery). account_truth: 16/16 MATCH.
+- host RAM recurrence: linkedin-browser-sidecar regrows to its 2GiB cap
+  within ~1h of restart and self-OOMs, SIGKILLing sibling docker-execs
+  (the archive cron's rc=137s). Added daily 04:15 restart cron — session
+  persists in named volume, verified safe. host_gates_check still owns
+  alerting; this just keeps WSL headroom.
+- LinkedIn archive: request placed 16:40Z (larger archive, ~24h); */45
+  cron keeps hitting rc=1/rc=137 until it's ready — expected, will
+  auto-capture.
