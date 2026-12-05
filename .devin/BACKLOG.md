@@ -6129,3 +6129,16 @@ registered + VERIFIED this session (PIN in secret store
 - [ ] **info:** Cursor cloud-agent automations paused on the $200 spend
   cap — auto-resume 2026-12-05 unless the cap is raised at
   cursor.com/dashboard/spending. No action if resume is acceptable.
+
+## 2026-12-05 — PR sweep session
+
+Swept all three repos (cu130-slim, cloudless.gr, devoptimizer). Only open
+PR was #3053 (exec-digest-v3-funnel-sections): its `test` job failed at
+the mypy step — `_funnel_pipeline_rows` returned SQLAlchemy
+`Sequence[Row]` where the signature declares
+`tuple[list, list, Any, list, list]`. Pushed fix `4923baf` materializing
+the row sequences with `list()` via the git-objects API (local git ops
+were blocked this session); required checks went green and the armed
+SQUASH auto-merge landed the PR at 03:34 UTC. `codecov/patch` stays
+advisory-red (93.61% vs 99.01% target) — not a merge blocker. No
+unresolved review threads; cloudless.gr and devoptimizer had no open PRs.
