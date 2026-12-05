@@ -261,6 +261,11 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         FunnelPerson.linkedin_reachable.is_(True),
         FunnelPerson.first_seen_at < now - timedelta(days=14),
         *consent_clean,
+        # Worked-stamped persons leave the queue: linkedin_invite_at = the
+        # connect lane sent/pending/connected them; linkedin_url_missing =
+        # no profile link exists, so no lane can ever reach them.
+        FunnelPerson.meta_data["linkedin_invite_at"].astext.is_(None),
+        FunnelPerson.meta_data["linkedin_url_missing"].astext.is_(None),
     )
     queues["booking_silent"] = await _persons_cohort(
         "booking_silent",
@@ -638,7 +643,10 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
             BrainDecision(
                 kind="content_seed",
                 cohort="content_gap",
-                instruction=(f"{c.persons} new leads but zero posts published in 7d — seed a funnel-aware content brief into company_brain."),
+                instruction=(
+                    f"{c.persons} new leads but zero posts published in 7d — "
+                    "seed a funnel-aware content brief into company_brain."
+                ),
                 target_count=c.persons,
                 priority=48,
                 reason=f"{c.persons} lead_new persons, 0 posts published in 7d",
@@ -848,11 +856,15 @@ async def _dispatch_content_seed(db: Any, team_id: Any) -> dict[str, Any]:
     """
     from app.services import company_brain
 
-    stage_rows = (await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))).all()
+    stage_rows = (
+        await db.execute(select(FunnelPerson.stage, func.count()).where(FunnelPerson.team_id == team_id).group_by(FunnelPerson.stage))
+    ).all()
     counts = {(s.value if hasattr(s, "value") else str(s)): int(c) for s, c in stage_rows}
     total = sum(counts.values())
 
-    latest = (await db.execute(select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id))).scalar()
+    latest = (
+        await db.execute(select(func.max(FunnelStageSnapshot.snapshot_date)).where(FunnelStageSnapshot.team_id == team_id))
+    ).scalar()
     conv: dict[str, float] = {}
     if latest:
         conv = {
@@ -875,7 +887,10 @@ async def _dispatch_content_seed(db: Any, team_id: Any) -> dict[str, Any]:
         lines.append(f"- {stage}: {n}")
     if weakest:
         lines.append(f"Weakest measured link: {weakest[0]} (conv_from_prev={weakest[1]:.2f}).")
-    lines.append("Priority angles: free-audit CTA content, lead-magnet follow-up, proof/outcome posts — the funnel has demand but no fresh content feeding it.")
+    lines.append(
+        "Priority angles: free-audit CTA content, lead-magnet follow-up, "
+        "proof/outcome posts — the funnel has demand but no fresh content feeding it."
+    )
     brief = "\n".join(lines)
     await company_brain.remember(
         team_id,
@@ -1140,7 +1155,11 @@ async def _llm_adjust_decisions(db: Any, team_id: Any, snap: FunnelSnapshot, dec
 
         from app.services.inference import call_inference
 
-        snap_text = f"stage_counts={snap.stage_counts} queues={ {k: v.persons for k, v in snap.queues.items()} } score_counts={snap.score_counts}"
+        snap_text = (
+            f"stage_counts={snap.stage_counts} "
+            f"queues={ {k: v.persons for k, v in snap.queues.items()} } "
+            f"score_counts={snap.score_counts}"
+        )
         candidates = "\n".join(f"{i}|{d.kind}|{d.cohort}|{d.instruction}|{d.reason}" for i, d in enumerate(decisions))
         prompt = _LLM_TEXT_PROMPT.format(snapshot=snap_text, candidates=candidates)
         resp = await asyncio.wait_for(
