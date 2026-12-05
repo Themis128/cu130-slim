@@ -159,14 +159,14 @@ def _write_env_token(token: str) -> bool:
         out: list[str] = []
         dirty = False
         for line in lines:
-            if line.startswith("SLACK_BOT_TOKEN="):
-                new = f"SLACK_BOT_TOKEN={token}"
+            if line.startswith("SLACK_USER_TOKEN="):
+                new = f"SLACK_USER_TOKEN={token}"
                 dirty = dirty or line != new
                 out.append(new)
             else:
                 out.append(line)
-        if not any(ln.startswith("SLACK_BOT_TOKEN=") for ln in lines):
-            out.append(f"SLACK_BOT_TOKEN={token}")
+        if not any(ln.startswith("SLACK_USER_TOKEN=") for ln in lines):
+            out.append(f"SLACK_USER_TOKEN={token}")
             dirty = True
         if dirty:
             env.write_text("\n".join(out) + "\n")
@@ -189,7 +189,14 @@ def _push_token_to_infisical(token: str) -> None:
         with tempfile.NamedTemporaryFile(
             "w", suffix=".env", prefix="slack-token-", delete=False
         ) as f:
-            f.write(f"SLACK_BOT_TOKEN={token}\n")
+            bot = next(
+                (ln.split("=", 1)[1] for ln in ENV_FILE.read_text().splitlines()
+                 if ln.startswith("SLACK_BOT_TOKEN=")),
+                "",
+            )
+            f.write(f"SLACK_USER_TOKEN={token}\n")
+            if bot:
+                f.write(f"SLACK_BOT_TOKEN={bot}\n")
             tmp = f.name
         r = subprocess.run(
             ["python3", INFISICAL_SYNC, "push", tmp, "--overwrite"],
