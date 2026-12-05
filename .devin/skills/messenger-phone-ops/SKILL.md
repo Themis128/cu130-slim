@@ -81,3 +81,4 @@ Observed strings map to code lanes (full map:
 - `messenger-ops` — the lane architecture, webhooks, bot config
 - `phone-net-ops` — Tailscale/PMTU/doze triage for phone connectivity
 - `phone-ui-automation` — ADB/uiautomator golden rules and pre-flight
+> ADB lane note (2026-12-05): `:5555` is dead — wireless debugging uses rotating TLS ports paired over tailnet. Canonical pair/connect flow: `phone-adb-ops` (+ global `phone-ui-automation`).

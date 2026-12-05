@@ -103,3 +103,4 @@ expires unseen (observed live: dialog on screen, `no-dialog` logged).
 `not-allowlisted` refusal), extracts the device string, applies the
 same allowlist/deny gates, and taps Yes. Missing device text skips
 silently (fail-safe, no alert spam); dedupe key is per-device-per-hour.
+> ADB lane note (2026-12-05): `:5555` is dead — wireless debugging uses rotating TLS ports paired over tailnet. Canonical pair/connect flow: `phone-adb-ops` (+ global `phone-ui-automation`).

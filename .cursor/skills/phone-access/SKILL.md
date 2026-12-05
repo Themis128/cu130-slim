@@ -36,3 +36,12 @@ Fixes the three failure classes from the WebView drives:
 - every adb call retries vsock drops
 
 CLI: `screen.py texts|find "x"|tap "x"|type "x"|wait "x"|tapxy x y|dump`
+
+- Wireless-debugging TLS lane over tailnet verified 2026-12-05: scan
+  `100.84.31.85` for open TCP ports when mDNS is unavailable (it never crosses
+  tailscale), `adb pair` with the fresh dialog code (regenerates each open),
+  `adb connect` to the adbd port under Wireless debugging → "IP address & Port".
+  Sometimes the pairing port itself becomes adbd after pairing. Full detail in
+  `phone-adb-ops` + the `phone-ui-automation` global skill.
+- Installed app inventory + per-service config state lives in the global
+  `phone-apps-ops` skill (`~/.config/devin/skills/phone-apps-ops/SKILL.md`).

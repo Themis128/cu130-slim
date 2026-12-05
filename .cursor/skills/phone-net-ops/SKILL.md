@@ -65,3 +65,4 @@ grep pkg=<pkg>` on the phone to prove delivery.
 - Never trust UI text for state that has a system source of truth
   (`ip route`, `dumpsys`) — the Tailscale "Disable/Enable" button label
   flips but the route table is the verdict.
+> ADB lane note (2026-12-05): `:5555` is dead — wireless debugging uses rotating TLS ports paired over tailnet. Canonical pair/connect flow: `phone-adb-ops` (+ global `phone-ui-automation`).
