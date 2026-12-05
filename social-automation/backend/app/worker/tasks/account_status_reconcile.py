@@ -143,6 +143,15 @@ async def _probe(platform: str, account_id: str, token: str, meta: dict | None) 
         return "inconclusive"
 
 
+# Platforms whose return to active is owned by a dedicated
+# session-health lane (the *_session_check tasks restore
+# expired/revoked rows once a live session probe passes). For
+# every other platform the reconcile probe is itself the authoritative
+# publish-lane credential, so a probe-active row promotes here instead
+# of staying dark (the 2026-12-05 tiktok revoked row had no owner).
+_SESSION_HEALTH_OWNED = {"instagram", "linkedin"}
+
+
 def _has_web_publish_lane(platform: str, meta: dict | None) -> bool:
     """Instagram rows publishing via the browser ``web_rupload`` lane carry a
     sessionid cookie set, not a Graph token — the Graph probe reports
@@ -183,7 +192,7 @@ async def _reconcile() -> dict[str, int]:
             counts[new_status] += 1
             acc.meta_data = {**(acc.meta_data or {}), "last_verified_at": now.isoformat(), "token_probe_status": new_status}
             if acc.status != new_status:
-                if new_status == "active" and acc.status in ("expired", "revoked"):
+                if new_status == "active" and acc.status in ("expired", "revoked") and acc.platform in _SESSION_HEALTH_OWNED:
                     logger.info("token OK but not promoting %s %s — session health owns %s", acc.platform, acc.username, acc.status)
                     # UNDERSTATED drift is invisible otherwise: the token works
                     # but every publish lane filters on status='active', so the
