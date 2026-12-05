@@ -6,7 +6,7 @@ contract used by the shared delivery/dedupe path.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
@@ -82,6 +82,8 @@ async def test_build_exec_digest_truth(monkeypatch):
                     ("threads", None, pid2, datetime.now(UTC), "smoke test"),
                 ]
             ),
+            # publish rollup — (last-3h count, last-7d count)
+            _Result(rows=[(2, 9)]),
             # session 2 — failed/skipped targets, failed posts, stale, queue
             _Result(
                 rows=[
@@ -102,8 +104,14 @@ async def test_build_exec_digest_truth(monkeypatch):
             # review queue — draft proposals, pending funnel decisions
             _Result(rows=[]),
             _Result(rows=[]),
-            # session 5 — non-active accounts, ad spend
-            _Result(rows=[("threads", "cloudless.gr", "revoked"), ("instagram", "cloudless.gr", "disabled")]),
+            # session 5 — non-active accounts (4-tuple w/ updated_at), healed, ad spend
+            _Result(
+                rows=[
+                    ("threads", "cloudless.gr", "revoked", datetime.now(UTC) - timedelta(days=1)),
+                    ("instagram", "cloudless.gr", "disabled", datetime.now(UTC) - timedelta(days=30)),
+                ]
+            ),
+            _Result(rows=[("instagram", 2)]),  # sessions healed in window
             _Result(one=(17.0, 0, 42)),
         ],
     )
@@ -112,7 +120,7 @@ async def test_build_exec_digest_truth(monkeypatch):
     monkeypatch.setattr(
         EX,
         "_espo_count",
-        AsyncMock(side_effect=[{"(unset)": 0}, {"Qualification": 1}]),
+        AsyncMock(side_effect=[{"(unset)": 0}, {"Qualification": 1}, {"website": 30}]),
     )
     monkeypatch.setattr(
         IBX,
@@ -154,10 +162,19 @@ async def test_build_exec_digest_truth(monkeypatch):
     assert "website 18" in text
     assert "linkedin: 4" in text or "linkedin 4" in text
 
-    # exceptions + verification
-    assert "revoked" in text and "disabled" in text
+    # exceptions + verification — recent death shown, old death collapsed
+    assert "revoked" in text
+    assert "+1 long-dead rows unchanged" in text
     assert "€17.00" in text
     assert "3 reported, 2 verified" in text
+
+    # new sections — verdict up front, deltas, humanized failure, recovery
+    assert "BOTTOM LINE" in text.upper()
+    assert "ACTION" in report.subject
+    assert "context: 2 in last 3h · 9 in 7d" in text
+    assert "48 leads in 7d" in text
+    assert "inbox-draft cap" in text or "sessions healed" in text
+    assert "RECOVERY" in text.upper()
 
     # subject carries the true counts
     assert "3 published" in report.subject and "2 failed" in report.subject and "18 leads" in report.subject
@@ -169,6 +186,7 @@ async def test_build_exec_digest_clean_window(monkeypatch):
         monkeypatch,
         [
             _Result(rows=[]),  # no publishes
+            _Result(rows=[(0, 0)]),  # publish rollup
             _Result(rows=[]),  # no failed/skipped
             _Result(rows=[]),  # no failed posts
             _Result(scalar=0),  # no stale locks
@@ -179,6 +197,7 @@ async def test_build_exec_digest_clean_window(monkeypatch):
             _Result(rows=[]),  # draft proposals
             _Result(rows=[]),  # pending funnel decisions
             _Result(rows=[]),  # dead accounts
+            _Result(rows=[]),  # healed sessions
             _Result(one=(None, None, None)),  # ad spend
         ],
     )
@@ -194,6 +213,7 @@ async def test_build_exec_digest_clean_window(monkeypatch):
     assert "clean window" in text
     assert "0 published" in report.subject
     assert "AWAITING YOUR REVIEW" not in text.upper()
+    assert "BOTTOM LINE" in text.upper() and "· OK" in report.subject
 
 
 @pytest.mark.asyncio
@@ -205,6 +225,7 @@ async def test_build_exec_digest_inbox_failures_nonfatal(monkeypatch):
         monkeypatch,
         [
             _Result(rows=[]),  # no publishes
+            _Result(rows=[(0, 0)]),  # publish rollup
             _Result(rows=[]),  # no failed/skipped
             _Result(rows=[]),  # no failed posts
             _Result(scalar=0),  # no stale locks
@@ -215,6 +236,7 @@ async def test_build_exec_digest_inbox_failures_nonfatal(monkeypatch):
             _Result(rows=[]),  # draft proposals
             _Result(rows=[]),  # pending funnel decisions
             _Result(rows=[]),  # dead accounts
+            _Result(rows=[]),  # healed sessions
             _Result(one=(None, None, None)),  # ad spend
         ],
     )
@@ -234,6 +256,7 @@ async def test_build_exec_digest_review_queue(monkeypatch):
         monkeypatch,
         [
             _Result(rows=[]),  # no publishes
+            _Result(rows=[(0, 0)]),  # publish rollup
             _Result(rows=[]),  # no failed/skipped
             _Result(rows=[]),  # no failed posts
             _Result(scalar=0),  # no stale locks
@@ -255,6 +278,7 @@ async def test_build_exec_digest_review_queue(monkeypatch):
             ),
             _Result(rows=[("human_gate", "proposal_stuck", 2)]),  # pending decisions
             _Result(rows=[]),  # dead accounts
+            _Result(rows=[]),  # healed sessions
             _Result(one=(None, None, None)),  # ad spend
         ],
     )
@@ -268,3 +292,44 @@ async def test_build_exec_digest_review_queue(monkeypatch):
     assert "1 proposal(s) in draft" in text
     assert "Alex Christopoulos-Panoutsos (€2800–5600)" in text
     assert "1 funnel decision(s) awaiting approval: human_gate (proposal_stuck×2)" in text
+
+
+@pytest.mark.asyncio
+async def test_build_exec_digest_failures_no_recent_publishes(monkeypatch):
+    """Failures + zero publishes + nothing in last 3h → ACTION verdict,
+    recovery warning, and the humanized-failure fallback path."""
+    _patch_db(
+        monkeypatch,
+        [
+            _Result(rows=[]),  # no publishes
+            _Result(rows=[(0, 0)]),  # publish rollup — nothing in 3h or 7d
+            _Result(
+                rows=[
+                    ("failed", "instagram", "video render failed: comfyui 400"),
+                    ("failed", "tiktok", "spam_risk_too_many_pending_share"),
+                ]
+            ),
+            _Result(rows=[]),  # no failed posts
+            _Result(scalar=0),  # no stale locks
+            _Result(rows=[]),  # empty queue
+            _Result(rows=[]),  # consult
+            _Result(rows=[]),  # bookings
+            _Result(rows=[]),  # team ids
+            _Result(rows=[]),  # draft proposals
+            _Result(rows=[]),  # pending funnel decisions
+            _Result(rows=[]),  # dead accounts
+            _Result(rows=[]),  # healed sessions
+            _Result(one=(None, None, None)),  # ad spend
+        ],
+    )
+    monkeypatch.setattr(EX, "_social_leads_by_source", AsyncMock(return_value={}))
+    monkeypatch.setattr(EX, "_espo_count", AsyncMock(return_value={}))
+    monkeypatch.setattr(IBX, "whatsapp_frt_stats", AsyncMock(return_value={}))
+
+    report = await EX.build_exec_digest()
+    text = report.to_text()
+    assert "ACTION" in report.subject
+    assert "NO POSTS PUBLISHED" in text.upper()
+    assert "nothing published in the last 3h" in text
+    assert "comfyui 400" in text  # unmatched error falls through to raw sig
+    assert "inbox-draft cap" in text  # known signature maps to human cause + action
