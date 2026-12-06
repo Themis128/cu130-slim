@@ -837,17 +837,19 @@ def test_ensure_funnel_cta_stamps_existing_url():
 
 def test_ensure_funnel_cta_appends_audit_line():
     from app.services.monetization_executor import _ensure_funnel_cta
+    from app.services.utm import _CTA_LINES_AUDIT
 
     out = _ensure_funnel_cta("plain copy no link", "linkedin")
-    assert "Book your free 30-minute cloud audit" in out
+    assert any(line in out for line in _CTA_LINES_AUDIT)
     assert "utm_source=linkedin" in out
 
 
 def test_ensure_funnel_cta_appends_plans_line():
     from app.services.monetization_executor import _ensure_funnel_cta
+    from app.services.utm import _CTA_LINES_PRICING
 
     out = _ensure_funnel_cta("plain copy no link", "twitter")
-    assert "See the plans + starter kits" in out
+    assert any(line in out for line in _CTA_LINES_PRICING)
     assert "utm_source=twitter" in out
 
 
