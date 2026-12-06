@@ -150,6 +150,7 @@ def _proposal(**kw):
         audit_id=None,
         sent_at=None,
         approved_at=None,
+        updated_at=None,
     )
     base.update(kw)
     return SimpleNamespace(**base)
@@ -374,6 +375,23 @@ async def test_approvals_index_flags_overflow(monkeypatch):
     await P.refresh_approvals_index(_DB(props))
     content = fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"]
     assert "more open" in content and "newest 25" in content
+
+
+@pytest.mark.asyncio
+async def test_approvals_index_renders_recent_decisions(monkeypatch):
+    _nextcloud_settings(monkeypatch)
+    page = {"uniqueId": "i", "layout": {"rows": [{"widgets": [{"type": "text", "content": "x"}]}]}}
+    fake = _http(monkeypatch, gets=[_Resp(200, {"uniqueId": "i"}), _Resp(200, page)])
+    from datetime import datetime
+
+    open_prop = _proposal()
+    sent = _proposal(status=AgencyProposalStatus.sent, sent_at=datetime(2026, 12, 6, 14, 47))
+    rejected = _proposal(status=AgencyProposalStatus.rejected, recipient_name="Spam Co", updated_at=datetime(2026, 12, 6, 16, 22))
+    await P.refresh_approvals_index(_DB([open_prop], [sent, rejected]))
+    content = fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"]
+    assert "## Recent decisions" in content
+    assert "**Client Co** — €800–€1200 · **SENT** 2026-12-06 14:47 UTC" in content
+    assert "**Spam Co** — €800–€1200 · **REJECTED** 2026-12-06 16:22 UTC" in content
 
 
 @pytest.mark.asyncio
