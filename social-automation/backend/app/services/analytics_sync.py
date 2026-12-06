@@ -962,6 +962,49 @@ async def _persist_snapshot(
     result.snapshots.append(platform_post_id)
 
 
+async def _carry_forward_marker(
+    db: AsyncSession,
+    account: SocialAccount,
+    platform_post_id: str,
+    note: str,
+) -> MetricBundle:
+    """Note-only marker that carries the last known counters forward.
+
+    Used when a platform refuses further reads (quota/credits): the marker
+    transitions the post's latest-row note without zeroing the metrics the
+    insights engine reads from latest-per-post rows.
+    """
+    row = (
+        await db.execute(
+            select(
+                PostAnalyticsSnapshot.impressions,
+                PostAnalyticsSnapshot.clicks,
+                PostAnalyticsSnapshot.likes,
+                PostAnalyticsSnapshot.comments,
+                PostAnalyticsSnapshot.shares,
+                PostAnalyticsSnapshot.reach,
+            )
+            .where(
+                PostAnalyticsSnapshot.social_account_id == account.id,
+                PostAnalyticsSnapshot.platform_post_id == platform_post_id,
+            )
+            .order_by(PostAnalyticsSnapshot.captured_at.desc())
+            .limit(1)
+        )
+    ).first()
+    if not row:
+        return MetricBundle(notes=note)
+    return MetricBundle(
+        impressions=row[0] or 0,
+        clicks=row[1] or 0,
+        likes=row[2] or 0,
+        comments=row[3] or 0,
+        shares=row[4] or 0,
+        reach=row[5] or 0,
+        notes=note,
+    )
+
+
 def _plausible_follower_count(prev: int | None, new: int) -> bool:
     """Reject follower readings that can't be organic.
 
@@ -1585,21 +1628,29 @@ async def sync_twitter_account(
                     metrics = await _fetch_twitter_metrics(client, token, tweet_id)
             if metrics.notes == "quota_exhausted":
                 official_quota = True
-                # Free tier is out of read credits — every remaining call will
-                # 402 identically. Record one data-gap marker and move on.
-                metrics = MetricBundle(notes="quota_exhausted")
-                await _persist_snapshot(
-                    db,
-                    account=account,
-                    post_id=t.post_id,
-                    platform_post_id=tweet_id,
-                    metrics=metrics,
-                    captured_at=captured_at,
-                    source="twitter_api",
-                    result=result,
-                    platform="twitter",
-                )
-                result.skipped += len(targets) - len(covered)
+                # Out of read credits — every remaining call would 402
+                # identically. Transition every target's note with
+                # carry-forward metrics instead: stale error notes must not
+                # linger as latest-per-post rows, and zeroed markers must not
+                # corrupt the analytics the insights engine reads.
+                quota_targets = [(t, tweet_id)]
+                for t2 in targets:
+                    tid2 = (t2.platform_post_id or "").split("/")[-1]
+                    if tid2 and tid2 not in covered:
+                        quota_targets.append((t2, tid2))
+                for qt, qtid in quota_targets:
+                    marker = await _carry_forward_marker(db, account, qtid, "quota_exhausted")
+                    await _persist_snapshot(
+                        db,
+                        account=account,
+                        post_id=qt.post_id,
+                        platform_post_id=qtid,
+                        metrics=marker,
+                        captured_at=captured_at,
+                        source="twitter_api",
+                        result=result,
+                        platform="twitter",
+                    )
                 break
             await _persist_snapshot(
                 db,
