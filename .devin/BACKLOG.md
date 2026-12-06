@@ -6656,3 +6656,47 @@ standalone compose file per the 2026-12-06 topology note.
   caption/overflow assertions updated for the funnel-CTA append.
 - **Docker vsock flap** mid-session — `wsl -t docker-desktop` surgical
   restart restored the daemon (61 containers).
+
+## 2026-12-06 — Meta password rotation fallout + account-truth sweep
+
+- **Meta Account password rotated** (owner-side). All Edge "Personal"-profile
+  surfaces re-verified live via `win-meta-pwa-ops`: Facebook PWA feed OK,
+  Instagram (Store "Beta" = Edge PWA `--app-id=akpamiohjfcnimfljfndmaldlcfphjmp`)
+  switched to **cloudless.gr** after a passkey reconfirm gate, Threads PWA
+  logged in as **t_baltzakis**. New drivers: `meta_form_login.py`,
+  `win_find.py`, `win_ig_inspect.py` in `.devin/skills/win-meta-pwa-ops/scripts/`.
+- **account_truth sweep (live probes)**: 16 MATCH, 1 SUPERSEDED (old revoked
+  IG row). Threads `cloudless.gr` stays `revoked` — meta_data says the
+  Threads profile was deleted platform-side; public `threads.com/@cloudless.gr`
+  now resolves 200 again (recreated or stale note — re-verify before any
+  re-auth attempt; OAuth needs the IG session in the driving browser).
+- **Suspended IG account in chrome-debug-profile (:9330)** — session cookies
+  showed `ds_user_id=36910035385`, matching NEITHER t_baltzakis
+  (`private_api_ds_user_id=259078030`) nor cloudless.gr (`61511170480`).
+  `/accounts/suspended/` demands mobile-number verification. Identify the
+  handle (possibly the `theaifield` profile seen as nav avatar) and decide
+  recover-vs-retire; it poisons every Meta OAuth drive on :9330.
+- **CDP cookie-clearing recipe (:9330)**: browser-level `Storage.deleteCookies`
+  and `Network.deleteCookies` do NOT exist; `Storage.clearDataForOrigin`
+  returns Internal error. Working lane: page-level `Network.enable` +
+  `Network.getAllCookies` + `Network.deleteCookies` per cookie (scripts:
+  `cdp_clear_cookies.py`, `cdp_page_clear.py`, `cdp_ck_cookies.py` in
+  `C:\Users\tbaltzakis\devin-scripts\`).
+- **IG web login on :9330 is a quagmire** — profile-picker one-tap routes
+  through `facebook.com/login/device-based/oidc` (globally erroring, see
+  above); "Use another profile" credential form accepts programmatic fill
+  but synthetic/JS submit bounces to picker; trusted `Input.dispatchMouseEvent`
+  clicked through to the FB OIDC form instead. Not worth more cycles while
+  the OIDC picker is down — retry after Meta fixes it or use the phone lane.
+- **Legacy Chrome IG PWA** (`Chrome._crx_akpamiohjfjfndmaldlcfphjmp`) is on a
+  login wall + reCAPTCHA loop; Chrome's saved `cloudless.gr` password is the
+  pre-rotation one. Form fields not UIA-exposed. Options: manual login once,
+  or uninstall as redundant (Edge app covers IG).
+- **WhatsApp Desktop** stays backlog (owner: "dont care about whatsapp") —
+  phone WhatsApp unregistered (`RegisterPhone`); WABA `can_send_message:
+  BLOCKED` 141006 payment-method missing. Two separate blockers.
+- **Threads @cloudless.gr re-auth attempt** — aborted: profile-deleted row +
+  OIDC outage + suspended IG session in driver browser. Revisit only if the
+  owner wants the Threads brand profile recreated.
+- **Posting-pipeline rule** mirrored to global `~/.config/devin/AGENTS.md`
+  (mandatory, all sessions) — repo copies already had it.
