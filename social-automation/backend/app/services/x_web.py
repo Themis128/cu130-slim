@@ -798,9 +798,9 @@ def _pin_standard_create_tweet(client: Any) -> None:
     ``_split_thread`` already guarantees the weighted fit, and a genuine
     over-limit tweet still comes back as a terminal [186] rejection.
     """
-    http = getattr(client, "http", None)
-    builder = getattr(http, "_builder", None)
-    get_response = getattr(http, "__get_response__", None) if http is not None else None
+    http: Any = getattr(client, "http", None)
+    builder: Any = getattr(http, "_builder", None)
+    get_response: Any = getattr(http, "__get_response__", None) if http is not None else None
     if http is None or builder is None or get_response is None:
         return
 
