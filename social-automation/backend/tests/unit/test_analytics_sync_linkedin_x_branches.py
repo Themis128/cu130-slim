@@ -281,3 +281,56 @@ async def test_x_web_hard_failure_falls_back_to_browser_scrape(_tw, monkeypatch)
     A._scrape_twitter_timeline.assert_awaited_once()
     assert _persisted()["777"].impressions == 10
     assert any("x_web reads failed" in e for e in r.errors)
+
+
+@pytest.mark.asyncio
+async def test_quota_exhausted_marks_every_target_with_carry_forward(_tw, monkeypatch):
+    """Out of read credits: ONE api call happens, then every target gets a
+    quota_exhausted marker so stale error notes don't linger as latest-per-post.
+    Markers carry the last known counters forward — never zeroed — because the
+    insights engine reads metrics from latest rows."""
+    fetch = AsyncMock(return_value=A.MetricBundle(notes="quota_exhausted"))
+    monkeypatch.setattr(A, "_fetch_twitter_metrics", fetch)
+    t1, t2, t3 = _target("1"), _target("2"), _target("3")
+    db = _DB(
+        results=[
+            [t1, t2, t3],
+            [[100, 2, 7, 1, 0, 90]],  # latest row for tweet 1 (impressions, clicks, likes, comments, shares, reach)
+            None,  # tweet 2 has no prior row
+            None,  # tweet 3 has no prior row
+        ]
+    )
+
+    await A.sync_twitter_account(db, _tw_acc(token_expires_at=None))
+
+    fetch.assert_awaited_once()  # credits exhausted → no further per-tweet calls
+    out = _persisted()
+    assert set(out) >= {"1", "2", "3"}
+    assert out["1"].notes == "quota_exhausted"
+    assert (out["1"].impressions, out["1"].likes, out["1"].reach) == (100, 7, 90)
+    assert out["2"].notes == "quota_exhausted" and out["2"].likes == 0
+    assert out["3"].notes == "quota_exhausted"
+
+
+@pytest.mark.asyncio
+async def test_quota_markers_skip_posts_already_synced_this_run(_tw, monkeypatch):
+    """A post that returned real metrics before the quota hit keeps its fresh
+    row — the quota marker only covers the post that hit the 402 and the
+    posts never fetched."""
+    fetch = AsyncMock(
+        side_effect=[
+            A.MetricBundle(likes=5, impressions=500),
+            A.MetricBundle(notes="quota_exhausted"),
+        ]
+    )
+    monkeypatch.setattr(A, "_fetch_twitter_metrics", fetch)
+    t1, t2, t3 = _target("1"), _target("2"), _target("3")
+    db = _DB(results=[[t1, t2, t3], None, None, None])
+
+    await A.sync_twitter_account(db, _tw_acc(token_expires_at=None))
+
+    assert fetch.await_count == 2  # posts 1+2 fetched, post 3 never attempted
+    out = _persisted()
+    assert out["1"].likes == 5 and out["1"].impressions == 500
+    assert out["2"].notes == "quota_exhausted"
+    assert out["3"].notes == "quota_exhausted"
