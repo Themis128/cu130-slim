@@ -24,7 +24,11 @@ OWNED_HOST_SUFFIX = "cloudless.gr"
 # LLM copy occasionally emits the wrong TLD — the brand domain is
 # cloudless.gr only (user directive). Rewrite before tagging so the
 # corrected link still gets UTMs.
-_WRONG_DOMAIN_RE = re.compile(r"(?<![A-Za-z0-9])cloudless\.com\b", re.IGNORECASE)
+# Host-boundary lookahead: reject cloudless.com followed by a domain
+# continuation (.evil.com), userinfo (@), or subdomain glue (-) so only a
+# real cloudless.com host mention is rewritten — CodeQL
+# py/incomplete-url-substring-sanitization.
+_WRONG_DOMAIN_RE = re.compile(r"(?<![A-Za-z0-9])cloudless\.com(?![\w@-]|\.[\w-])", re.IGNORECASE)
 
 # Schemeless owned domains ("cloudless.gr/pricing") are dead text on most
 # platforms — not clickable, invisible to _URL_RE tagging, and missed by the

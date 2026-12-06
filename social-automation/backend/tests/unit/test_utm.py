@@ -77,6 +77,17 @@ def test_fix_owned_domain_links_rewrites_wrong_tld():
     assert fix_owned_domain_links("no domain here") == "no domain here"
 
 
+def test_fix_owned_domain_links_rejects_lookalike_hosts():
+    """cloudless.com must be a real host mention — not a subdomain of an
+    attacker domain, userinfo, or glued suffix (CodeQL host-boundary)."""
+    assert fix_owned_domain_links("https://cloudless.com.evil.com/x") == "https://cloudless.com.evil.com/x"
+    assert fix_owned_domain_links("https://cloudless.com@evil.com/") == "https://cloudless.com@evil.com/"
+    assert fix_owned_domain_links("cloudless.com-foo stays") == "cloudless.com-foo stays"
+    # legitimate mentions still rewrite, incl. sentence-final period
+    assert fix_owned_domain_links("Visit cloudless.com.") == "Visit https://cloudless.gr."
+    assert fix_owned_domain_links("go to cloudless.com/pricing") == "go to https://cloudless.gr/pricing"
+
+
 def test_fix_owned_domain_links_upgrades_schemeless_owned_domains():
     assert fix_owned_domain_links("Plans: cloudless.gr/pricing") == "Plans: https://cloudless.gr/pricing"
     assert fix_owned_domain_links("see social.cloudless.gr/pricing now") == "see https://social.cloudless.gr/pricing now"
