@@ -6850,3 +6850,21 @@ the tweety→twscrape→browser-scrape chain.
 - **Remaining host-side lever** (not code): unload one DMR model (~2GB)
   or `wsl --shutdown` if flaps recur — DMR hosts the NLP provider
   (`ai/llama3.2`) so don't kill it unilaterally.
+
+## 2026-12-06 night — monetization gates audit + TikTok scope degradation
+
+- **gates.json audit** (lake/socialauto-monetization): all `Met` columns
+  correct — nobody near a threshold (closest: FB personal 70/500).
+  Fixed: TikTok `eligible country` rendered `?` though Greece
+  geo-block + Business-ineligible is verified — criteria presets now
+  carry an optional verdict (PR #3148, merged). `monetization_tool.py
+  report` now shares `gather_account_metrics` with the export so the
+  scope guards apply there too (PR #3153).
+- **OPEN — TikTok token scope-degraded** (academic today): active row
+  `ab439e1e` scopes = `{user.info.basic, video.publish, video.upload}` —
+  missing `user.info.stats` + `video.list`, so `user.info`/`video.list`
+  return 401 `scope_not_authorized`; metrics fall back to `—`. The
+  revoked row `dcda73fb` (cloudless.gr) HAS the needed scopes but is
+  retired. If TikTok ever becomes a real lane: re-auth `ab439e1e`
+  (or bind a fresh OAuth) requesting `user.info.stats` + `video.list`;
+  geo-block still makes Creator Rewards unreachable regardless.
