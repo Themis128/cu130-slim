@@ -126,6 +126,25 @@ limited accounts can view shared intranet pages.
   OneDrive 2026-10-15 — canonical copy; `/mnt/c` is NOT required anymore).
 
 
+## Proposal approvals surface (live 2026-12-06)
+
+The agency proposal pipeline (`agency-ops` skill) mirrors every draft to
+IntraVox for owner review:
+
+- Per-proposal pages under `en/approvals` (`proposal-<id8>` slug) — full
+  recipient/subject/price/body + a token-gated decide link while status is
+  draft/approved; decided statuses collapse to status + note. Page uid is
+  stored in `proposal.meta_data["intravox_page_uid"]` so lifecycle
+  transitions update the same page.
+- `approvals-index` page ("Proposal Approvals") — live queue of open
+  drafts with decide links, rebuilt by `refresh_approvals_index()` after
+  every draft/send/reject.
+- Home page links widget + Company → Sales & CRM nav entry point at the
+  index. Internal links MUST use `?page=<uniqueId>` (see routing note
+  below) — `/apps/intravox/pages/en/...` 404s.
+- IntraVox API mutations need `OCS-APIRequest: true` +
+  `Content-Type: application/json` headers or they 412.
+
 ## Internal links & page schema (verified 2026-10-16)
 
 - Internal page links: the SPA is **hash/query routed** — use
