@@ -196,9 +196,14 @@ def seed(user: str) -> int:
     except Exception:
         res = {}
     if res.get("two_factor_required") and not res.get("authenticated"):
-        # TOTP lane — META_TOTP_SECRET is the Accounts-Center authenticator
+        # TOTP lane — prefer the IG-scoped seed captured from the phone's
+        # Accounts Center (2026-12-06); META_TOTP_SECRET is FB-side and
+        # Meta rejects it for Instagram.
         ident = res.get("two_factor_identifier") or ""
-        totp_secret = asyncio.run(secret_store.get("META_TOTP_SECRET"))
+        totp_secret = (
+            asyncio.run(secret_store.get("INSTAGRAM_TOTP_SECRET"))
+            or asyncio.run(secret_store.get("META_TOTP_SECRET"))
+        )
         if not (ident and totp_secret):
             print("two_factor_required but no identifier/TOTP secret — human gate")
             return 3
