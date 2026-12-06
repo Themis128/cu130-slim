@@ -261,3 +261,47 @@ class TestRunSweep:
         stats = await R._run()
         assert stats["skipped_test"] == 1
         hook.assert_not_awaited()
+
+
+class TestRotationWindow:
+    """Starvation fix — every processed row gets ``crm_reconcile_checked_at``
+    stamped so chronic no-ops rotate out of the 100-row window."""
+
+    @pytest.mark.asyncio
+    async def test_processed_leads_get_checked_stamp(self, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        lead = _lead()
+        monkeypatch.setattr(R, "task_session", lambda: _Sess(_fake_db([lead])))
+        monkeypatch.setattr("app.services.espocrm_client.configured", lambda: True)
+        monkeypatch.setattr(R, "_lookup_espo_id", AsyncMock(return_value=None))
+        monkeypatch.setattr("app.services.leads._post_cloudless_leads_webhook", AsyncMock())
+        await R._run()
+        assert "crm_reconcile_checked_at" in lead.meta_data
+
+    @pytest.mark.asyncio
+    async def test_skipped_rows_also_stamped(self, monkeypatch):
+        """Reserved-domain skips must rotate too — else they starve the window."""
+        lead = _lead(email="lead@example.com")
+        monkeypatch.setattr(R, "task_session", lambda: _Sess(_fake_db([lead])))
+        monkeypatch.setattr("app.services.espocrm_client.configured", lambda: True)
+        await R._run()
+        assert "crm_reconcile_checked_at" in lead.meta_data
+
+    @pytest.mark.asyncio
+    async def test_naive_created_at_compares_against_utc_cutoff(self, monkeypatch):
+        """Naive DB datetimes get UTC attached before the freshness compare."""
+        from datetime import UTC, datetime, timedelta
+        from unittest.mock import AsyncMock
+
+        lead = _lead()
+        lead.created_at = (datetime.now(UTC) - timedelta(hours=3)).replace(tzinfo=None)
+        monkeypatch.setattr(R, "task_session", lambda: _Sess(_fake_db([lead])))
+        monkeypatch.setattr("app.services.espocrm_client.configured", lambda: True)
+        monkeypatch.setattr(R, "_lookup_espo_id", AsyncMock(return_value=None))
+        hook = AsyncMock()
+        monkeypatch.setattr("app.services.leads._post_cloudless_leads_webhook", hook)
+        stats = await R._run()
+        assert stats["resync"] == 1
+        assert stats["errors"] == 0
+        hook.assert_awaited_once()

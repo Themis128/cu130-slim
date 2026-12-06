@@ -9,7 +9,7 @@ drop it, so genuinely synced leads drift to "not in CRM" forever (observed:
 
 Per run (capped):
 
-- select leads missing the write-back, oldest first
+- select leads missing the write-back, least-recently-checked first
 - look the email up in EspoCRM (read-only) — found → write the id back
 - not found → re-fire the cloudless leads webhook with ``operation=resync``
   (the webhook performs the upsert AND the write-back on success) — except
@@ -98,12 +98,20 @@ async def _run() -> dict:
         return stats
 
     async with task_session() as db:
+        checked = Lead.meta_data["crm_reconcile_checked_at"].astext
         leads = (
             (
                 await db.execute(
                     select(Lead)
                     .where(Lead.meta_data["espocrm_lead_id"].astext.is_(None))
-                    .order_by(Lead.created_at.asc())
+                    # Permanent no-ops (empty / synthetic placeholder emails) can
+                    # never gain a CRM id — exclude them in SQL so the 100-row
+                    # cap is not burned re-selecting the same cohort every run.
+                    .where(Lead.email.isnot(None), Lead.email != "")
+                    .where(~Lead.email.ilike("%@messenger.local"))
+                    .where(~Lead.email.ilike("%@instagram.local"))
+                    # Rotate the window: never-checked first, then oldest check.
+                    .order_by(checked.is_(None).desc(), checked.asc(), Lead.created_at.asc())
                     .limit(_RUN_CAP)
                 )
             )
@@ -111,10 +119,16 @@ async def _run() -> dict:
             .all()
         )
         stats["candidates"] = len(leads)
-        cutoff = datetime.now(UTC) - _RESYNC_MIN_AGE
+        now = datetime.now(UTC)
+        cutoff = now - _RESYNC_MIN_AGE
 
         for lead in leads:
             try:
+                # Stamp every processed row so the next run's window advances
+                # past chronic no-ops (failing resyncs, deferred rows).
+                md = dict(lead.meta_data or {})
+                md["crm_reconcile_checked_at"] = now.isoformat()
+                lead.meta_data = md
                 email = (lead.email or "").strip().lower()
                 if not email or _is_synthetic_email(email):
                     stats["skipped_synthetic"] += 1
