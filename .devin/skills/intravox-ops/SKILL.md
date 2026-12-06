@@ -128,10 +128,12 @@ limited accounts can view shared intranet pages.
 
 ## Internal links & page schema (verified 2026-10-16)
 
-- Internal page links in `links` widgets use the SPA route
-  `/apps/intravox/pages/en/<path>` (e.g. `en/departments/it`), NOT
-  `/apps/intravox/en/...` — the latter 404s. Page files are
-  `en/<path>/<page-id>.json` in the GroupFolder (`__groupfolders/1/files/`).
+- Internal page links: the SPA is **hash/query routed** — use
+  `/apps/intravox/?page=<uniqueId>` (or `#<uniqueId>`). The
+  `/apps/intravox/pages/en/<path>` pattern 404s on 3.1.2 (verified
+  2026-12-06 — even pre-existing widget links using it are dead).
+  Page files are `en/<path>/<page-id>.json` in the GroupFolder
+  (`__groupfolders/1/files/`).
 - The persisted page object is exactly `{uniqueId, title, language,
   layout}` — there are NO `menu`/`weight`/`tags` fields in IntraVox
   3.1.2. Unknown keys are silently dropped; don't invent metadata fields.
