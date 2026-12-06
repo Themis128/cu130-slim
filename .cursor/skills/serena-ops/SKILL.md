@@ -79,9 +79,13 @@ work in a dedicated worktree (`~/cu130-slim-wt-*`).
 **The server upgraded to multi-session late 2026-12-06** — every tool now
 takes a `session` id from `initial_instructions`. What is safe vs unsafe:
 
-- **Memory tools (`read_memory`/`write_memory`) are session-scoped and
-  SAFE** — writes land in your session's project memory store no matter
-  what other lanes activate (verified on disk).
+- **NOTHING is session-isolated in this build — not even memory tools.**
+  `write_memory` follows the globally-last-activated project exactly like
+  the file tools: proven 2026-12-07 when a memory written with a valid
+  cu130-slim session landed in `cloudless.gr/.serena/memories/`. The
+  `session` param is required-but-not-isolating. **After ANY serena write
+  (memory or file), verify on disk WHERE it actually landed** and move it
+  if it went to a stranger project's store.
 - **File tools (`replace_content`, `create_text_file`, the symbol
   editors) resolve `relative_path` against the GLOBALLY-last-activated
   project, NOT your session's.** Observed live: the root hopped
