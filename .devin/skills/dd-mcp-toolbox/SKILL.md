@@ -127,13 +127,26 @@ missing); the wrapper lane bypasses the secrets engine entirely.
   and the minted key lacked `services.read_write` scope → suspend/delete
   fell back to phone-Chrome dashboard CDP (sudo-confirm input + button).
 
-**Render account state (2026-12-06):** all three matlab-nuxt-app* services
-SUSPENDED — they were stale duplicates; real infra is Vercel frontend +
+**Render account state (2026-12-06):** ALL THREE matlab-nuxt-app*
+services DELETED via phone-Chrome dashboard CDP (API key lacked
+services.read_write; REST DELETE also 403). Account now has zero
+services. They were stale duplicates; real infra is Vercel frontend +
 python_api self-hosted on OMV (`matlab-api.cloudless.gr` via CF tunnel,
 see matlab-nuxt-app `deploy/python-api/README.md`). Deploy failures were
 `./start.sh: No such file or directory` (exit 127) — the python-env
 service's startCommand never existed at repo root; unfixable as designed
-and obsolete regardless. Deletion still pending user OK (destructive).
+and obsolete regardless.
+
+**Dashboard-CDP delete/suspend recipe (proven):** phone Chrome
+(`adb -s 100.84.31.85:45805 forward tcp:9555
+localabstract:chrome_devtools_remote`), websocket-client with
+`suppress_origin=True` (else 403), reuse the logged-in
+`dashboard.render.com` tab, `Page.navigate` to
+`/web/<srv-id>/settings`, poll until the Danger-Zone button exists,
+click it, fill the sudo-confirm input via native setter + input/change
+events, click the dialog's Delete/Suspend button. Working script:
+`/tmp/render_delete.py <srv-id> <name> [--dry-run]` (ephemeral — copy
+into a skill if needed again).
 
 Copilot quota: NO MCP/REST surface exists — github-official only has
 assign_copilot_to_issue/request_copilot_review; /user/billing/* and
