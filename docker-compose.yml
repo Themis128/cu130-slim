@@ -1732,6 +1732,8 @@ services:
       context: ./browser-novnc
       dockerfile: Dockerfile
     container_name: browser-novnc
+    ports:
+      - "127.0.0.1:6085:6080"  # noVNC on host loopback; host 6080 belongs to engagement-browser
     init: true  # browser processes spawn zombies
     networks:
       - backend
