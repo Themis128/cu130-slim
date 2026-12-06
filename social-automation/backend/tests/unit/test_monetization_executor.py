@@ -508,6 +508,11 @@ async def test_tiktok_daily_cap_counts_same_run(monkeypatch):
             MonetizationAction("tiktok", "clip two", "18:00", "video"),
         ],
         "2026-12-04",
+        # Pin both slots to a fixed future Athens day — without it the wall
+        # clock can roll clip one to tomorrow (its 12:00 already passed)
+        # while clip two stays today, splitting the same-run cap check
+        # across days (flaked the ~11:50-17:50 Athens window).
+        target_date=datetime.now(ATHENS).date() + timedelta(days=2),
     )
     assert out[0]["status"] == "drafted"  # video dispatch fails in unit env → draft
     assert out[1]["status"] == "skipped"

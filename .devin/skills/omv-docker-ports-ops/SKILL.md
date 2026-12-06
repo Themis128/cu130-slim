@@ -53,12 +53,20 @@ If MANY ports are stale, `systemctl restart docker` rebuilds everything but rest
 
 ## Tunnel layer (cloudflared-omv)
 
-- Remotely-managed tunnel (TUNNEL_TOKEN); ingress config lives in **Cloudflare dashboard/API**, not local files. Tunnel ID `a474360d-b7a5-4677-9c33-788adaf1f2ed`, routes: cloud→:11000, office→:9980, signal→:8090, push→:7867, matlab-api→:8010, all origin `http://192.168.1.200:<port>`.
-- Update via cloudflare MCP `execute`: `PUT /accounts/{accountId}/cfd_tunnel/{tunnelId}/configurations` with full `config.ingress` array (must include the catch-all `http_status:404` last).
+- Remotely-managed tunnel (TUNNEL_TOKEN); ingress config lives in **Cloudflare dashboard/API**, not local files. Tunnel ID `a474360d-b7a5-4677-9c33-788adaf1f2ed`, routes: cloud→:11000, office→:9980, signal→:8090, push→:7867 all origin `http://192.168.1.200:<port>`; **matlab-api→`http://matlab-python-api:8000`** (container name — see hairpin note below).
+- Update via cloudflare MCP `execute`: `PUT /accounts/{accountId}/cfd_tunnel/{tunnelId}/configurations` with full `config.ingress` array (must include the catch-all `http_status:404` last). Local CF_API_TOKEN in .env lacks tunnel scope — use the MCP.
 - `192.168.1.200` is a secondary IP on omv's eth0 — host-published ports are reachable through it ONLY when the filter ACCEPT rule is fresh.
-- Container-to-container alternative: `docker network connect cloudflared_default <container>` then point ingress at `http://<container>:<port>` — bypasses host iptables entirely (verified working for matlab-python-api:8000).
+- Container-to-container alternative: `docker network connect cloudflared_default <container>` then point ingress at `http://<container>:<port>` — bypasses host iptables entirely.
+
+## Hairpin failure mode (hit 2026-12-06, matlab-api ~hours outage)
+
+If the origin container is attached to `cloudflared_default` (same bridge as cloudflared-omv) AND ingress still points at the host-published port (`192.168.1.200:<port>`), requests die with cloudflared log `Incoming request ended abruptly: context canceled`. Cause: cloudflared's SYN hits PREROUTING DNAT → container IP on the SAME bridge → FORWARD chain → Docker's ACCEPT rule requires `in != <that bridge>` → DROP. Host-local `curl 192.168.1.200:<port>` still returns 200 (OUTPUT path), other hostnames keep working — signature is one dead hostname only.
+
+Diagnose: from a throwaway container on `cloudflared_default` (`docker run --rm --network cloudflared_default redis:7-alpine sh -c "wget …"`), compare the dead port vs a working one — dead times out, working returns.
+
+Fix (chosen): repoint that ingress rule to `http://<container>:<port>` — container-name DNS on the shared bridge, immune to host iptables AND container IP changes. Do NOT `docker network disconnect` as a fix if it's the container's only network.
 
 ## matlab-python-api specifics
 
-- Plain `docker run` container (no compose), `bridge` network, `8000→8010`. Recreated ~daily; the `cloudflared_default` connect does NOT survive recreate — re-run `docker network connect` if ingress is ever repointed to the container name.
+- Plain `docker run` container (no compose), published `8000→8010`, attached to `cloudflared_default` (its only network — ingress points at the container name `matlab-python-api:8000` since 2026-12-06). After each recreate verify `docker inspect matlab-python-api` still shows `cloudflared_default`; if it was recreated on plain `bridge`, re-run `docker network connect cloudflared_default matlab-python-api`.
 - Local check: `curl http://localhost:8010/api/products?limit=1` on omv.
