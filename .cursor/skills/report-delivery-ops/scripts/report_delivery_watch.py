@@ -114,16 +114,9 @@ REPORTS = [
         "resend": ("app.worker.tasks.promo_scan.run_promo_scan",
                    {"send": True}),
     },
-    {
-        "key": "linkedin_ads",
-        "label": "Daily LinkedIn ad report",
-        "kind": "count",
-        "pattern": r"LinkedIn ad report",
-        "expected": 1,
-        "due_hour": 11,
-        "resend": ("app.worker.tasks.linkedin_ads_report.send_linkedin_ads_report",
-                   {}),
-    },
+    # linkedin_ads removed 2026-12-06 — BF 2026 campaign completed 2026-12-03,
+    # final report sent; task now self-skips so the entry only caused false
+    # MISSING alerts. Re-add when a new LinkedIn campaign launches.
     {
         "key": "exec_digest",
         "label": "Morning executive digest",
