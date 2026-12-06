@@ -6603,3 +6603,56 @@ standalone compose file per the 2026-12-06 topology note.
   pending/processing rows; scheduled post_targets pending = Threads
   t_baltzakis 2026-12-06 16:00 UTC + Bluesky cloudless.gr 2026-12-07
   08:00 UTC on active accounts.
+- [ ] **IG cloudless.gr new-session checkpoint (suspension gate)** —
+  every NEW session (web/private-API) for uid 61511170480 hits
+  `/accounts/suspended/` demanding a 6-digit code to +30 697 777 7838.
+  Existing sessions unaffected — phone IG app + Threads app + threads.com
+  web all live as cloudless.gr; Graph business_login lanes probe active.
+  Delivery state (2026-12-06): WhatsApp app NOT installed on the S22+
+  (com.whatsapp sits at setup screen, no w4b) — codes go into the void;
+  SMS lane dead — S22+ inbox has zero messages after 2023-04-17 (SIM/SMS
+  delivery broken at carrier/device level). Untried unblock lanes: (a)
+  install+register WhatsApp on any device for that number, then the
+  checkpoint's default WhatsApp code is readable; (b) checkpoint page has
+  "Update mobile number" — accepts a NEW number and verifies it via SMS
+  OR WhatsApp, so any working number unblocks the gate; (c) private-API
+  `challenge_resolve` auths briefly but the checkpoint re-arms per-call —
+  only the web surface clears it. Web checkpoint tab parked on
+  :9229 (`/accounts/suspended/`, currently on Update-mobile-number step).
+  User 2026-12-06: "dont care about whatsapp add it to backlog" — do not
+  pursue WhatsApp lane unless user revisits.
+- [ ] **Private-API password login** — upstream `needs_upgrade`
+  (instagrapi/aiograpi issue #2971, open): CAA/bloks login returns no
+  session for risk-flagged accounts; `accounts/login/` endpoint dead.
+  Sidecar runs aiograpi 2.1.25 (latest). Only bypass is
+  `login_by_sessionid` — blocked by the checkpoint above.
+- [ ] **Meta device-based OIDC picker outage** —
+  `facebook.com/login/device-based/oidc` errors globally ("Sorry,
+  something went wrong") on both profile cards, all browsers/devices
+  (verified Edge + :9229 + phone Chrome). Moot for Threads (row correctly
+  revoked); relevant again only if a fresh Meta picker is needed.
+  Re-check periodically.
+- [ ] **LinkedIn web restriction** — "unusually high volume of profile
+  data" cooldown until 2026-12-07 00:53 EET; auto-clears, no action.
+- [ ] **S22+ SMS delivery dead** — root cause of the IG checkpoint SMS
+  failure: inbox zero since 2023-04-17; verify SIM/SMS plan or retire
+  the SMS-2FA lane assumption in skills (phone-*-ops, mail-code-fetch).
+
+## 2026-12-06 — proposal copy + scope fixes (PR #3124)
+
+- **iordanakeion.gr proposal SENT** 14:47 UTC via the IntraVox
+  token-gated approval lane — carried the `— cloudless.gr team`
+  signature. Two copy artifacts it exposed are now fixed:
+- **`_action_plan` machine-key leak**: findings without `detail` printed
+  `— seo_desc`, `— geo_jsonld` etc. Detail is now optional-only —
+  check keys never reach customer copy (site_audit.py:180).
+- **Service-tag over-scoping**: `seo_viewport`→serverless and
+  `hdr_*`→cloud bolted €2.2–4.4k of unrelated lines onto a brochure-
+  site audit. Re-tagged to `marketing` (web-presence build covers
+  hardening+viewport); `cloud` keeps only genuine infra findings
+  (http_status/https/ttfb). Same site now scopes marketing+analytics
+  (€1600–3200 vs the over-proposed €3800–7600).
+- **#3119 CTA-fix tests repaired + merged** — telegram
+  caption/overflow assertions updated for the funnel-CTA append.
+- **Docker vsock flap** mid-session — `wsl -t docker-desktop` surgical
+  restart restored the daemon (61 containers).

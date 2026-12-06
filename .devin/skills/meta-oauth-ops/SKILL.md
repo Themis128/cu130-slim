@@ -309,3 +309,18 @@ standing is checked either way.
   operator gate is a different lane — `operator-gate-ops` skill.
 - Never print/persist OAuth codes, tokens, passwords, 2FA or backup codes.
   Credentials via env only.
+
+
+## Passkey reality (2026-12-06)
+
+The owner activated **passkey** on their Meta accounts (FB/IG). Interactive
+login/checkpoint surfaces may now present a passkey-first UI (device biometric
+prompt). Rules for automation:
+
+- Do NOT treat a passkey prompt as a wall — use the fallback link ("Try another
+  way" / "Use password instead") and continue the documented password/OTP lane.
+- The password lane remains valid: the standing rule is the Meta password is
+  NEVER rotated, so password + SMS/email OTP remains the automatable path.
+- On the Galaxy S22+, a passkey prompt is a biometric gate only the user can
+  complete — never block on it; route around it.
+
