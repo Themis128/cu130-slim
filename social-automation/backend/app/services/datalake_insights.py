@@ -649,6 +649,11 @@ async def apply_signals(db: AsyncSession, team_id: UUID) -> dict[str, Any]:
     and is the audit trail for why downstream actions fired.
     """
     signals = await build_signals(db, team_id)
+    import json as _json
+
+    # signals can carry raw UUID/datetime leaves (account/post ids, audit
+    # rows) — JSONB serialization is plain json.dumps, so normalize first.
+    signals = _json.loads(_json.dumps(signals, default=str))
     db.add(
         AnalyticsEvent(
             team_id=team_id,
