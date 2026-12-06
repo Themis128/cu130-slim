@@ -903,6 +903,7 @@ async def _persist_snapshot(
                 PostAnalyticsSnapshot.likes,
                 PostAnalyticsSnapshot.comments,
                 PostAnalyticsSnapshot.shares,
+                PostAnalyticsSnapshot.notes,
             )
             .where(
                 PostAnalyticsSnapshot.social_account_id == account.id,
@@ -914,15 +915,19 @@ async def _persist_snapshot(
             .limit(1)
         )
     ).first()
-    if latest_metrics and tuple(latest_metrics) == (
-        metrics.impressions,
-        metrics.clicks,
-        metrics.likes,
-        metrics.comments,
-        metrics.shares,
-    ):
-        result.skipped += 1
-        return
+    if latest_metrics:
+        latest_tuple = tuple(latest_metrics)
+        same_metrics = latest_tuple[:5] == (
+            metrics.impressions,
+            metrics.clicks,
+            metrics.likes,
+            metrics.comments,
+            metrics.shares,
+        )
+        latest_notes = latest_tuple[5] if len(latest_tuple) > 5 else None
+        if same_metrics and latest_notes == metrics.notes:
+            result.skipped += 1
+            return
     snap = PostAnalyticsSnapshot(
         team_id=account.team_id,
         post_id=post_id,

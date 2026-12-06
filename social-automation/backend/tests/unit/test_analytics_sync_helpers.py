@@ -494,6 +494,17 @@ async def test_persist_snapshot_identical_24h_dedup():
 
 
 @pytest.mark.asyncio
+async def test_persist_snapshot_note_transition_breaks_metric_dedup():
+    prev = (10, 2, 3, 4, 5, "twitter stats HTTP 401")
+    db = _DB(results=[prev])
+    r = _result()
+    m = A.MetricBundle(impressions=10, clicks=2, likes=3, comments=4, shares=5)
+    await A._persist_snapshot(db, account=_account(), post_id=None, platform_post_id="p", metrics=m, captured_at=datetime.now(UTC), source="api", result=r)
+    assert r.synced == 1
+    assert db.added[0].notes is None
+
+
+@pytest.mark.asyncio
 async def test_persist_snapshot_writes_and_counters():
     db = _DB(results=[None, None, None, None, None, None])  # latest + 5 counters
     r = _result()
