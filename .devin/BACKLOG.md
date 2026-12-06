@@ -6384,7 +6384,7 @@ State after the Meta password rotation (see `meta-password-change-ops`):
      (t_baltzakis / cloudless.gr) — partial device recognition exists.
      Mouse-click synthesis on the picker is inert (React/Bloks); the
      scripted lane's mechanics are required.
-   - Credentials available: INSTAGRAM_PASSWORD (IG-native zx12as34),
+   - Credentials available: INSTAGRAM_PASSWORD (IG-native, in secret store),
      META_TOTP_SECRET_IG for 2FA. Account lock is LIFTED — credential
      logins should pass the integrity wall now.
 
@@ -6399,7 +6399,7 @@ State after the Meta password rotation (see `meta-password-change-ops`):
    -> OIDC SSO bridge to threads.com -> drive SocialAuto consent per row
    (mint via meta-oauth-ops/scripts/mint_authorize.sh threads).
    The lock being lifted may simplify: credential login on phone Chrome
-   with zx12as34 + TOTP might now work directly.
+   with the stored IG-native password + TOTP might now work directly.
 
 3. **n8n compose conflict / vestigial runtime defs (repo-root project).**
    Mixed ownership verified: social-postgres + redis belong to cu130-slim

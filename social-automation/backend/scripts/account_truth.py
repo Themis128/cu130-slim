@@ -101,13 +101,16 @@ async def run(platform: str | None) -> dict:
     async with get_session_factory()() as db:
         rows = (await db.execute(select(SocialAccount))).scalars().all()
     accounts = await _collect(rows, platform)
-    # Mirror reconcile's dup-bind rule: a non-active row whose platform
-    # identity is already bound by an `active` sibling is held at `revoked`
-    # on purpose — its stored token may still probe live, so UNDERSTATED is
-    # expected, not drift.
+    # Mirror reconcile's dup-bind rule: a `revoked` row whose platform
+    # identity is already bound by an `active` sibling is a deliberate
+    # tombstone — its stored token may still probe live, so UNDERSTATED is
+    # expected, not drift. `expired` dups are NOT remapped: they stay
+    # token-refresh-eligible and can reactivate into a live dup-bind, so
+    # they still surface as UNDERSTATED until reconcile flips them.
     active_keys = {(r.platform, r.account_id) for r in rows if r.status == "active"}
     for a in accounts:
         if (a["verdict"] == "UNDERSTATED"
+                and a["db_status"] == "revoked"
                 and (a["platform"], a.get("account_id")) in active_keys):
             a["verdict"] = "SUPERSEDED"
     counts: dict[str, int] = {}
