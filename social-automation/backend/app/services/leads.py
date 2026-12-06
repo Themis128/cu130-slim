@@ -117,7 +117,7 @@ def coerce_company_size(value: str | None) -> LeadCompanySize | None:
         return LeadCompanySize.s_6_20
     if n <= 50:
         return LeadCompanySize.s_21_50
-    if n <= 200:
+    if n < 200:
         return LeadCompanySize.s_51_200
     return LeadCompanySize.s_200_plus
 
