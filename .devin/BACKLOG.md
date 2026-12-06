@@ -6802,3 +6802,30 @@ latest-row analytics. Decide: persist markers for all targets with
 carry-forward metrics, or exclude note-only marker rows from insights.
 x_web fallback breaker resets ~22:32 UTC tonight — first real test of
 the tweety→twscrape→browser-scrape chain.
+
+### 2026-12-06 late — threads/tiktok rows resolved + X quota fix (PR #3143)
+
+- **tiktok revoked rows**: verified NOT a platform problem — they are
+  retired duplicate binds of the same open_id as the healthy active
+  account (`retired_reason: duplicate of ab439e1e bind`). Nothing to
+  re-auth; rows correctly stay revoked.
+- **threads cloudless.gr**: profile EXISTS again platform-side
+  (threads.com/@cloudless.gr → 200). Re-auth lane verified open up to
+  the consent screen: minted `/threads/authorize` URL renders consent
+  on the shared bridge with no login wall. BLOCKER: the only live
+  browser sessions act as **t_baltzakis**, and identity-switching to
+  cloudless.gr routes through Meta's device-login OIDC surface which is
+  broken/captcha-gated in every browser lane (settings menu on
+  threads.com carries no switcher either). One-shot owner fix: open the
+  minted URL (`mint_meta_urls.py` inside social-api) in any browser
+  already logged into threads as cloudless.gr — 30 s, no password. The
+  phone lane (phone-web-auth-ops) remains the automation path once
+  wireless ADB returns.
+- **X quota design question — RESOLVED** (PR #3143): quota exhaustion
+  now transitions every target with carry-forward counters in one
+  cycle; zeroed single-marker rows are gone.
+- **X API pricing researched** (2026-12): no subscription any more —
+  pay-per-use credits, no minimum spend. Owned reads (own posts —
+  our analytics case) $0.001/post, repeat reads same UTC day free;
+  posting $0.015/post, $0.20 with a link. First card save + purchase
+  grants $20 free credits. ~$5 covers months of analytics reads.

@@ -25,6 +25,14 @@ Cost when it fires: the next AI call pays a cold model load (~30-60s) or
 falls back to Cloudflare Workers AI. Benefit: prevents the host-starvation
 -> renderer-OOM -> session-death cascade.
 
+Warm-restore (2026-12-06): eviction records the exact resident model set in
+state. When host RAM recovers above RESTORE_MB (6GB, hysteresis vs the 3.5GB
+trip level) for consecutive readings, the guard reloads exactly that set with
+tiny 1-token chat calls and alerts #ops — the fleet returns to its pre-incident
+warm state instead of staying cold for hours. Entries older than 24h are
+dropped (fleet composition may have changed); models no longer pulled are
+skipped; failed reloads stay in state for the next pass.
+
 Cron (user crontab, every 5min):
   */5 * * * * /usr/bin/python3 ~/cu130-slim/.devin/skills/docker-model-runner/scripts/dmr_ram_guard.py >> ~/logs/dmr-ram-guard.log 2>&1
 """
@@ -47,10 +55,14 @@ LOG_FILE = Path.home() / "logs/dmr-ram-guard.log"
 TG_ALERT = Path.home() / "cu130-slim/.devin/skills/telegram-alert-ops/scripts/tg_alert.py"
 
 LOW_MB = 3500          # act below this Windows free-RAM level
+RESTORE_MB = 6000      # warm-restore evicted models only above this
 RAM_FILE_MAX_AGE = 900  # skip pass if shared file older than 15min
 REQUIRED_LOW_STREAK = 2
+REQUIRED_RESTORE_STREAK = 2  # consecutive healthy readings before reload
 COOLDOWN_S = 1200      # 20min between unloads
 UNLOAD_TIMEOUT = 45
+RESTORE_TIMEOUT = 150  # per-model cold load can take 30-60s+
+MAX_RESTORE_AGE_S = 86400  # don't restore models evicted >24h ago
 
 
 def _log(msg: str) -> None:
@@ -88,14 +100,57 @@ def host_ram_mb() -> int | None:
         return None
 
 
-def resident_count() -> int:
+def resident_names() -> list[str] | None:
+    """Names of resident models, [] when none, None when unreachable."""
     raw = dmr_get("/api/ps", timeout=10)
     if not raw:
-        return -1  # unreachable — don't act blind
+        return None
     try:
-        return len(json.loads(raw).get("models", []))
+        return [m.get("name") or m.get("model") or ""
+                for m in json.loads(raw).get("models", [])]
     except Exception:
-        return -1
+        return None
+
+
+def resident_count() -> int:
+    names = resident_names()
+    return -1 if names is None else len(names)
+
+
+def pulled_models() -> set[str]:
+    """Model refs DMR has downloaded — restore candidates must be in here."""
+    raw = dmr_get("/engines/v1/models", timeout=10)
+    if not raw:
+        return set()
+    try:
+        return {m.get("id") or m.get("name") or ""
+                for m in json.loads(raw).get("data", [])}
+    except Exception:
+        return set()
+
+
+def warm_restore(models: list[str]) -> tuple[list[str], list[str]]:
+    """Reload evicted models with a tiny 1-token chat call (DMR loads lazily
+    on first use). Returns (restored, failed). Skips refs no longer pulled."""
+    avail = pulled_models()
+    restored, failed = [], []
+    for m in models:
+        if avail and m not in avail:
+            _log(f"restore skip: {m} no longer pulled")
+            failed.append(m)
+            continue
+        res = dmr_post("/engines/llama.cpp/v1/chat/completions", {
+            "model": m,
+            "messages": [{"role": "user", "content": "hi"}],
+            "max_tokens": 1,
+        }, timeout=RESTORE_TIMEOUT)
+        if res is not None:
+            restored.append(m)
+            _log(f"restored: {m}")
+        else:
+            failed.append(m)
+            _log(f"restore FAILED: {m}")
+    return restored, failed
 
 
 def tg_alert(msg: str) -> None:
@@ -121,7 +176,38 @@ def main() -> int:
         if st.get("low_streak"):
             _log(f"recovered: host RAM {ram}MB >= {LOW_MB}MB")
         st["low_streak"] = 0
-        _save_state(st)
+
+        # Warm-restore: models we evicted stay cold until the next workload
+        # cold-loads them (30-60s latency each, or a CF fallback). Once RAM
+        # is comfortably healthy for consecutive readings, reload exactly
+        # the set this guard evicted — never idle-resident extras.
+        evicted = st.get("evicted_models") or []
+        evicted_at = float(st.get("evicted_at", 0))
+        if evicted and now - evicted_at > MAX_RESTORE_AGE_S:
+            _log(f"dropping stale evicted list ({len(evicted)} models, "
+                 f">{MAX_RESTORE_AGE_S // 3600}h old)")
+            st["evicted_models"] = []
+            evicted = []
+        if evicted and ram >= RESTORE_MB:
+            rstreak = int(st.get("restore_streak", 0)) + 1
+            st["restore_streak"] = rstreak
+            _save_state(st)
+            _log(f"RAM healthy {ram}MB (restore streak "
+                 f"{rstreak}/{REQUIRED_RESTORE_STREAK}, "
+                 f"{len(evicted)} evicted model(s) pending)")
+            if rstreak >= REQUIRED_RESTORE_STREAK:
+                restored, failed = warm_restore(evicted)
+                st["evicted_models"] = failed  # retry only the failures
+                st["restore_streak"] = 0
+                _save_state(st)
+                if restored:
+                    tg_alert(
+                        f"dmr-ram-guard: warm-restored {len(restored)} "
+                        f"model(s) — host RAM back to {ram}MB free")
+        else:
+            if st.get("restore_streak"):
+                st["restore_streak"] = 0
+            _save_state(st)
         return 0
 
     streak = int(st.get("low_streak", 0)) + 1
@@ -136,12 +222,19 @@ def main() -> int:
         _log("low RAM persists but unload cooldown active")
         return 0
 
-    n = resident_count()
+    names = resident_names()
+    n = -1 if names is None else len(names)
     if n <= 0:
         _log(f"low RAM {ram}MB but no resident DMR models (n={n}) — nothing to free")
         st["last_unload"] = now  # don't re-check every tick while empty
         _save_state(st)
         return 0
+
+    # Capture WHAT we evict so the recovery path can warm-restore exactly
+    # the same set — the guard must not leave the fleet permanently cold.
+    st["evicted_models"] = [m for m in names if m]
+    st["evicted_at"] = now
+    _save_state(st)
 
     _log(f"host RAM {ram}MB — unloading {n} resident DMR model(s)")
     res = dmr_post("/engines/unload", {"all": True}, timeout=UNLOAD_TIMEOUT)

@@ -164,14 +164,14 @@ flowchart LR
 
 ## 6. On-device organization (verified 2026-12-06)
 
-### Home screens (4 pages)
+### Home screens (2 pages — final consolidated state 2026-12-06)
 
 | Page | Contents |
 |---|---|
-| 1 | Windows App, weather widget, TikTok Story widget, Gallery, Photos — the media/widgets page |
-| 2 (default) | Work row (Calendar, Outlook, Teams, Power Apps), platform row (Loop, Camera, Planner, **Cloudless** PWA), **Admin** + **IntraVox** PWAs, LinkedIn widget, Google search bar. Dock: Camera, Azure |
+| 1 | Weather widget, photo widget, Gallery, Photos, TikTok Story widget — the media/widgets dashboard |
+| 2 (default) | Row 1: Calendar, Outlook, Teams, Power Apps. Row 2: Loop, Camera, Planner, **Cloudless** PWA. Row 3: **Admin**, **IntraVox** PWAs, **Windows App** (one free col-4 slot). LinkedIn widget, Google search bar. Dock: Camera, Azure |
 
-Pages 3–4 (empty) were deleted 2026-12-06. Note: page ORDER is not the
+All sparse/empty pages deleted. Note: page ORDER is not the
 intuitive one — the dense work page sits to the RIGHT of the widgets page,
 and the "default" flag is independent of position. Never assume numbering;
 identify pages by signature icons. Move to iOS's home shortcut was removed
@@ -240,6 +240,17 @@ that miss their target don't no-op — they mutate layout or wander into apps.
   returns to its grid cell.
 - **Adding apps to a drawer folder**: open folder → "Add apps to folder" →
   search field filters live → tick → Done. Far more reliable than dragging.
+- **Placing an app on home — the zero-risk lane (verified 2026-12-06, session 2)**:
+  drawer → Search bar → type the app name → long-press the result →
+  **"Add to Home"**. One UI drops the icon into the **first free grid slot**
+  automatically — no cross-page drag needed at all. This is the canonical
+  placement mechanism; cross-page drags (below) should be treated as
+  last resort. Removing a home shortcut: long-press → **Remove** — but READ
+  the menu dump before tapping, "Uninstall" sits directly adjacent
+  (menu order verified: Select | Remove | Uninstall).
+- **Deleting a sparse page**: empty it first (Remove + Add-to-Home reshuffle),
+  then edit-mode overview → trash icon. Empty pages do NOT always auto-cull —
+  verified one surviving headless until trashed in overview.
 - **`input draganddrop x1 y1 x2 y2 ms`** does trigger the launcher long-press
   drag when the path is long and mostly-horizontal (≥~500px travel).
 
@@ -288,4 +299,5 @@ cross-page moves.
 |---|---|
 | 2026-12-06 | KeepADB v1.16.0 installed + armed (checksum-verified); `adb tcpip 5555` pinned via USB; triple-redundancy battle-tested; KeepADB icon filed in the Cloudless.gr drawer folder; initial version of this document |
 | 2026-12-06 (2) | Home-screen consolidation session: empty pages 3-4 deleted (4→2); launcher automation mechanics documented in §8b after a live drift incident |
+| 2026-12-06 (3) | Consolidation finished: sparse Windows-App page removed, Windows App re-placed via the zero-risk drawer "Add to Home" lane into the dense page row-3 free slot; home = 2 dense pages; §8b gains the Add-to-Home canonical placement rule |
 | 2026-12-05 | Fleet-app inventory + login dances documented (`phone-apps-ops`); tailnet wireless-debugging lane verified; Pi-hole/URSA/ntfy bindings fixed |
