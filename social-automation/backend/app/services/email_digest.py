@@ -456,31 +456,73 @@ async def send_email_mail_outbound(
                 raise RuntimeError(f"mail-outbound HTTP {resp.status_code}: {resp.text[:200]}")
 
 
-async def send_email(
+SENT_ARCHIVE_HEADER = "X-Cloudless-Sent-Archive"
+
+
+def _addr_domain(addr: str) -> str:
+    return addr.rsplit("@", 1)[-1].strip().lower() if "@" in addr else ""
+
+
+async def _archive_sent_copy(
     *,
+    settings,
     subject: str,
     text_body: str,
-    html_body: str | None = None,
-    to_addrs: list[str] | None = None,
-    attachments: list[dict] | None = None,
-    extra_headers: dict[str, str] | None = None,
-    reply_to: str | None = None,
-    from_name: str | None = None,
-    from_addr: str | None = None,
-    category: str = "ops-alert",
+    html_body: str,
+    to_addrs: list[str],
+    reply_to: str | None,
+    from_name: str | None,
+    from_addr: str | None,
 ) -> None:
-    settings = get_settings()
-    html = html_body or f"<pre>{_html_escape(text_body)}</pre>"
-    provider = (settings.EMAIL_PROVIDER or "local").strip().lower()
+    """Best-effort Sent-folder copy of every outbound customer email.
 
-    # CI/e2e registrations point at non-existent mailboxes — suppress before any
-    # provider is invoked so Postfix doesn't bounce them to the admin inbox.
-    if to_addrs is not None:
-        to_addrs = _filter_suppressed(to_addrs, settings)
-        if not to_addrs:
-            logger.info("send_email suppressed — all recipients match EMAIL_SUPPRESS_ADDR_PATTERNS")
+    Sends a second message to the SMTP_USER Maildir (omv-ha dovecot)
+    carrying SENT_ARCHIVE_HEADER; the mailbox Sieve rule files it into
+    "Sent". Transport-agnostic — covers the mail-outbound worker, CF
+    SMTP and plain SMTP lanes alike. Internal @<own-domain> mail is
+    skipped: it already lands in the same inbox via inbound routing.
+    Never raises — archiving must not break a real send.
+    """
+    try:
+        own_domain = _addr_domain(settings.SMTP_FROM or "")
+        external = [a for a in to_addrs if own_domain and _addr_domain(a) != own_domain]
+        archive_addr = (settings.SMTP_USER or "").strip()
+        if not external or not archive_addr:
             return
+        original_to = ", ".join(to_addrs).replace("\r", " ").replace("\n", " ")[:500]
+        await asyncio.to_thread(
+            send_email_smtp,
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+            to_addrs=[archive_addr],
+            extra_headers={
+                SENT_ARCHIVE_HEADER: "1",
+                "X-Cloudless-Original-To": original_to,
+            },
+            reply_to=reply_to,
+            from_name=from_name,
+            from_addr=_resolve_from_addr(settings, from_addr),
+        )
+    except Exception as exc:  # noqa: BLE001 — archive is advisory
+        logger.warning("sent-archive copy failed (send unaffected): %s", exc)
 
+
+async def _dispatch_send_email(
+    *,
+    settings,
+    provider: str,
+    subject: str,
+    text_body: str,
+    html: str,
+    to_addrs: list[str] | None,
+    attachments: list[dict] | None,
+    extra_headers: dict[str, str] | None,
+    reply_to: str | None,
+    from_name: str | None,
+    from_addr: str | None,
+    category: str,
+) -> None:
     # mail-outbound worker lane: preferred-but-optional. Attachments AND
     # extra_headers force the classic path — the worker's /send contract
     # carries neither (campaign List-Unsubscribe / mailto headers ride SMTP).
@@ -537,6 +579,57 @@ async def send_email(
         to_addrs=to_addrs,
         attachments=attachments,
         extra_headers=extra_headers,
+        reply_to=reply_to,
+        from_name=from_name,
+        from_addr=from_addr,
+    )
+
+
+async def send_email(
+    *,
+    subject: str,
+    text_body: str,
+    html_body: str | None = None,
+    to_addrs: list[str] | None = None,
+    attachments: list[dict] | None = None,
+    extra_headers: dict[str, str] | None = None,
+    reply_to: str | None = None,
+    from_name: str | None = None,
+    from_addr: str | None = None,
+    category: str = "ops-alert",
+) -> None:
+    settings = get_settings()
+    html = html_body or f"<pre>{_html_escape(text_body)}</pre>"
+    provider = (settings.EMAIL_PROVIDER or "local").strip().lower()
+
+    # CI/e2e registrations point at non-existent mailboxes — suppress before any
+    # provider is invoked so Postfix doesn't bounce them to the admin inbox.
+    if to_addrs is not None:
+        to_addrs = _filter_suppressed(to_addrs, settings)
+        if not to_addrs:
+            logger.info("send_email suppressed — all recipients match EMAIL_SUPPRESS_ADDR_PATTERNS")
+            return
+
+    await _dispatch_send_email(
+        settings=settings,
+        provider=provider,
+        subject=subject,
+        text_body=text_body,
+        html=html,
+        to_addrs=to_addrs,
+        attachments=attachments,
+        extra_headers=extra_headers,
+        reply_to=reply_to,
+        from_name=from_name,
+        from_addr=from_addr,
+        category=category,
+    )
+    await _archive_sent_copy(
+        settings=settings,
+        subject=subject,
+        text_body=text_body,
+        html_body=html,
+        to_addrs=to_addrs if to_addrs is not None else _recipients(settings),
         reply_to=reply_to,
         from_name=from_name,
         from_addr=from_addr,

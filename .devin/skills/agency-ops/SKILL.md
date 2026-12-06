@@ -11,7 +11,7 @@ the shared data-driven mandate; this skill is the pipeline map.
 |---|---|---|---|---|
 | agency-front-desk | `agency.run_agency_triage_sweep` | */15 min | classify leads → service catalog, queue audits | auto (writes notes/rows only) |
 | agency-architect | `agency.run_agency_audit_sweep` | */10 min | deterministic site audit of `agency_audits` pending rows | auto (measured data only) |
-| agency-proposals | `agency.run_agency_proposal_sweep` | */30 min | completed audit → priced proposal draft | **review** — Slack approve/reject gate |
+| agency-proposals | `agency.run_agency_proposal_sweep` | */30 min | completed audit → priced proposal draft | **review** — Slack + IntraVox approve/reject gates |
 | agency-pm | `agency.run_agency_pm_sweep` | daily 09:20 | 14-day milestone loop on `agency_projects` | **review** — client updates are drafts |
 | agency-engineer | `agency.run_agency_engineer_sweep` | daily 09:40 | sent proposal → PR manifest (plan only) | **review** — humans/Devin execute |
 
@@ -40,8 +40,14 @@ the shared data-driven mandate; this skill is the pipeline map.
 Lead (EspoCRM + local leads) 
   → triage: classify_services() → services + domain → AgencyAudit(pending)
   → audit: site_audit.run_site_audit(url) → score/findings/action_plan → EspoCRM note
-  → proposal: render_proposal() → AgencyProposal(draft) → Slack approve/reject
+  → proposal: render_proposal() → AgencyProposal(draft) → Slack + IntraVox
+    approve/reject surfaces (full body visible before deciding)
   → approve → send_proposal() emails the lead (only path that mails anyone)
+    From `proposals@cloudless.gr` (`PROPOSAL_FROM_ADDR`) — every agency_pipeline
+    client email (proposal, nudges, follow-ups, LOA, delight ladder) uses it;
+    replies land in the shared tbaltzakis@ Maildir via the postfix alias +
+    CF catch-all, and every external send leaves a Sent-folder copy
+    (see omv-ha-mail skill).
   → won → POST /api/v1/agency/projects → pm_sweep drafts day-1/5/10/14 updates,
     compiles handoff at day 14, stalls flag >2d overdue
 ```
@@ -82,6 +88,8 @@ GET  /api/v1/agency/proposals[?status=]         — list
 GET  /api/v1/agency/proposals/{id}              — full body_md
 POST /api/v1/agency/proposals/{id}/approve      — THE SEND GATE (emails lead)
 POST /api/v1/agency/proposals/{id}/reject
+GET/POST /api/v1/agency/proposals/{id}/action?token=…  — token-gated link
+     surface (no admin session; GET renders confirm page only, POST decides)
 GET  /api/v1/agency/projects[?status=]          — list
 POST /api/v1/agency/projects {name,proposal_id?} — kick off 14-day plan
 GET  /api/v1/agency/projects/{id}               — incl. handoff_md
@@ -93,6 +101,34 @@ Proposal alerts post to #socialauto-alerts with `socialauto_proposal_approve`
 /`socialauto_proposal_reject` buttons → cloudless.gr
 `/api/slack/interactions` → `runOpsAction` → the API above (admin JWT via
 `SOCIALAUTO_ADMIN_*`). Mutations stay behind `SLACK_OPS_USERS` allowlist.
+
+## IntraVox approval lane (live 2026-12-06, PR #3120)
+
+Every proposal surface mirrors to Nextcloud IntraVox so the owner reads the
+**full draft body** and decides without an admin session:
+
+- `sync_proposal_intravox(proposal, audit, note)` in `agency_pipeline.py`
+  create-or-updates one page per proposal under `en/approvals`
+  (`proposal-<id8>` slug). The page uid persists in
+  `proposal.meta_data["intravox_page_uid"]` — draft→sent→won/rejected all
+  update the SAME page (decided statuses drop the body + decision link,
+  keep status + latest note). All calls advisory-wrapped: IntraVox down
+  never blocks a send.
+- `refresh_approvals_index(db)` rebuilds the stable `approvals-index` page
+  ("Proposal Approvals") listing open drafts with decide links; called
+  after sweep draft creation, `send_proposal`, and both reject paths.
+- Decision links: `GET|POST /api/v1/agency/proposals/{id}/action?token=` —
+  token = `HMAC-SHA256(JWT_SECRET_KEY, "agency-proposal-action:{id}")[:32]`
+  via `proposal_action_token()`/`proposal_action_url()`. GET is
+  preview-safe (confirm page only); POST executes approve→`send_proposal`
+  or reject. Mint a link for any draft:
+  `.devin/skills/agency-ops/scripts/proposal_link.py <proposal-id>`.
+- IntraVox API mutations REQUIRE headers `OCS-APIRequest: true` +
+  `Content-Type: application/json` (Basic auth) — without them writes
+  return 412 CSRF.
+- The action confirm page (`_action_shell` in `app/api/agency.py`) and the
+  IntraVox page header carry Cloudless brand elements (logo, navy/teal
+  palette — see `socialauto-brand`).
 
 ## Settings
 
