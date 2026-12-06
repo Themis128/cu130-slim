@@ -6466,3 +6466,28 @@ Session note (automated PR sweeper):
   Log-in click, TOTP via META_TOTP_SECRET_IG (stdlib impl in ig-chain
   scripts /tmp/igchain2.py), then mint_authorize.sh threads/instagram2
   consent in the same session.
+
+### Meta lanes verified + tombstone classification live (2026-12-06, late session)
+- `threads cloudless.gr` row `1071dcd5` is CORRECTLY revoked — the @cloudless.gr
+  Threads profile was deleted on Meta's side (threads.com 404s even logged in);
+  do not re-mint. Brand Threads presence posts through `threads t_baltzakis`
+  (row `471c8cee`, linked to the cloudless.gr IG, token valid to 2027-02-04).
+- Dual `instagram cloudless.gr` active rows are the DESIGNED two-lane topology,
+  not a dup-bind: `4f8be548` = business_login lane (FB-issued never-expiring
+  user token, reaches IG business acct `17841436821573754`→@cloudless.gr via
+  graph.facebook.com — canonical publish lane); `38ddbd44` = ig-login lane
+  (graph.instagram.com, exp 2027-02-04). Publish targeting is safe.
+- `tiktok cloudless.gr` `dcda73fb` revoked 2026-11-11 = old/different account
+  (`-000lqpsmrEy`); the live "Cloudless | Managed Cloud" row `ab439e1e`
+  validates (stored token_expires_at is stale — probe, don't trust the clock).
+- Zombie row `c1c44274` (t_baltzakis IG object under FB-scoped id
+  `17841463022505300`) was retired by reconcile but still probed UNDERSTATED
+  because the dup-bind remap keys on account_id equality and the active
+  sibling `7155c5fd` carries the ig-login id `2960428211253509`. Master's
+  merged #3104 rule (`retired_at` → SUPERSEDED) covers it — synced into the
+  running container: **15 MATCH + 2 SUPERSEDED, exit 0**. The image rebuild
+  carries it permanently.
+- Meta password rotated today — `cred_audit.py` verified: 32 keys, 0 diverged.
+  Rotation explains the all-login-wall bridge state + revoked-session wave.
+- Remaining owner-console gate: issue #785 `leads_retrieval` App Review
+  (screencast + submission — human-only). All other Meta surfaces green.
