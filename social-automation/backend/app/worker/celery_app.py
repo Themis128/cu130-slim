@@ -1383,13 +1383,9 @@ celery_app.conf.update(
             "schedule": crontab(hour=11, minute=15),
             "kwargs": {"count": 5},
         },
-        # Daily LinkedIn Ads report → Slack ads channel + email (10:00
-        # Europe/Athens). Scrapes Campaign Manager via the LinkedIn sidecar,
-        # snapshots metrics, and self-terminates after LINKEDIN_ADS_END_DATE.
-        "linkedin-ads-daily-report": {
-            "task": "app.worker.tasks.linkedin_ads_report.send_linkedin_ads_report",
-            "schedule": crontab(hour=10, minute=0),
-        },
+        # Daily LinkedIn Ads report — retired 2026-12-06: the BF 2026 campaign
+        # completed 2026-12-03 and sent its final report; the beat only
+        # re-dispatched a task that self-skips. Re-add when a campaign launches.
         # Reconcile TikTok MEDIA_UPLOAD inbox drafts — upgrade publish_ids to
         # real video ids when the draft is finished in-app, flag stale drafts
         # (>24h) with an actionable error_message.
