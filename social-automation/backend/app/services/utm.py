@@ -16,6 +16,7 @@ Existing utm_* params are never overwritten (setdefault semantics).
 from __future__ import annotations
 
 import re
+import zlib
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 OWNED_HOST_SUFFIX = "cloudless.gr"
@@ -43,6 +44,30 @@ def fix_owned_domain_links(text: str) -> str:
     return _WRONG_DOMAIN_RE.sub("cloudless.gr", text)
 
 
+# Competitor-pattern adoption (Threads study, Dec 2025): HubSpot/Buffer-style
+# accounts never repeat a fixed sales tail — the identical "Book your free
+# 30-minute cloud audit" suffix on every post made the grid read as one ad.
+# Keep the funnel destination fixed but rotate the sentence, deterministic on
+# the post's content key so a republish of the same post keeps its line.
+_CTA_LINES_AUDIT = (
+    "Book your free 30-minute cloud audit",
+    "Get a free 30-minute audit of your setup",
+    "Want a second set of eyes? Free 30-minute audit",
+    "Free 30-minute cloud checkup — pick a slot",
+    "Talk it through in a free 30-minute audit",
+)
+_CTA_LINES_PRICING = (
+    "See the plans + starter kits",
+    "Plans and starter kits live here",
+    "Check out the plans + starter kits",
+)
+
+
+def _cta_line(raw_url: str, content: str) -> str:
+    pool = _CTA_LINES_PRICING if "social.cloudless.gr" in raw_url else _CTA_LINES_AUDIT
+    return pool[zlib.crc32((content or "").encode()) % len(pool)]
+
+
 def ensure_funnel_cta(text: str, *, platform: str, campaign: str, content: str) -> str:
     """Guarantee every published post carries a tagged capture link.
 
@@ -58,8 +83,7 @@ def ensure_funnel_cta(text: str, *, platform: str, campaign: str, content: str) 
         return text
     raw = _CTA_URL_BY_PLATFORM.get((platform or "").lower(), _CTA_DEFAULT_URL)
     url = tracked_url(raw, source=platform, medium="organic_social", campaign=campaign, content=content)
-    line = "See the plans + starter kits" if "social.cloudless.gr" in raw else "Book your free 30-minute cloud audit"
-    return f"{text.rstrip()}\n\n{line}: {url}"
+    return f"{text.rstrip()}\n\n{_cta_line(raw, content)}: {url}"
 
 
 # URLs end at whitespace/markup; keep trailing punctuation out of the match.

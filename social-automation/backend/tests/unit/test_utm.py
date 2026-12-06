@@ -1,6 +1,13 @@
 """Unit tests for UTM tagging of owned-domain links."""
 
-from app.services.utm import ensure_funnel_cta, fix_owned_domain_links, tag_owned_links, tracked_url
+from app.services.utm import (
+    _CTA_LINES_AUDIT,
+    _CTA_LINES_PRICING,
+    ensure_funnel_cta,
+    fix_owned_domain_links,
+    tag_owned_links,
+    tracked_url,
+)
 
 KW = {"source": "linkedin", "medium": "organic_social", "campaign": "cmp", "content": "post-1"}
 
@@ -75,13 +82,23 @@ def test_ensure_funnel_cta_appends_tagged_link_when_missing():
     assert "cloudless.gr/en/consultation" in out
     assert "utm_source=linkedin" in out
     assert "utm_content=post-9" in out
-    assert "Book your free 30-minute cloud audit" in out
+    assert any(line in out for line in _CTA_LINES_AUDIT)
 
 
 def test_ensure_funnel_cta_platform_pricing_surface():
     out = ensure_funnel_cta("Ship fast.", platform="twitter", campaign="c", content="p")
     assert "social.cloudless.gr/pricing" in out
-    assert "See the plans + starter kits" in out
+    assert any(line in out for line in _CTA_LINES_PRICING)
+
+
+def test_ensure_funnel_cta_rotates_line_deterministically():
+    lines = {
+        ensure_funnel_cta("Post body.", platform="linkedin", campaign="c", content=f"post-{i}").split("\n")[-1].split(":")[0]
+        for i in range(12)
+    }
+    assert len(lines) > 1  # posts no longer share one identical CTA tail
+    again = ensure_funnel_cta("Post body.", platform="linkedin", campaign="c", content="post-3")
+    assert again == ensure_funnel_cta("Post body.", platform="linkedin", campaign="c", content="post-3")
 
 
 def test_ensure_funnel_cta_noop_when_owned_url_present():
