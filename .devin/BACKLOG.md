@@ -6782,3 +6782,23 @@ healthy; warnings were artifacts of the aggregation bugs.
   verify after deploy whether the x_web fallback chain recovers via the
   browser-scrape tertiary lane; if both stay broken, x_web needs a
   library pin bump.
+
+### 2026-12-06 eve — PR #3131 deployed + verified
+
+Deployed via pr-land-watch rebuild + manual orphan cleanup (hash-prefixed
+recreate-race containers again — healed per wsl-docker-doctor). Verified
+live post-deploy: **0 high-priority data_gap recommendations** (was 5).
+facebook_api collecting clean rows (no #100), twitter notes correctly
+reclassified `quota_exhausted` (platform-limit, not a warning), revoked
+instagram/threads/tiktok rows no longer leak into warnings. 13 stale
+`HTTP 401` twitter rows were one-off corrected to `quota_exhausted`
+(truthful — credits are depleted).
+
+Open design question: when X credits exhaust, sync writes ONE marker row
+then breaks — remaining posts keep stale notes as latest-per-post until
+the x_web/browser fallback reads them (breaker window) or credits refill.
+Also the marker rows carry zeroed metrics, which zeroes that post's
+latest-row analytics. Decide: persist markers for all targets with
+carry-forward metrics, or exclude note-only marker rows from insights.
+x_web fallback breaker resets ~22:32 UTC tonight — first real test of
+the tweety→twscrape→browser-scrape chain.
