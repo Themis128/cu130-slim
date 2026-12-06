@@ -6446,3 +6446,23 @@ Session note (automated PR sweeper):
   both phone-web-auth-ops SKILL.md mirrors. The value still exists in
   git history — rotate `INSTAGRAM_PASSWORD` to fully remediate.
 - cloudless.gr and devoptimizer had zero open PRs this pass.
+
+### IG login drive progress (same day, evening) — all mechanics now PROVEN:
+- CDP relay fixed: websocket stable through idle (see cdp-bind-pattern 2026-12-06).
+- Picker clicks: synthetic Input.dispatchMouseEvent is INERT on the account
+  picker, but JS-dispatched pointer sequences WORK:
+  for type of [pointerdown,mousedown,pointerup,mouseup,click]:
+    el.dispatchEvent(new PointerEvent/MouseEvent(type,{bubbles:true,
+      cancelable:true,clientX,clientY,button:0,pointerId:1,
+      pointerType:'mouse',isPrimary:true}))
+- cloudless.gr picker entry routes via facebook.com/login/device-based/oidc
+  which currently ERRORs ("Sorry something went wrong") — dead path.
+  WORKING PATH: click "Use another profile" (same JS-event technique) →
+  lands on the classic credential form (Mobile/username/email + Password).
+- Next agent: attach to the accounts/login TAB SPECIFICALLY (targetId from
+  createTarget — do not re-scan tabs by URL substring, multiple IG tabs
+  exist and naive selection grabbed the picker tab). Fill inputs by
+  type/aria-label (no name=username attr in current DOM), JS-dispatch the
+  Log-in click, TOTP via META_TOTP_SECRET_IG (stdlib impl in ig-chain
+  scripts /tmp/igchain2.py), then mint_authorize.sh threads/instagram2
+  consent in the same session.
