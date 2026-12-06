@@ -280,6 +280,9 @@ async def reject_proposal(
     md["rejected_by"] = str(current_user.email)
     proposal.meta_data = md
     await db.commit()
+    from app.services.approvals_index import queue_index_sync
+
+    queue_index_sync()
     return proposal
 
 

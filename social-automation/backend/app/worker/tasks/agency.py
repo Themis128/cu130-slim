@@ -35,6 +35,21 @@ def run_agency_triage_sweep(dry_run: bool = False) -> dict | None:
 
 
 @shared_task
+def run_approvals_index_sync() -> dict | None:
+    """Re-render the IntraVox Proposal Approvals page (open + decisions)."""
+    from app.core.config import get_settings
+    from app.services import approvals_index
+
+    if not get_settings().AGENCY_ENABLED:
+        return None
+    try:
+        return run_async(approvals_index.sync_approvals_index())
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("approvals index sync failed: %s", exc)
+        return None
+
+
+@shared_task
 def run_agency_audit_sweep() -> dict | None:
     """Run pending agency site audits (bounded per run)."""
     from app.core.config import get_settings

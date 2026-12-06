@@ -698,6 +698,9 @@ async def send_proposal(db: AsyncSession, proposal: AgencyProposal, *, approver:
         md["payment_url"] = pay_url
     proposal.meta_data = md
     await db.commit()
+    from app.services.approvals_index import queue_index_sync
+
+    queue_index_sync()
     if proposal.espo_lead_id:
         await espo.add_lead_note(
             proposal.espo_lead_id,

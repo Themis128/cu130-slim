@@ -326,6 +326,10 @@ celery_app.conf.update(
             "soft_time_limit": 120,
             "time_limit": 180,
         },
+        "app.worker.tasks.agency.run_approvals_index_sync": {
+            "soft_time_limit": 120,
+            "time_limit": 180,
+        },
         # Meeting notes: ffmpeg + Whisper + DMR on a recording — the
         # longest single artifact in the sweep; still bounded.
         "app.worker.tasks.meeting_notes.run_meeting_notes_sweep": {
@@ -465,6 +469,7 @@ celery_app.conf.update(
         "app.worker.tasks.agency.run_agency_proposal_followup_sweep": {"queue": "default"},
         "app.worker.tasks.agency.run_agency_won_sweep": {"queue": "default"},
         "app.worker.tasks.agency.run_agency_post_consult_sweep": {"queue": "default"},
+        "app.worker.tasks.agency.run_approvals_index_sync": {"queue": "default"},
         "app.worker.tasks.meeting_notes.run_meeting_notes_sweep": {"queue": "default"},
         "app.worker.tasks.talk_call_ingest.talk_call_ingest": {"queue": "default"},
         "app.worker.tasks.notebooks.run_weekly_analytics": {"queue": "default"},
@@ -999,6 +1004,13 @@ celery_app.conf.update(
         "agency-post-consult-sweep": {
             "task": "app.worker.tasks.agency.run_agency_post_consult_sweep",
             "schedule": crontab(minute=40, hour="*/3"),
+        },
+        # Approvals surface: re-render the IntraVox Proposal Approvals
+        # page (open drafts + Recent decisions) from agency_proposals.
+        # Decisions also fire a .delay() — the beat is the safety net.
+        "approvals-index-sync": {
+            "task": "app.worker.tasks.agency.run_approvals_index_sync",
+            "schedule": crontab(minute=50),
         },
         # Consultation → Talk room → recording → transcript → EspoCRM
         # minutes. Every 30 min: upcoming appointments get a guest-joinable

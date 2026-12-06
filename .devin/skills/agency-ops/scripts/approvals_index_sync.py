@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Render the IntraVox "Proposal Approvals" index from agency_proposals.
 
-Two sections, regenerated atomically:
-
-- **Open** — status='draft' rows, newest 25, each with its token-gated
-  approve/reject link (minted inside social-api like proposal_link.py).
-- **Recent decisions** — last N approved/sent/rejected rows with the
-  decided-at timestamp — the history surface the index never had.
+Host-side twin of ``app.services.approvals_index`` — same render shape:
+open drafts (newest 25) + a **Recent decisions** history section (last
+15 sent/approved/rejected with timestamps). The canonical writer is the
+``approvals-index-sync`` celery beat + the ``.delay()`` fired on every
+approve/reject decision; this script is the manual/on-demand lane
+(e.g. run it from the host right after a direct psql status change).
 
 Env: NEXTCLOUD_USERNAME, NEXTCLOUD_APP_PASSWORD (IntraVox admin),
 optional NC_BASE_URL, APPROVALS_PAGE_UID (defaults to the live page).
 
-Usage: approvals_index_sync.py [--limit N]
+Usage: approvals_index_sync.py
 """
 
 import base64
@@ -44,13 +44,6 @@ SELECT json_agg(row) FROM (
 ) row;
 """
 
-MINT = (
-    "import sys, uuid;"
-    "sys.path.insert(0, '/app');"
-    "from app.services.agency_pipeline import proposal_action_url;"
-    "print(proposal_action_url(uuid.UUID(sys.argv[1])))"
-)
-
 
 def api(method, path, body=None):
     req = urllib.request.Request(
@@ -81,15 +74,6 @@ def proposals() -> list[dict]:
     return json.loads(r.stdout.strip())
 
 
-def action_url(proposal_id: str) -> str:
-    r = subprocess.run(
-        ["docker", "exec", "-w", "/app", "social-api", "python", "-c", MINT, proposal_id],
-        capture_output=True, text=True, timeout=60,
-    )
-    url = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
-    return url if url.startswith("http") else "https://social.cloudless.gr"
-
-
 def money(p) -> str:
     lo, hi = p.get("price_low_eur"), p.get("price_high_eur")
     return f"€{lo}–€{hi}" if lo and hi else "custom scope"
@@ -111,11 +95,7 @@ def render(rows: list[dict]) -> str:
     ]
     for p in open_rows:
         who = p["recipient_name"] or p["recipient_email"] or "lead"
-        url = action_url(p["id"])
-        lines.append(
-            f"- **{who}** — {money(p)} · draft · {p.get('subject') or ''} "
-            f"— [review &amp; decide]({url})"
-        )
+        lines.append(f"- **{who}** — {money(p)} · draft · {p.get('subject') or ''}")
     if not open_rows:
         lines.append("- _No open drafts — everything decided._")
     lines += [
@@ -132,8 +112,10 @@ def render(rows: list[dict]) -> str:
         lines.append("- _No decisions yet._")
     lines += [
         "",
-        "_Decided proposals keep their own page (`Proposal: `). "
-        "Approve sends the email; Reject archives the draft._",
+        "_Decisions happen via the Slack approve/reject buttons or the agency",
+        "admin endpoints — this page is the live record. Decided proposals keep",
+        "their own page (`Proposal: `). Approve sends the email; Reject archives",
+        "the draft._",
     ]
     return "\n".join(lines)
 
@@ -147,10 +129,9 @@ def main() -> None:
     w["content"] = render(rows)
     s, d = api("PUT", f"/pages/{PAGE_UID}", pg)
     print("PUT:", s)
-    s, pg2 = api("GET", f"/pages/{PAGE_UID}")
     print("open/decided rendered:",
-          w["content"].count("draft ·"),
-          w["content"].count("**SENT**") + w["content"].count("**APPROVED**") + w["content"].count("**REJECTED**"))
+          len([r for r in rows if r["status"] == "draft"]),
+          len([r for r in rows if r["status"] != "draft"]))
 
 
 if __name__ == "__main__":
