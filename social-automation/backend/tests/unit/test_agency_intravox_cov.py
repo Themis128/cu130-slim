@@ -387,11 +387,13 @@ async def test_approvals_index_renders_recent_decisions(monkeypatch):
     open_prop = _proposal()
     sent = _proposal(status=AgencyProposalStatus.sent, sent_at=datetime(2026, 12, 6, 14, 47))
     rejected = _proposal(status=AgencyProposalStatus.rejected, recipient_name="Spam Co", updated_at=datetime(2026, 12, 6, 16, 22))
-    await P.refresh_approvals_index(_DB([open_prop], [sent, rejected]))
+    stale = _proposal(status=AgencyProposalStatus.rejected, recipient_name=None, recipient_email=None, price_low_eur=None, price_high_eur=None)
+    await P.refresh_approvals_index(_DB([open_prop, sent], [sent, rejected, stale]))
     content = fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"]
     assert "## Recent decisions" in content
     assert "**Client Co** — €800–€1200 · **SENT** 2026-12-06 14:47 UTC" in content
     assert "**Spam Co** — €800–€1200 · **REJECTED** 2026-12-06 16:22 UTC" in content
+    assert "**lead** — custom scope · **REJECTED** —" in content
 
 
 @pytest.mark.asyncio
