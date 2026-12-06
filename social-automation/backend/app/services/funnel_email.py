@@ -42,6 +42,12 @@ CONSULTATION_URL = "https://cloudless.gr/en/consultation"
 # sender. Ops digests/alerts keep the SMTP_FROM default instead.
 FUNNEL_FROM_ADDR = "tbaltzakis@cloudless.gr"
 
+# Proposal/offer sender — a purpose address on the same omv-ha mailbox.
+# /etc/postfix/virtual maps proposals@ → tbaltzakis@ and the CF Email
+# Routing catch-all delivers it to the same Maildir, so replies land in
+# the monitored inbox while clients see a company address, not a person.
+PROPOSAL_FROM_ADDR = "proposals@cloudless.gr"
+
 _BG = "#f4f6f8"
 _CARD = "#ffffff"
 _EDGE = "#e5e7eb"

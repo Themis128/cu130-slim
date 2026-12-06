@@ -907,7 +907,7 @@ async def send_proposal(db: AsyncSession, proposal: AgencyProposal, *, approver:
             "Payment kicks off the 14-day clock — the kickoff mail lands\n"
             "automatically."
         )
-    from app.services.funnel_email import FUNNEL_FROM_ADDR, Cta, render_funnel_html
+    from app.services.funnel_email import PROPOSAL_FROM_ADDR, Cta, render_funnel_html
 
     ctas = [Cta("Open the secure payment link", pay_url)] if pay_url else [Cta("Book a free 30-minute call", AUDIT_CTA_URL)]
     await send_email(
@@ -915,9 +915,9 @@ async def send_proposal(db: AsyncSession, proposal: AgencyProposal, *, approver:
         text_body=body,
         html_body=render_funnel_html(body, subject=proposal.subject, ctas=ctas),
         to_addrs=[proposal.recipient_email],
-        reply_to=FUNNEL_FROM_ADDR,
+        reply_to=PROPOSAL_FROM_ADDR,
         from_name="cloudless.gr team",
-        from_addr=FUNNEL_FROM_ADDR,
+        from_addr=PROPOSAL_FROM_ADDR,
     )
     proposal.status = AgencyProposalStatus.sent
     proposal.sent_at = datetime.now(UTC)
