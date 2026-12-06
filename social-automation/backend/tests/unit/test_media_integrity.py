@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -578,3 +579,49 @@ async def test_sweep_sample_lists_cap_at_25(monkeypatch):
     assert len(summary["repaired_assets"]) == 25
     assert len(summary["unresolved_assets"]) == 25
     assert len(summary["backend_error_assets"]) == 25
+
+
+@pytest.mark.asyncio
+async def test_inspect_written_off_terminal_skips_probe(monkeypatch):
+    called = []
+
+    async def probe(backend, key):
+        called.append(backend)
+        return media_integrity.ObjectProbe(backend=backend, status="missing")
+
+    monkeypatch.setattr(media_integrity, "probe_object", probe)
+    asset = _asset(meta_data={"storage_integrity": {"status": "written_off"}})
+    out = await media_integrity.inspect_and_repair_asset(asset, referenced=False)
+
+    assert out["status"] == "written_off"
+    assert called == []  # terminal assets are not re-probed
+
+
+@pytest.mark.asyncio
+async def test_inspect_writes_off_stale_unreferenced_missing(monkeypatch):
+    async def probe(backend, key):
+        return media_integrity.ObjectProbe(backend=backend, status="missing")
+
+    monkeypatch.setattr(media_integrity, "probe_object", probe)
+    # Naive ISO timestamp — the writer stamps aware ones, but legacy rows may
+    # carry naive strings; the parser must normalize before comparing.
+    missing_since = (datetime.now(UTC) - timedelta(days=media_integrity._WRITE_OFF_DAYS + 2)).replace(tzinfo=None).isoformat()
+    asset = _asset(meta_data={"storage_integrity": {"status": "missing", "missing_since": missing_since, "alerted_at": "x"}})
+    out = await media_integrity.inspect_and_repair_asset(asset, referenced=False)
+
+    assert out["status"] == "written_off"
+    assert out["newly_unresolved"] is False
+    assert asset.meta_data["storage_integrity"]["status"] == "written_off"
+
+
+@pytest.mark.asyncio
+async def test_inspect_unparseable_missing_since_stays_missing(monkeypatch):
+    async def probe(backend, key):
+        return media_integrity.ObjectProbe(backend=backend, status="missing")
+
+    monkeypatch.setattr(media_integrity, "probe_object", probe)
+    asset = _asset(meta_data={"storage_integrity": {"status": "missing", "missing_since": "not-a-date", "alerted_at": "x"}})
+    out = await media_integrity.inspect_and_repair_asset(asset, referenced=False)
+
+    assert out["status"] == "missing"
+    assert asset.meta_data["storage_integrity"]["status"] == "missing"
