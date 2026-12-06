@@ -84,9 +84,15 @@ async def _lookup_espo_id(email: str) -> str | None:
 async def _run() -> dict:
     from app.models.lead import Lead
     from app.services import espocrm_client
-    from app.services.leads import _is_synthetic_email, _lead_payload, _post_cloudless_leads_webhook
+    from app.services.leads import (
+        _is_synthetic_email,
+        _is_test_notify_lead,
+        _lead_payload,
+        _post_cloudless_leads_webhook,
+        is_reserved_email_domain,
+    )
 
-    stats = {"candidates": 0, "writeback": 0, "resync": 0, "skip": 0, "defer": 0, "skipped_synthetic": 0, "errors": 0}
+    stats = {"candidates": 0, "writeback": 0, "resync": 0, "skip": 0, "defer": 0, "skipped_synthetic": 0, "skipped_test": 0, "errors": 0}
     if not espocrm_client.configured():
         logger.info("[leads-crm-reconcile] EspoCRM not configured — nothing to do")
         return stats
@@ -112,6 +118,12 @@ async def _run() -> dict:
                 email = (lead.email or "").strip().lower()
                 if not email or _is_synthetic_email(email):
                     stats["skipped_synthetic"] += 1
+                    continue
+                if is_reserved_email_domain(email) or _is_test_notify_lead(lead):
+                    # RFC-2606 documentation domains + CI/synthetic marker leads —
+                    # never upserted into the real CRM (live rehearsal 2026-12-06:
+                    # the oldest candidates were example.com seed rows).
+                    stats["skipped_test"] += 1
                     continue
                 espo_id = await _lookup_espo_id(email)
                 created = lead.created_at

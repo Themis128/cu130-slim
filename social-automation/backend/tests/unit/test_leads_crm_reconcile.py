@@ -231,3 +231,33 @@ class TestRunSweep:
         monkeypatch.setattr(R, "run_async", lambda coro: closed.append(coro) or coro.close())
         R.reconcile_leads_crm.run()
         assert len(closed) == 1
+
+    @pytest.mark.asyncio
+    async def test_reserved_domain_never_reaches_crm(self, monkeypatch):
+        """Battle-test finding: example.com seed leads must not be upserted."""
+        from unittest.mock import AsyncMock
+
+        lead = _lead(email="lead@example.com")
+        self._patch_base(monkeypatch, [lead])
+        lookup = AsyncMock(return_value=None)
+        monkeypatch.setattr(R, "_lookup_espo_id", lookup)
+        hook = AsyncMock()
+        monkeypatch.setattr("app.services.leads._post_cloudless_leads_webhook", hook)
+        stats = await R._run()
+        assert stats["skipped_test"] == 1
+        lookup.assert_not_awaited()
+        hook.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_ci_marker_lead_never_reaches_crm(self, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        lead = _lead(email="ci-test-abc@realcorp.io")
+        self._patch_base(monkeypatch, [lead])
+        lookup = AsyncMock(return_value=None)
+        monkeypatch.setattr(R, "_lookup_espo_id", lookup)
+        hook = AsyncMock()
+        monkeypatch.setattr("app.services.leads._post_cloudless_leads_webhook", hook)
+        stats = await R._run()
+        assert stats["skipped_test"] == 1
+        hook.assert_not_awaited()

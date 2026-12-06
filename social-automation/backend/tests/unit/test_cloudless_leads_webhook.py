@@ -200,3 +200,12 @@ async def test_record_espo_lead_id_merges_metadata():
 
     assert committed == [True]
     assert lead.meta_data == {"utm": {"source": "ig"}, "espocrm_lead_id": "espo-xyz"}
+
+
+def test_espo_lead_id_from_response_400_branch():
+    """Direct cover for the defensive >=400 guard — the webhook now returns
+    early on non-2xx, so this branch never fires through the caller."""
+    from app.services.leads import _espo_lead_id_from_response
+
+    resp = SimpleNamespace(status_code=500, text="boom")
+    assert _espo_lead_id_from_response(resp) is None
