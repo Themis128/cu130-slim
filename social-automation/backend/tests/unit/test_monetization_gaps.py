@@ -821,6 +821,22 @@ def test_stamp_utm_query_sep_variants():
     assert "?utm_source=linkedin" in no_q
 
 
+def test_stamp_utm_uses_publish_path_convention():
+    """Executor-stamped links must match the publish-path UTM convention
+    (organic_social medium, caller-supplied campaign) so analytics don't
+    split on utm_medium and report posts join on the real source slug."""
+    from app.services.monetization_executor import _ensure_funnel_cta, _stamp_utm
+
+    url = _stamp_utm("https://cloudless.gr/contact", "tiktok", "strategy-brief")
+    assert "utm_medium=organic_social" in url
+    assert "utm_campaign=strategy-brief" in url
+    assert "utm_content=" not in url  # publish path fills post.id via setdefault
+
+    out = _ensure_funnel_cta("plain copy no link", "linkedin", "central_brain")
+    assert "utm_medium=organic_social" in out
+    assert "utm_campaign=central_brain" in out
+
+
 def test_ensure_funnel_cta_already_tagged():
     from app.services.monetization_executor import _ensure_funnel_cta
 

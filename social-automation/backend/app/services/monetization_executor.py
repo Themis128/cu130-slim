@@ -39,7 +39,7 @@ from app.models.social_account import SocialAccount
 from app.models.user import Team
 from app.services.content_sanitizer import sanitize_post_text
 from app.services.monetization_report import MonetizationAction
-from app.services.utm import _cta_line
+from app.services.utm import _CTA_DEFAULT_URL, _CTA_URL_BY_PLATFORM, _cta_line
 
 logger = logging.getLogger(__name__)
 
@@ -206,23 +206,12 @@ async def _slot_taken(db: AsyncSession, team_id: uuid.UUID, account_id: uuid.UUI
     )
 
 
-_CTA_URL_BY_PLATFORM = {
-    "linkedin": "https://cloudless.gr/en/consultation",
-    "facebook": "https://cloudless.gr/en/consultation",
-    "instagram": "https://cloudless.gr/en/consultation",
-    "threads": "https://cloudless.gr/en/consultation",
-    "twitter": "https://social.cloudless.gr/pricing",
-    "x": "https://social.cloudless.gr/pricing",
-    "tiktok": "https://social.cloudless.gr/pricing",
-}
-_CTA_DEFAULT_URL = "https://cloudless.gr/en/consultation"
-
 
 def _stamp_utm(url: str, platform: str, campaign: str = "social-post") -> str:
     if "utm_source=" in url:
         return url
     sep = "&" if "?" in url else "?"
-    return f"{url}{sep}utm_source={platform}&utm_medium=social&utm_campaign={campaign}"
+    return f"{url}{sep}utm_source={platform}&utm_medium=organic_social&utm_campaign={campaign}"
 
 
 def _ensure_funnel_cta(content: str, platform: str, campaign: str = "social-post") -> str:
@@ -243,6 +232,7 @@ async def _generate_copy(
     team: Team,
     action: MonetizationAction,
     brand_ctx: str,
+    campaign: str = "social-post",
 ) -> tuple[str, list[str], dict | None]:
     """Full production chain — same services as /api/v1/ai/generate-content."""
     from app.services.content_guides import CONTENT_SCHEMA, HASHTAG_RULES, PLATFORM_GUIDES
@@ -301,7 +291,7 @@ Return JSON with: content, hashtags (array), suggested_media (string or null)"""
         topic=action.instruction,
     )
     return (
-        _ensure_funnel_cta(quality.content, action.platform),
+        _ensure_funnel_cta(quality.content, action.platform, campaign),
         quality.hashtags,
         getattr(quality, "seo_score", None),
     )
@@ -545,7 +535,7 @@ async def schedule_report_actions(
                 continue
 
         try:
-            content, hashtags, seo = await _generate_copy(db, team, action, brand_ctx)
+            content, hashtags, seo = await _generate_copy(db, team, action, brand_ctx, campaign=source)
         except Exception as exc:  # noqa: BLE001
             logger.warning("action copy gen failed: %s", str(exc)[:160])
             entry.update(status="failed", reason=f"content generation: {str(exc)[:100]}")
