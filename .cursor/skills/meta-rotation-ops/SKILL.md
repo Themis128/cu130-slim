@@ -13,6 +13,10 @@ recovery with zero human steps.
 > owner already set. If a lane demands a new password, STOP and hand to
 > the owner. Last owner rotation: 2026-12-04.
 
+> **2026-12-06 rotation completed** — full procedure incl. the
+> device-recognition gate, the native phone-form oracle, and the recovery
+> webview dead-end: see **meta-password-change-ops**.
+
 ## When to use
 
 - `refresh_expiring_tokens` / `facebook_token_check` report
