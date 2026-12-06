@@ -25,6 +25,17 @@ def test_tiktok_creator_rewards_partial():
     by_name = {c.name: c for c in r.criteria}
     assert by_name["followers ≥ 10,000"].met is True
     assert by_name["≥100,000 video views in last 30 days"].met is False
+    assert by_name["eligible country"].met is False  # geo-block preset
+    assert r.monetizable is False
+
+
+def test_tiktok_geo_block_is_unmet_not_unknown():
+    # Greece is verified ineligible — even perfect metrics can't monetize,
+    # so the criterion must read False, not manual/None.
+    r = m.evaluate_program("tiktok", {"followers": 50_000, "views_30d": 500_000})
+    by_name = {c.name: c for c in r.criteria}
+    assert by_name["eligible country"].met is False
+    assert by_name["eligible country"].current is None
     assert r.monetizable is False
 
 

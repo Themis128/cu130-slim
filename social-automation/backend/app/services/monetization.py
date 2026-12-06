@@ -93,6 +93,7 @@ PLATFORM_PROGRAMS: dict[str, dict[str, Any]] = {
                 "eligible country",
                 True,
                 "BLOCKED — program is restricted to US/UK/DE/JP/KR/FR/BR; Greece is not eligible (verified 2026-10); Business accounts are also excluded",
+                False,
             ),
         ],
     },
@@ -159,11 +160,15 @@ def evaluate_program(platform: str, metrics: dict[str, Any], account_type: str |
         return None
 
     criteria: list[Criterion] = []
-    for key, label, target, note in spec["criteria"]:
+    for entry in spec["criteria"]:
+        key, label, target, note = entry[0], entry[1], entry[2], entry[3]
+        # Optional 5th element: preset verdict when the metric isn't
+        # API-readable (e.g. a geo-block verified out-of-band).
+        preset = entry[4] if len(entry) > 4 else None
         current = metrics.get(str(key))
         if isinstance(target, bool):
             # boolean criteria are manual confirmations
-            met = current if isinstance(current, bool) else None
+            met = current if isinstance(current, bool) else preset
             criteria.append(Criterion(label, current, "yes", met, note))
         elif isinstance(target, int | float) and isinstance(current, int | float):
             criteria.append(Criterion(label, current, target, current >= target, note))
