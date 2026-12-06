@@ -226,7 +226,10 @@
         "/home/tbaltzakis/cu130-slim",
         "--open-web-dashboard",
         "false"
-      ]
+      ],
+      "env": {
+        "PATH": "/home/tbaltzakis/.local/node/v22.23.5/bin:/home/tbaltzakis/.local/bin:/home/tbaltzakis/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      }
     },
     "serena-cloudless": {
       "command": "uvx",
@@ -241,7 +244,10 @@
         "/home/tbaltzakis/cloudless.gr",
         "--open-web-dashboard",
         "false"
-      ]
+      ],
+      "env": {
+        "PATH": "/home/tbaltzakis/.local/node/v22.23.5/bin:/home/tbaltzakis/.local/bin:/home/tbaltzakis/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      }
     }
   }
 }
