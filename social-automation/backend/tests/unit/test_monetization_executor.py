@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
@@ -15,6 +15,10 @@ from app.models.content import Post, PostStatus
 from app.services.monetization_report import MonetizationAction
 
 ATHENS = ZoneInfo("Europe/Athens")
+
+# report_date only feeds the dedup hash — it does NOT pin slot days
+# (that is target_date). A future date keeps intent honest for readers.
+_FUTURE_DATE = (datetime.now(ATHENS).date() + timedelta(days=2)).isoformat()
 
 
 def _account(platform="linkedin", account_type="person", username="me"):
@@ -193,7 +197,7 @@ async def test_schedule_skips_messaging_and_missing_accounts():
         db,
         team,
         [MonetizationAction("whatsapp", "send broadcast", "10:00", "text"), MonetizationAction("tiktok", "video post", "20:00", "video")],
-        "2026-10-13",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "skipped" and "messaging" in out[0]["reason"]
     assert out[1]["status"] == "skipped" and out[1]["reason"] == "no active account"
@@ -220,7 +224,7 @@ async def test_schedule_full_path_creates_scheduled_post(monkeypatch):
         db,
         team,
         [MonetizationAction("linkedin", "B2B post", "23:00", "image")],
-        "2026-10-13",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "scheduled"
     post = next(o for o in db.added if isinstance(o, Post))
@@ -249,7 +253,7 @@ async def test_schedule_drafts_when_media_fails(monkeypatch):
         db,
         _team(),
         [MonetizationAction("instagram", "grid post", "23:55", "image")],
-        "2026-10-13",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "drafted"
     assert "media" in out[0]["reason"]
@@ -278,7 +282,7 @@ async def test_schedule_idempotent_skips_repeat(monkeypatch):
         db,
         _team(),
         [MonetizationAction("linkedin", "post", "12:00", "text")],
-        "2026-10-13",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "skipped" and out[0]["reason"] == "already scheduled"
 
@@ -306,7 +310,7 @@ async def test_schedule_video_only_platform_drafts_without_media_gen(monkeypatch
         db,
         _team(),
         [MonetizationAction("tiktok", "short clip", "20:00", "video")],
-        "2026-10-27",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "drafted"
     assert "video" in out[0]["reason"]
@@ -348,7 +352,7 @@ async def test_schedule_source_and_dedup_field_tagging(monkeypatch):
         db,
         _team(),
         [MonetizationAction("linkedin", "B2B post", "23:00", "image")],
-        "2026-10-27",
+        _FUTURE_DATE,
         source="strategy-brief",
         dedup_field="strategy_action",
     )
@@ -382,7 +386,7 @@ async def test_schedule_max_actions_param(monkeypatch):
         db,
         _team(),
         actions,
-        "2026-10-27",
+        _FUTURE_DATE,
         max_actions=2,
     )
     assert len(out) == 2
@@ -421,7 +425,7 @@ async def test_schedule_slot_conflict_hops_and_low_compliance_drafts(monkeypatch
         db,
         _team(),
         [MonetizationAction("linkedin", "post", "23:00", "image")],
-        "2026-10-27",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "drafted"
     assert "compliance" in out[0]["reason"]
@@ -469,7 +473,7 @@ async def test_tiktok_daily_cap_skips_when_db_full(monkeypatch):
         db,
         _team(),
         [MonetizationAction("tiktok", "clip", "20:00", "video")],
-        "2026-12-04",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "skipped"
     assert "daily cap" in out[0]["reason"]
@@ -507,12 +511,12 @@ async def test_tiktok_daily_cap_counts_same_run(monkeypatch):
             MonetizationAction("tiktok", "clip one", "12:00", "video"),
             MonetizationAction("tiktok", "clip two", "18:00", "video"),
         ],
-        "2026-12-04",
+        _FUTURE_DATE,
         # Pin both slots to a fixed future Athens day — without it the wall
         # clock can roll clip one to tomorrow (its 12:00 already passed)
         # while clip two stays today, splitting the same-run cap check
         # across days (flaked the ~11:50-17:50 Athens window).
-        target_date=datetime.now(ATHENS).date() + timedelta(days=2),
+        target_date=date.fromisoformat(_FUTURE_DATE),
     )
     assert out[0]["status"] == "drafted"  # video dispatch fails in unit env → draft
     assert out[1]["status"] == "skipped"
@@ -541,7 +545,7 @@ async def test_tiktok_under_cap_passes(monkeypatch):
         db,
         _team(),
         [MonetizationAction("tiktok", "clip", "20:00", "video")],
-        "2026-12-04",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "drafted"  # not skipped
     assert "cap" not in out[0].get("reason", "")
@@ -567,6 +571,6 @@ async def test_uncapped_platform_not_affected(monkeypatch):
         db,
         _team(),
         [MonetizationAction("linkedin", "post", "23:00", "image")],
-        "2026-12-04",
+        _FUTURE_DATE,
     )
     assert out[0]["status"] == "scheduled"
