@@ -6529,3 +6529,44 @@ Session note (automated PR sweeper):
 - **Live artifact**: draft campaign `af07a668` "OFFER TEMPLATE —
   Full Digital Department (clone me)" carries the branded shell +
   signature — clone it for offer campaigns.
+
+## 2026-12-06 — Battle test all: every connected lane probed live
+
+Full-stack verification pass (`account_truth` + per-platform
+`*_tool.py` probes inside `social-api` + sidecar `/health` + Celery
+inspect + queue queries). Result: **all connected accounts
+authenticate and read live; zero auth drift** (`account_truth`:
+15 MATCH + 2 expected SUPERSEDED).
+
+- **Instagram** — `me` OK for all 3 active rows (cloudless.gr +
+  t_baltzakis business_login, cloudless.gr fb_onboarding); publish
+  lane proven via `ig_lane_doctor.py publish-probe`. The /tmp/igfull.py
+  web-login chain is now fallback-only — no drive needed.
+- **Facebook/Meta** — `debug-token` valid for FB user + page (full
+  scope set). `meta_tool pages` needs the parent USER account id —
+  page-scoped ids fail on `/me/accounts`.
+- **Threads** — t_baltzakis active (validate_token + get_profile OK);
+  cloudless.gr row tombstoned (profile deleted platform-side — see
+  leftovers sweep part 2).
+- **LinkedIn** — token-inspect active person + org; access-matrix all
+  200 on org probes.
+- **TikTok** — `creator` OK (@cloudless.gr, posting enabled).
+- **X** — validate/me/quota OK; `recent` still 402 credits-depleted
+  (known billing state; web/browser fallbacks unaffected).
+- **WhatsApp** — phone VERIFIED, WABA APPROVED + business verified,
+  4/4 templates APPROVED — BUT health_status `can_send_message:
+  BLOCKED` on WABA, error 141006 payment method → business-initiated
+  sends blocked until a payment method is added (human billing action).
+- **Bluesky / Telegram** — both live (@cloudless.gr DID resolves;
+  @Cloudless_newbot getMe OK).
+- **Viber** — no accounts configured (bot gated on Rakuten commercial
+  application — viber-bot-ops).
+- **Infra** — social-api + all sidecars `/health` 200; Celery 7 nodes
+  online; open ops_incidents = 0; publish_queue clean (2 failures are
+  historical TikTok rows from 12-03/04).
+
+Open human-gated items (none auth): WhatsApp WABA payment method,
+X API credits $0, LinkedIn browser sidecar rate_limited cooldown
+(self-clears ~15:01 UTC), `app_audit.py` still shells repo-root
+`docker compose exec` — needs `docker exec social-api` or the
+standalone compose file per the 2026-12-06 topology note.
