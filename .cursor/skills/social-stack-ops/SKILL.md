@@ -18,6 +18,16 @@ triggers:
 
 # Social Stack Ops
 
+## Compose topology warning (verified 2026-12-06)
+
+The SocialAuto runtime containers belong to the **`socialauto-standalone`**
+compose project — run `docker compose` for them from
+`deploy/socialauto-standalone/`, NOT the repo root (repo-root project
+`cu130-slim` = infra services only; its runtime service definitions are
+vestigial and `compose exec social-api` there errors "not running" while
+the container is healthy). Details in repo AGENTS.md "Compose project
+topology".
+
 ## Ports (host)
 
 | Service | Port |
