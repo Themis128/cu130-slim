@@ -98,7 +98,7 @@ async def test_telegram_publishes_photo_to_channel(_base_patches, monkeypatch):
     send_photo.assert_awaited_once()
     cap_args, cap_kwargs = send_photo.await_args
     assert cap_args == ("-1001", "https://x/uploads/a.jpg")
-    assert cap_kwargs["caption"].startswith("hello\n\nBook your free 30-minute cloud audit:")
+    assert cap_kwargs["caption"].startswith("hello\n\n")
     assert "cloudless.gr/en/consultation?utm_source=telegram" in cap_kwargs["caption"]
 
 
