@@ -580,6 +580,7 @@ async def test_sweep_sample_lists_cap_at_25(monkeypatch):
     assert len(summary["unresolved_assets"]) == 25
     assert len(summary["backend_error_assets"]) == 25
 
+
 @pytest.mark.asyncio
 async def test_inspect_written_off_terminal_skips_probe(monkeypatch):
     called = []
