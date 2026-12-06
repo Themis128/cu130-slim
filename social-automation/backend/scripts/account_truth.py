@@ -40,6 +40,7 @@ async def _collect(rows, platform_filter):
             "id": str(acc.id),
             "platform": acc.platform,
             "account": acc.username or acc.display_name or acc.account_id,
+            "account_id": acc.account_id,
             "db_status": acc.status,
             "token_expires_at": acc.token_expires_at.isoformat() if acc.token_expires_at else None,
             "last_verified_at": md.get("last_verified_at"),
@@ -100,6 +101,15 @@ async def run(platform: str | None) -> dict:
     async with get_session_factory()() as db:
         rows = (await db.execute(select(SocialAccount))).scalars().all()
     accounts = await _collect(rows, platform)
+    # Mirror reconcile's dup-bind rule: a non-active row whose platform
+    # identity is already bound by an `active` sibling is held at `revoked`
+    # on purpose — its stored token may still probe live, so UNDERSTATED is
+    # expected, not drift.
+    active_keys = {(r.platform, r.account_id) for r in rows if r.status == "active"}
+    for a in accounts:
+        if (a["verdict"] == "UNDERSTATED"
+                and (a["platform"], a.get("account_id")) in active_keys):
+            a["verdict"] = "SUPERSEDED"
     counts: dict[str, int] = {}
     for a in accounts:
         counts[a["verdict"]] = counts.get(a["verdict"], 0) + 1
