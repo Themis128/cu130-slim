@@ -531,5 +531,8 @@ def engagement_ingest(self, limit: int = 20):
         return {"ingested": n}
 
     from app.worker._async import run_async
+    from app.worker.tasks._ingest_artifact import record_ingest_artifact
 
-    return run_async(_run())
+    result = run_async(_run())
+    run_async(record_ingest_artifact("ingest-keywords", result or {}))
+    return result

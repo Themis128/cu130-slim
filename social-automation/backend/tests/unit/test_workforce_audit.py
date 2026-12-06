@@ -110,12 +110,12 @@ async def test_proposals_noop_cases():
     # failure → no demote (demotion only narrows 'auto'); unknown worker skipped
     rows = (
         _verdict_rows("content-factory", ["ok"] * 5 + ["dark"] + ["ok"] * 9)
-        + _verdict_rows("failure-learner", ["escalation"])
+        + _verdict_rows("voice-learner", ["escalation"])
         + _verdict_rows("ghost-worker", ["ok"] * 20)
     )
     db = _DB([_Rows(rows)])
     props = await wa._autonomy_proposals(db)
-    # content-factory: streak=9 < 10 → no grad. failure-learner is 'review'
+    # content-factory: streak=9 < 10 → no grad. voice-learner is 'review'
     # → demotion doesn't apply to non-auto. ghost-worker not in roster.
     assert props == []
 

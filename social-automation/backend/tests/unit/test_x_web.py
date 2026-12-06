@@ -300,6 +300,54 @@ async def test_publish_via_x_web_video(tmp_path, settings):
     assert fake.uploaded[0][0].endswith(".mp4")
 
 
+class _FakeHttp:
+    """Stands in for tweety's http client — records which builder op ran."""
+
+    def __init__(self):
+        self._builder = SimpleNamespace(
+            create_tweet=lambda *a: self._ops.append(("standard", a[0])) or {"method": "POST", "url": "u"},
+            create_note_tweet=lambda *a: self._ops.append(("note", a[0])) or {"method": "POST", "url": "u"},
+        )
+        self._ops: list[tuple[str, str]] = []
+
+    async def __get_response__(self, **request_data):
+        return {"data": {"create_tweet": {"tweet_results": {"result": {}}}}}
+
+
+class _FakeTweetyWithHttp(_FakeTweety):
+    """Delegates create_tweet to self.http like real tweety (user.py)."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.http = _FakeHttp()
+
+    async def create_tweet(self, text, files=None, reply_to=None):
+        await self.http.create_tweet(text, files, None, reply_to, None, None, None, None, None, None)
+        self._next += 1
+        self.created.append({"text": text, "files": files, "reply_to": reply_to})
+        return SimpleNamespace(id=str(self._next))
+
+
+@pytest.mark.asyncio
+async def test_publish_via_x_web_raw_overlong_chunk_uses_standard_op(settings):
+    # UTM-tagged links push raw len past 280 while the weighted length
+    # (what X actually enforces) stays ~200 — tweety's naive len check
+    # would pick the Blue-gated CreateNoteTweet op (error 37).
+    fake = _FakeTweetyWithHttp()
+    long_url = "https://social.cloudless.gr/pricing?utm_source=twitter&utm_medium=organic_social&utm_campaign=central_brain&utm_content=11fbc60a"
+    chunk = "x " * 90 + long_url
+    assert len(chunk) > 280
+    out = await x_web.publish_via_x_web(
+        expected_username="tbaltzakis",
+        chunks=[chunk],
+        media_paths=[],
+        guard=_guard(),
+        client_factory=_factory(fake),
+    )
+    assert out.status == "ok"
+    assert fake.http._ops == [("standard", chunk)]
+
+
 @pytest.mark.asyncio
 async def test_publish_via_x_web_media_upload_failure_does_not_post(tmp_path, settings):
     fake = _FakeTweety(media_ok=False)
