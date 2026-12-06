@@ -249,11 +249,14 @@ celery_app.conf.update(
             "soft_time_limit": 2700,
             "time_limit": 3000,
         },
-        # Branded slideshow video: PIL + ffmpeg, zero GPU — seconds-to-minutes,
-        # not a Wan2.2-class render. Tight budget is correct here.
+        # Branded slideshow video: PIL slides + per-slide Kokoro CPU TTS +
+        # ffmpeg zoompan/xfade. The narrated TikTok path renders ≥60s of
+        # 1080x1920 — under mediafast concurrency=2 two jobs contend for CPU
+        # and BOTH exceeded the old 600s soft limit on 2026-12-06. 1200s
+        # still fails fast on a true hang while fitting the real envelope.
         "app.worker.tasks.media.generate_branded_video_asset_task": {
-            "soft_time_limit": 600,
-            "time_limit": 720,
+            "soft_time_limit": 1200,
+            "time_limit": 1500,
         },
         "app.worker.tasks.media_enhance.batch_enhance_task": {
             "soft_time_limit": 1800,
