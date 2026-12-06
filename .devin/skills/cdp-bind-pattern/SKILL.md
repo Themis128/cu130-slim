@@ -143,3 +143,30 @@ Fix applied (host-local files, canonical doc only — they are NOT in git):
 
 Watch detection must never key on `LocalAddress -eq '0.0.0.0'` — the relay
 no longer owns a wildcard listener.
+
+## 2026-12-06 — idle-websocket kill root-caused + fixed (relay socket timeout)
+
+Symptom: every CDP websocket through the relay died after a few seconds of
+idleness ("Connection to remote host was lost"); rapid-fire messages and
+short HTTP fetches worked fine. Killed every long browser drive
+(ig_oauth_2fa_drive etc.) within seconds of start.
+
+Root cause: `socket.create_connection(tgt, timeout=1.5)` **leaves the
+timeout set on the connected socket**. Every upstream `recv()` that
+waited >1.5s for data raised `socket.timeout` (an OSError subclass) —
+`pipe()`'s generic handler then tore down both sockets. Idle websocket =
+no data for >1.5s = dead. Raw TCP with no request died at exactly 1.5s.
+Diagnosis chain: rapid-vs-idle bisect (20/20 rapid, dead idle) → direct
+loopback stable → relay guilty → code read.
+
+Fix (in `C:\Users\tbaltzakis\devin-scripts\cdp_relay.py`, backup at
+`cdp_relay.py.bak-timeout`): `t.settimeout(None)` immediately after each
+`create_connection` (both the PREFERRED sequential connect and the race).
+Host-local file, NOT in git — if the relay is ever rewritten, carry this.
+
+Second finding same day: TWO headless chromes with the same
+`chrome-debug-profile` had both claimed `:9330` — survivor was wedged
+(accepted TCP, never answered HTTP). Reaped + relaunched one clean
+instance via `cdp-launch.bat` (guard skips if any chrome holds the
+profile — reap zombies first). Symptom of that state: `/json/version`
+times out while the port listens.

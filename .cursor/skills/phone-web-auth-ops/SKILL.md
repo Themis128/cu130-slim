@@ -268,7 +268,7 @@ WhatsApp) + "We prevented a login" integrity flag, verified:
    login form, focusing the username field pops a "Use saved password?"
    sheet with per-account entries — selecting one autofills BOTH
    fields, and tapping "Show password" reveals the plaintext in a
-   uiautomator dump (recovered cloudless.gr IG-native `zx12as34`;
+   uiautomator dump (recovered cloudless.gr IG-native password;
    stored via cred_set.py INSTAGRAM_PASSWORD). Synced across
    Chrome AND Edge on the phone.
 3. **The Meta integrity flag is device/IP-level, not
@@ -306,7 +306,7 @@ The two Meta credentials are now PROVEN distinct and both live:
   "Incorrect password" interstitial on the IG-native form does NOT
   mean the Meta Account password is wrong — that form wants the
   IG-native credential.
-- **IG-native password** (`INSTAGRAM_PASSWORD` = `zx12as…`, recovered
+- **IG-native password** (`INSTAGRAM_PASSWORD`, recovered
   via Google Password Manager sheet on 2026-12-04) — logs
   `cloudless.gr` into `instagram.com/accounts/login/` on phone Chrome
   END-TO-END (verified: "Incorrect Password" interstitial → Try again

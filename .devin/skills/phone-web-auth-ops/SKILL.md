@@ -268,7 +268,7 @@ WhatsApp) + "We prevented a login" integrity flag, verified:
    login form, focusing the username field pops a "Use saved password?"
    sheet with per-account entries — selecting one autofills BOTH
    fields, and tapping "Show password" reveals the plaintext in a
-   uiautomator dump (recovered cloudless.gr IG-native `zx12as34`;
+   uiautomator dump (recovered cloudless.gr IG-native password;
    stored via cred_set.py INSTAGRAM_PASSWORD). Synced across
    Chrome AND Edge on the phone.
 3. **The Meta integrity flag is device/IP-level, not
@@ -306,7 +306,7 @@ The two Meta credentials are now PROVEN distinct and both live:
   "Incorrect password" interstitial on the IG-native form does NOT
   mean the Meta Account password is wrong — that form wants the
   IG-native credential.
-- **IG-native password** (`INSTAGRAM_PASSWORD` = `zx12as…`, recovered
+- **IG-native password** (`INSTAGRAM_PASSWORD`, recovered
   via Google Password Manager sheet on 2026-12-04) — logs
   `cloudless.gr` into `instagram.com/accounts/login/` on phone Chrome
   END-TO-END (verified: "Incorrect Password" interstitial → Try again
@@ -387,3 +387,35 @@ credential, deliberately divergent. Inventory note: all five mirror
 keys are now in `cred_audit.PLATFORM_CRED_KEYS` — before this, three
 of them were store-only so `--fix-mirror` never wrote the .env slots
 and every rotation reported false DIVERGED.
+
+## 2026-12-06 — t_baltzakis Threads re-mint landed; credential + consent specifics
+
+Full chain verified end-to-end on the S22+ (row `471c8cee` → active,
+`account_truth` MATCH):
+
+- **ADB recovery**: wireless-debugging port had rotated again; plain
+  `adb connect` guesses failed. `phone-access/scripts/adb_rearm.py`
+  reconnected in ~2 min — it tries last-known ports, parallel-scans
+  the tailnet IP (TLS port lives in rotating high ports), and can
+  re-arm via Termux SSH. Always run it before declaring the phone dead.
+- **IG web login for t_baltzakis**: `INSTAGRAM_PASSWORD_T_BALTZAKIS`
+  was REJECTED (IG bounced to `/accounts/password/reset/`). The working
+  credential is `META_ACCOUNT_PASSWORD` — the IG login form accepts the
+  Meta Account password for `t_baltzakis` directly. After submit the
+  feed loads; no checkpoint this time (lock lifted).
+- **Field-fill recipe that works**: JS `.click()` + `Input.insertText`
+  per field, verifying `.value` after each — `ig_phone_credential_login.py`
+  can double-type when its 40×Backspace clear races Bloks re-render
+  (observed `t_baltzakit_baltzakis`). Manual per-field: click center →
+  Ctrl+A (`modifiers:2` + KeyA) → `insertText` → assert exact value.
+- **threads_phone_drive.py --mint threads** then works unchanged: clears
+  threads cookies → IG OIDC bridge → profcard `t_baltzakis` →
+  `login_success=1` — BUT it STOPS at the GDPR consent page
+  (`threads.com/privacy/consent/?flow=gdp…`). Finish manually: find the
+  `Continue As <user>` div and tap with **`Input.dispatchTouchEvent`**
+  (touchStart+touchEnd) — `dispatchMouseEvent` clicks are inert on this
+  Bloks surface (same class as the login button). Callback returns
+  `{"message":"threads account connected successfully"}`.
+- The minted token is long-lived (~60d); account_truth now reports
+  15 MATCH + 1 SUPERSEDED (the tiktok dup-bind tombstone — see
+  account_truth.py SUPERSEDED verdict, PR #3099).
