@@ -418,6 +418,125 @@ def render_proposal(*, audit: AgencyAudit, recipient_name: str | None, services:
     return subject, "\n".join(lines)
 
 
+# ---------------------------------------------------------------------------
+# Token-gated approval links — let the owner approve/reject a proposal draft
+# straight from Nextcloud IntraVox (or any link surface) without an admin
+# session. The token is an HMAC of the proposal id; the GET only renders a
+# confirm page, the POST executes, so link previews/prefetchers can't send.
+# ---------------------------------------------------------------------------
+
+_ACTION_TOKEN_PURPOSE = "agency-proposal-action"
+_PROPOSAL_ACTION_BASE = "https://social.cloudless.gr"
+
+
+def proposal_action_token(proposal_id: uuid.UUID) -> str:
+    import hashlib
+    import hmac
+
+    from app.core.config import settings
+
+    msg = f"{_ACTION_TOKEN_PURPOSE}:{proposal_id}".encode()
+    return hmac.new(settings.JWT_SECRET_KEY.encode(), msg, hashlib.sha256).hexdigest()[:32]
+
+
+def proposal_action_url(proposal_id: uuid.UUID) -> str:
+    return (
+        f"{_PROPOSAL_ACTION_BASE}/api/v1/agency/proposals/{proposal_id}"
+        f"/action?token={proposal_action_token(proposal_id)}"
+    )
+
+
+async def sync_proposal_intravox(
+    proposal: AgencyProposal,
+    audit: AgencyAudit | None = None,
+    note: str | None = None,
+) -> None:
+    """Create-or-update the proposal's IntraVox page (``en/approvals``).
+
+    The page uid is stored on ``proposal.meta_data["intravox_page_uid"]`` so
+    lifecycle transitions (draft → sent → won / rejected) update the same
+    page instead of stacking duplicates. While the proposal is still
+    draft/approved the page carries the full body plus the token-gated
+    decision link; afterwards it shows the recorded status.
+    """
+    import os
+
+    import httpx
+
+    s = get_settings()
+    base = (s.NEXTCLOUD_BASE_URL or os.environ.get("NEXTCLOUD_DAV_URL", "").split("/remote.php")[0]).rstrip("/")
+    user = s.NEXTCLOUD_USERNAME or os.environ.get("NEXTCLOUD_USERNAME", "")
+    pw = s.NEXTCLOUD_APP_PASSWORD or os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
+    if not (base and user and pw):
+        return
+    who = proposal.recipient_name or proposal.recipient_email or "lead"
+    price = (
+        f"€{proposal.price_low_eur}–€{proposal.price_high_eur}"
+        if proposal.price_low_eur and proposal.price_high_eur
+        else "custom scope"
+    )
+    status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
+    pid = f"proposal-{str(proposal.id)[:8]}"
+    md = (
+        f"## Proposal — {who}\n\n"
+        f"**Status:** {status.upper()}\n\n"
+        f"**To:** {proposal.recipient_email or 'n/a'}\n\n"
+        f"**Subject:** {proposal.subject}\n\n"
+        f"**Price:** {price}\n\n"
+    )
+    if note:
+        md += f"**Latest:** {note}\n\n"
+    if status in ("draft", "approved"):
+        link = proposal_action_url(proposal.id)
+        md += (
+            f"---\n\n{(proposal.body_md or '')[:6000]}\n\n"
+            f"---\n\n[Review & decide →]({link})\n\n"
+            "_Approve sends the email to the lead; Reject archives the draft._"
+        )
+    else:
+        md += "_(Decision recorded — the draft body was on this page while pending.)_"
+    api = f"{base}/apps/intravox/api"
+    headers = {"OCS-APIRequest": "true", "Content-Type": "application/json"}
+    try:
+        async with httpx.AsyncClient(auth=(user, pw), headers=headers, timeout=30.0) as c:
+            uid = (proposal.meta_data or {}).get("intravox_page_uid")
+            if not uid:
+                for parent in ("en/approvals", "en"):
+                    r = await c.post(
+                        f"{api}/pages",
+                        json={
+                            "id": pid,
+                            "title": f"Proposal: {who} — {price}",
+                            "language": "en",
+                            "parentPath": parent,
+                        },
+                    )
+                    uid = r.json().get("uniqueId") if r.status_code in (200, 201) else None
+                    if uid:
+                        break
+            if not uid:
+                return  # page exists already or denied
+            r2 = await c.get(f"{api}/pages/{uid}")
+            pg = r2.json()
+            rows = pg.setdefault("layout", {}).setdefault("rows", [])
+            widgets = rows[0].setdefault("widgets", []) if rows else []
+            if widgets and widgets[0].get("type") == "text":
+                widgets[0]["content"] = md
+            else:
+                if not rows:
+                    rows.append({"columns": 1, "widgets": []})
+                rows[0].setdefault("widgets", []).append(
+                    {"type": "text", "column": 1, "order": len(rows[0].get("widgets", [])) + 1, "content": md}
+                )
+            await c.put(f"{api}/pages/{uid}", json=pg)
+            meta = dict(proposal.meta_data or {})
+            if meta.get("intravox_page_uid") != uid:
+                meta["intravox_page_uid"] = uid
+                proposal.meta_data = meta
+    except Exception:
+        logger.debug("intravox proposal sync failed", exc_info=True)
+
+
 async def _post_proposal_alert(proposal: AgencyProposal, audit: AgencyAudit | None) -> None:
     try:
         from app.services.slack_notifications import _button, post_alert_to_slack
@@ -448,6 +567,10 @@ async def _post_proposal_alert(proposal: AgencyProposal, audit: AgencyAudit | No
         await post_alert_to_slack(text, blocks=blocks)
     except Exception:  # noqa: BLE001
         logger.exception("proposal slack alert failed")
+    try:
+        await sync_proposal_intravox(proposal, audit)
+    except Exception:  # noqa: BLE001
+        logger.exception("proposal intravox sync failed")
 
 
 async def proposal_sweep(*, session_factory=None) -> dict[str, Any]:
@@ -697,6 +820,15 @@ async def send_proposal(db: AsyncSession, proposal: AgencyProposal, *, approver:
     if pay_url:
         md["payment_url"] = pay_url
     proposal.meta_data = md
+    try:
+        audit = (
+            await db.execute(select(AgencyAudit).where(AgencyAudit.id == proposal.audit_id).limit(1))
+        ).scalar_one_or_none() if proposal.audit_id else None
+        await sync_proposal_intravox(
+            proposal, audit, note=f"Sent by {approver} — payment link included" if pay_url else f"Sent by {approver}"
+        )
+    except Exception:  # noqa: BLE001 — IntraVox is advisory, never blocks the send
+        logger.exception("proposal intravox sync failed")
     await db.commit()
     if proposal.espo_lead_id:
         await espo.add_lead_note(
@@ -1280,6 +1412,14 @@ async def won_sweep(*, session_factory=None) -> dict[str, Any]:
                 f"{KICKOFF_MARKER} {DELIVERY_DAYS}-day delivery started {now:%Y-%m-%d}, due {(now + timedelta(days=DELIVERY_DAYS)):%Y-%m-%d}",
                 entity="Opportunity",
             )
+            if proposal is not None:
+                try:
+                    await sync_proposal_intravox(
+                        proposal,
+                        note=f"WON — {DELIVERY_DAYS}-day project kicked off ({project.name})",
+                    )
+                except Exception:  # noqa: BLE001 — IntraVox is advisory
+                    logger.exception("proposal intravox won-sync failed")
             stats["created"] += 1
         await db.commit()
 

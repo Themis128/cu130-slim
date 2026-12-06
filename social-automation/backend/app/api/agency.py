@@ -11,7 +11,8 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Form, HTTPException, Query
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +31,9 @@ from app.models.user import TeamMember, User
 from app.services.agency_catalog import DELIVERY_DAYS, SERVICES, price_range
 from app.services.agency_pipeline import (
     project_milestones,
+    proposal_action_token,
     send_proposal,
+    sync_proposal_intravox,
 )
 from app.services.site_audit import run_site_audit
 from app.services.url_safety import UnsafeUrlError
@@ -279,8 +282,135 @@ async def reject_proposal(
     md = dict(proposal.meta_data or {})
     md["rejected_by"] = str(current_user.email)
     proposal.meta_data = md
+    try:
+        await sync_proposal_intravox(proposal, note="Rejected from admin")
+    except Exception:  # noqa: BLE001 — IntraVox is advisory
+        pass
     await db.commit()
     return proposal
+
+
+# ---------------------------------------------------------------------------
+# Token-gated approval links — the IntraVox / email surface. The GET renders a
+# confirm page only; the POST executes, so link previews can't send mail.
+# ---------------------------------------------------------------------------
+
+
+def _verify_action_token(proposal_id: uuid.UUID, token: str) -> None:
+    import hmac
+
+    if not hmac.compare_digest(proposal_action_token(proposal_id), str(token or "")):
+        raise HTTPException(status_code=403, detail="invalid action token")
+
+
+def _esc(text: str) -> str:
+    import html as _html
+
+    return _html.escape(text or "", quote=True)
+
+
+def _action_shell(title: str, inner: str) -> str:
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{_esc(title)}</title>"
+        "<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#0f172a;line-height:1.6}"
+        ".card{border:1px solid #e2e8f0;border-radius:12px;padding:20px;background:#fff}"
+        "pre{white-space:pre-wrap;background:#f8fafc;border-radius:8px;padding:12px;font-size:13px}"
+        "button{padding:10px 22px;border:0;border-radius:8px;font-size:15px;cursor:pointer;margin-right:8px}"
+        ".ok{background:#059669;color:#fff}.no{background:#dc2626;color:#fff}"
+        ".muted{color:#64748b;font-size:13px}</style></head><body>"
+        f"<div class='card'>{inner}</div></body></html>"
+    )
+
+
+@router.get("/proposals/{proposal_id}/action", include_in_schema=False)
+async def proposal_action_page(
+    proposal_id: uuid.UUID,
+    token: str = "",
+    db: AsyncSession = Depends(get_db),
+):
+    """Confirm page for token-gated approve/reject (linked from IntraVox)."""
+    _verify_action_token(proposal_id, token)
+    proposal = await db.get(AgencyProposal, proposal_id)
+    if not proposal:
+        raise HTTPException(status_code=404, detail="proposal not found")
+    status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
+    if status not in ("draft", "approved"):
+        return HTMLResponse(
+            _action_shell(
+                "Proposal",
+                f"<h2>Proposal already { _esc(status) }</h2><p class='muted'>No action needed — it was already decided.</p>",
+            )
+        )
+    price = (
+        f"€{proposal.price_low_eur}–€{proposal.price_high_eur}"
+        if proposal.price_low_eur and proposal.price_high_eur
+        else "custom scope"
+    )
+    preview = (proposal.body_md or "")[:1800]
+    inner = (
+        f"<h2>Proposal: {_esc(proposal.recipient_name or proposal.recipient_email or 'lead')}</h2>"
+        f"<p class='muted'>{_esc(proposal.recipient_email or '')} · {_esc(price)} · status: {_esc(status)}</p>"
+        f"<p><b>Subject:</b> {_esc(proposal.subject)}</p>"
+        f"<pre>{_esc(preview)}{'…' if len(proposal.body_md or '') > 1800 else ''}</pre>"
+        "<form method='post' action=''>"
+        f"<input type='hidden' name='token' value='{_esc(token)}'>"
+        "<button class='ok' name='decision' value='approve'>Approve &amp; send</button>"
+        "<button class='no' name='decision' value='reject'>Reject</button>"
+        "</form>"
+        "<p class='muted'>Approve emails the proposal to the lead. Reject archives the draft.</p>"
+    )
+    return HTMLResponse(_action_shell("Review proposal", inner))
+
+
+@router.post("/proposals/{proposal_id}/action", include_in_schema=False)
+async def proposal_action_decide(
+    proposal_id: uuid.UUID,
+    decision: str = Form(""),
+    token: str = Form(""),
+    db: AsyncSession = Depends(get_db),
+):
+    """Execute the token-gated decision. Approve = send (same as admin path)."""
+    _verify_action_token(proposal_id, token)
+    proposal = await db.get(AgencyProposal, proposal_id)
+    if not proposal:
+        raise HTTPException(status_code=404, detail="proposal not found")
+    if decision == "approve":
+        result = await send_proposal(db, proposal, approver="intravox-link")
+        if not result.get("ok"):
+            return HTMLResponse(
+                _action_shell(
+                    "Proposal",
+                    f"<h2>Could not send</h2><p>{_esc(str(result.get('error', 'unknown error')))}</p>",
+                )
+            )
+        inner = (
+            f"<h2>Sent ✅</h2><p>The proposal to <b>{_esc(proposal.recipient_email or '')}</b> "
+            "was emailed. The 14-day clock starts on payment.</p>"
+        )
+    elif decision == "reject":
+        status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
+        if status != "draft":
+            return HTMLResponse(
+                _action_shell(
+                    "Proposal",
+                    f"<h2>Cannot reject</h2><p>Proposal is { _esc(status) }, not draft.</p>",
+                )
+            )
+        proposal.status = AgencyProposalStatus.rejected
+        md = dict(proposal.meta_data or {})
+        md["rejected_by"] = "intravox-link"
+        proposal.meta_data = md
+        try:
+            await sync_proposal_intravox(proposal, note="Rejected via approval link")
+        except Exception:  # noqa: BLE001 — IntraVox is advisory
+            pass
+        await db.commit()
+        inner = "<h2>Rejected</h2><p>The draft was archived. Nothing was sent.</p>"
+    else:
+        raise HTTPException(status_code=400, detail="decision must be approve or reject")
+    return HTMLResponse(_action_shell("Proposal decision", inner))
 
 
 # ---------------------------------------------------------------------------
