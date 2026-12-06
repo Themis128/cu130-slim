@@ -45,6 +45,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -397,8 +398,12 @@ def restart_proxy() -> bool:
     mount translation works again. Best-effort via the Windows interop
     channel — wsl.exe may itself be dead during a flap."""
     try:
+        # Resolve wsl.exe explicitly — cron's PATH lacks /mnt/c/Windows/System32
+        # (2026-12-06: bare "wsl.exe" -> ENOENT, every pass skipped the
+        # root-cause proxy restart and only ran rebinds).
+        wsl = shutil.which("wsl.exe") or "/mnt/c/Windows/System32/wsl.exe"
         r = subprocess.run(
-            ["wsl.exe", "-d", DISTRO, "-u", "root", "-e",
+            [wsl, "-d", DISTRO, "-u", "root", "-e",
              "systemctl", "restart", "dd-user-distro-proxy"],
             capture_output=True, timeout=60,
         )
