@@ -6670,12 +6670,18 @@ standalone compose file per the 2026-12-06 topology note.
   Threads profile was deleted platform-side; public `threads.com/@cloudless.gr`
   now resolves 200 again (recreated or stale note — re-verify before any
   re-auth attempt; OAuth needs the IG session in the driving browser).
-- **Suspended IG account in chrome-debug-profile (:9330)** — session cookies
-  showed `ds_user_id=36910035385`, matching NEITHER t_baltzakis
-  (`private_api_ds_user_id=259078030`) nor cloudless.gr (`61511170480`).
-  `/accounts/suspended/` demands mobile-number verification. Identify the
-  handle (possibly the `theaifield` profile seen as nav avatar) and decide
-  recover-vs-retire; it poisons every Meta OAuth drive on :9330.
+- **Suspended IG account in chrome-debug-profile (:9330)** — CORRECTED
+  2026-12-06 eve: `ds_user_id=36910035385` IS the brand **@cloudless.gr**
+  (AGENTS.md Threads identity map + instagram-lane-ops both record it; the
+  `61511170480` figure earlier was wrong). The suspended profile is the
+  brand account itself — which also explains the Threads @cloudless.gr
+  404→reappear flip (suspension lifted or profile recreated). Recovery is
+  gated on the meta-web-auth-ops human seed: wireless-debugging toggle on
+  the S22+ OR one IG backup code read off the phone app. adbd is down
+  (100.84.31.85:44567 refused, :5555 refused) but **Termux SSH :8022 is
+  ALIVE** — use it for SMS/notification reads until ADB returns.
+  Credential-form login on :9330 reaches `auth_platform/recaptcha` —
+  captcha wall, same class as the legacy Chrome PWA loop.
 - **CDP cookie-clearing recipe (:9330)**: browser-level `Storage.deleteCookies`
   and `Network.deleteCookies` do NOT exist; `Storage.clearDataForOrigin`
   returns Internal error. Working lane: page-level `Network.enable` +
