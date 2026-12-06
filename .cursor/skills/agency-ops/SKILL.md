@@ -159,3 +159,12 @@ curl -X POST http://localhost:8083/api/v1/agency/audits \
   sit on top but must keep the explainable-hits note.
 - Proposal email is plain markdown text (no PDF) — upgrade when volume
   justifies it.
+
+## IntraVox approvals index
+
+`scripts/approvals_index_sync.py` re-renders the "Proposal Approvals"
+page (`page-9e9d5c12-…`, `en/approvals-index`) from `agency_proposals`:
+open drafts (newest 25, token-gated decide links) + a **Recent
+decisions** history section (last 15 sent/approved/rejected with
+timestamps). Run it after any approve/reject/send so the surface stays
+true. Env: NEXTCLOUD_USERNAME + NEXTCLOUD_APP_PASSWORD.
