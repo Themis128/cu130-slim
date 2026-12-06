@@ -387,3 +387,35 @@ credential, deliberately divergent. Inventory note: all five mirror
 keys are now in `cred_audit.PLATFORM_CRED_KEYS` — before this, three
 of them were store-only so `--fix-mirror` never wrote the .env slots
 and every rotation reported false DIVERGED.
+
+## 2026-12-06 — t_baltzakis Threads re-mint landed; credential + consent specifics
+
+Full chain verified end-to-end on the S22+ (row `471c8cee` → active,
+`account_truth` MATCH):
+
+- **ADB recovery**: wireless-debugging port had rotated again; plain
+  `adb connect` guesses failed. `phone-access/scripts/adb_rearm.py`
+  reconnected in ~2 min — it tries last-known ports, parallel-scans
+  the tailnet IP (TLS port lives in rotating high ports), and can
+  re-arm via Termux SSH. Always run it before declaring the phone dead.
+- **IG web login for t_baltzakis**: `INSTAGRAM_PASSWORD_T_BALTZAKIS`
+  was REJECTED (IG bounced to `/accounts/password/reset/`). The working
+  credential is `META_ACCOUNT_PASSWORD` — the IG login form accepts the
+  Meta Account password for `t_baltzakis` directly. After submit the
+  feed loads; no checkpoint this time (lock lifted).
+- **Field-fill recipe that works**: JS `.click()` + `Input.insertText`
+  per field, verifying `.value` after each — `ig_phone_credential_login.py`
+  can double-type when its 40×Backspace clear races Bloks re-render
+  (observed `t_baltzakit_baltzakis`). Manual per-field: click center →
+  Ctrl+A (`modifiers:2` + KeyA) → `insertText` → assert exact value.
+- **threads_phone_drive.py --mint threads** then works unchanged: clears
+  threads cookies → IG OIDC bridge → profcard `t_baltzakis` →
+  `login_success=1` — BUT it STOPS at the GDPR consent page
+  (`threads.com/privacy/consent/?flow=gdp…`). Finish manually: find the
+  `Continue As <user>` div and tap with **`Input.dispatchTouchEvent`**
+  (touchStart+touchEnd) — `dispatchMouseEvent` clicks are inert on this
+  Bloks surface (same class as the login button). Callback returns
+  `{"message":"threads account connected successfully"}`.
+- The minted token is long-lived (~60d); account_truth now reports
+  15 MATCH + 1 SUPERSEDED (the tiktok dup-bind tombstone — see
+  account_truth.py SUPERSEDED verdict, PR #3099).
