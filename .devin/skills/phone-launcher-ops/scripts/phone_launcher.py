@@ -127,9 +127,20 @@ def text_node_center(xml: str, text: str) -> tuple[int, int] | None:
 
 
 def all_descs(xml: str) -> list[str]:
+    """Content-descs of nodes belonging to the LAUNCHER package only.
+
+    The a11y tree caches nodes from background apps (an open Instagram sheet
+    leaked into inventory output 2026-12-06) — filter by package so foreign
+    app nodes can never pollute launcher state reads."""
     seen: list[str] = []
-    for d in re.findall(r'content-desc="([^"]{1,60})"', xml):
-        if d not in seen:
+    node_re = re.compile(r'<node\b[^>]*>')
+    attr = lambda tag, name: (re.search(name + r'="([^"]*)"', tag) or [None, ""])[1]
+    for m in node_re.finditer(xml):
+        tag = m.group(0)
+        if LAUNCHER_PKG not in attr(tag, "package"):
+            continue
+        d = attr(tag, "content-desc")
+        if d and len(d) <= 60 and d not in seen:
             seen.append(d)
     return seen
 
@@ -181,31 +192,48 @@ def enter_edit_overview() -> bool:
 
 
 def cmd_inventory() -> int:
-    """Scan pages in edit-mode overview; report per-page icon lists."""
+    """Scan pages in NORMAL launcher mode (not edit overview).
+
+    Edit overview shows every page as simultaneous thumbnails — per-page
+    attribution is impossible there, and the a11y tree caches background-app
+    nodes. Normal-mode dumps contain exactly one page's icons/widgets, so
+    attribution is exact. Pages are deduped by content signature; scanning
+    walks left-to-right after first rewinding to the leftmost page."""
     ensure_connected()
     go_home()
     assert_launcher()
-    entered = enter_edit_overview()
-    if not entered:
-        raise SystemExit("FAIL: could not enter edit-mode overview (no empty spot found)")
+
+    def page_descs() -> list[str]:
+        xml = ui_dump()
+        return [d for d in all_descs(xml)
+                if d not in NOISE and not d.startswith("Page ")
+                and d not in ("Add page", "Delete page")]
+
+    def sig(items: list[str]) -> str:
+        return "|".join(sorted(items))
+
+    # rewind: swipe right (finger left-to-right moves toward earlier pages)
+    for _ in range(8):
+        before = sig(page_descs())
+        swipe(200, 900, 850, 900, 250)
+        time.sleep(1.4)
+        if sig(page_descs()) == before:
+            break
 
     pages: list[dict] = []
-    for idx in range(8):  # hard cap
-        xml = ui_dump()
-        descs = [d for d in all_descs(xml) if d not in NOISE and not d.startswith("Page ")]
-        # widget-ish descs we care about still appear; filter system noise words
-        descs = [d for d in descs if d not in ("Add page", "Delete page")]
-        pages.append({"position": idx, "items": descs})
-        # advance; if the page content doesn't change after swipe, we're at the end
-        before = " ".join(descs)
-        swipe(850, 900, 200, 900, 250)
-        time.sleep(1.9)
-        xml2 = ui_dump()
-        descs2 = [d for d in all_descs(xml2) if d not in NOISE and not d.startswith("Page ")]
-        if " ".join(descs2) == before:
+    seen: set[str] = set()
+    for idx in range(10):  # hard cap
+        items = page_descs()
+        s = sig(items)
+        if s in seen:
             break
-    # exit edit mode
-    go_home()
+        seen.add(s)
+        pages.append({"position": idx, "items": items})
+        before = s
+        swipe(850, 900, 200, 900, 250)  # advance one page
+        time.sleep(1.4)
+        if sig(page_descs()) == before:
+            break
     print(json.dumps({"pages": pages}, indent=1))
     return 0
 
