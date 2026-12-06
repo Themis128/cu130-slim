@@ -90,3 +90,27 @@ is for when the user asks for the toolbox explicitly or `gh` auth is off.
 
 github-official (44 tools) · playwright (23) · context7 (2) ·
 resend send-email · 8 gateway meta-tools.
+
+## render_ops profile (2026-12-06)
+
+`docker mcp profile create --name render-ops --id render_ops --server
+catalog://mcp/docker-mcp-catalog:latest/render` — done, profile exists.
+
+Render MCP (`mcp/render`) exposes: list_services, list_deploys, get_deploy,
+list_logs, list_log_label_values, get_metrics, get_service — enough to
+diagnose matlab-nuxt-app deploy failures + memory restarts without the
+dashboard.
+
+**Only missing piece: `render.api_key` secret** (env `RENDER_API_KEY`,
+keys look like `rnd_…`, minted ONLY at dashboard.render.com → Account
+Settings → API Keys — Render has no API to create API keys). Two lanes
+to activate:
+
+1. Secrets engine up: `docker mcp secret set render.api_key` (stdin).
+2. Engine wedged (current state — engine.sock missing): bypass lane
+   `direct_server_mcp.py` / `DirectMcp(image="mcp/render:latest",
+   env={"RENDER_API_KEY": "..."})` — never print the key.
+
+Copilot quota: NO MCP/REST surface exists — github-official only has
+assign_copilot_to_issue/request_copilot_review; /user/billing/* and
+/copilot_internal/* all 404/403 for personal accounts. Billing-only.
