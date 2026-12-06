@@ -26,6 +26,8 @@ user credential is live).
 | `meta-account-lock-ops/scripts/meta_unlock_bridge.py` | Full FB unlock drive on :9223 — picker → classic form → `/session/login` → reads the live "tap NN" code → waits for phone approval → verifies `c_user`/`xs` |
 | `ig-account-switch-ops/scripts/ig_web_switch_bridge.py` | IG profile switch on :9223 — More → Switch accounts → target row (fiber-invoke + mouse fallback). `--account`, `--list`, `--to` |
 | `ig-takedown-ops/scripts/ig_web_delete.py` | Delete an IG post via web UI on :9223 — `...` → Delete → confirm. `--probe` dumps the menu only |
+| `meta-web-auth-ops/scripts/ig_session_heal.py` | IG web session without DOM login — `seed --user <ig>` does in-browser `login/ajax` POST + TOTP 2FA (prefers `INSTAGRAM_TOTP_SECRET`, falls back `META_TOTP_SECRET`); `threads-sso` drives the threads.com OIDC bridge; `transplant` copies cookies off a CDP browser |
+| `meta-web-auth-ops/scripts/ig_auth_probe.py` | One-shot IG web-auth classifier (run inside social-api): bridge session identity + `account_truth` for instagram/threads; `--login` runs real credential probes per user and classifies Meta's `error_type` |
 
 ## The unlock recipe that works (verified 2026-12-01)
 
@@ -298,6 +300,31 @@ probe skips until that secret exists.
   a platform whose profile has NO live session (tumblr works — twitter/
   facebook auto-authenticate and extraction races your navigation).
 
+
+## IG TOTP seed lane — PROVEN end-to-end (2026-12-06)
+
+`INSTAGRAM_TOTP_SECRET` now exists in the secret store (Meta-Account-level
+authenticator enrolled via Galaxy S22+ → Accounts Center → 2FA →
+"Authentication app"; seed captured from the setup key screen). Verified
+live: `ig_session_heal.py seed --user t_baltzakis` inside social-api
+completed `login/ajax` → `two_factor_required` → TOTP → `authenticated:true`
+→ `loggedIn:true` on the engagement-browser bridge. The same run for
+`cloudless.gr` returns `FakeIncorrectPassword` — see below.
+
+`FakeIncorrectPassword` semantics (verified by controlled A/B): IG returns
+it for PER-ACCOUNT gates — checkpoint, suspension, unusual-login flag —
+NOT for wrong passwords. Proof pattern: same `META_ACCOUNT_PASSWORD`,
+same request shape, same bridge IP; `t_baltzakis` authenticates, the gated
+user does not. It is deterministic (reproduced 3×) and is NOT fixed by
+retrying, rotating, or re-entering credentials. Diagnose with
+`ig_auth_probe.py --login` — it classifies every `error_type`.
+
+Current known gate (2026-12-06): IG `cloudless.gr` web login is
+account-gated; Graph API lane is healthy (`account_truth` MATCH), so
+publishing is unaffected — only fresh web sessions/OAuth (e.g. Threads
+@cloudless.gr re-auth, which rides the IG web session) are blocked.
+Unblock paths: "Was this you?" approval on the S22+, in-app Accounts
+Center security banner, or meta-appeals-ops escalation.
 
 ## Passkey reality (2026-12-06)
 
