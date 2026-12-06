@@ -1586,6 +1586,34 @@ def _stop_worker_async_loop(**_kwargs):
     stop_worker_loop()
 
 
+# Per-task cooldown for infra-transient failure alerts (engine flaps,
+# Postgres crash recovery). First failure posts — visibility — then the
+# same task stays quiet for the window; the dedicated infra watchers
+# (worker-health, endpoint-watch, ops-agent probes) own the
+# persistent-state signal. A *logic* failure always posts immediately.
+_TASK_ALERT_INFRA_COOLDOWN_S = 1800
+_task_alert_last: dict[str, float] = {}
+
+
+def _suppress_infra_task_alert(name: str, exception: BaseException | None) -> bool:
+    """True when this failure is an infra-transient repeat inside the
+    cooldown window. Non-transient exceptions always alert."""
+    if exception is None:
+        return False
+    from app.worker.tasks._infra_retry import is_infra_transient
+
+    if not is_infra_transient(exception):
+        return False
+    import time
+
+    now = time.time()
+    last = _task_alert_last.get(name, 0.0)
+    if now - last < _TASK_ALERT_INFRA_COOLDOWN_S:
+        return True
+    _task_alert_last[name] = now
+    return False
+
+
 @task_failure.connect
 def _notify_task_failure(sender=None, task_id=None, exception=None, **_kwargs):
     """Post unexpected task failures to the ops channel — silent task
@@ -1596,6 +1624,8 @@ def _notify_task_failure(sender=None, task_id=None, exception=None, **_kwargs):
         from app.services.slack_notifications import post_alert_to_slack
 
         name = getattr(sender, "name", str(sender))
+        if _suppress_infra_task_alert(name, exception):
+            return
         msg = f":warning: Worker task failed `{name}`\n```{str(exception)[:300]}```"
         try:
             loop = asyncio.get_event_loop()
