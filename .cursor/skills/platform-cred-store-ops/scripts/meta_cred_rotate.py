@@ -14,7 +14,7 @@ silently diverge (the 2026-11-22 drift incident):
 
 NOT included — deliberately divergent since 2026-12-04:
     INSTAGRAM_PASSWORD = cloudless.gr's *IG-native* credential
-    (zx12as34, recovered via GPM autofill; Meta password is REJECTED
+    (<redacted-ig-native-password>, recovered via GPM autofill; Meta password is REJECTED
     for cloudless.gr on every IG surface — see meta-account-ops).
 
 Writes go through cred_set.py (canonical POST /api/v1/secrets/{key}

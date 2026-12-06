@@ -389,7 +389,7 @@ autofill — any surface that triggers Google PM works.
 ## Bridge unlock lane — verified end-to-end 2026-12-01
 
 The lane that actually unlocked the account after owner rotation
-(`mn12qw34` — stored in `social_secrets` `FACEBOOK_PASSWORD`/`FB_PASSWORD`/
+(`<redacted-retired-meta-password>` — stored in `social_secrets` `FACEBOOK_PASSWORD`/`FB_PASSWORD`/
 `INSTAGRAM_PASSWORD`/`INSTAGRAM_PASSWORD_T_BALTZAKIS`/`THREADS_PASSWORD`
 plus BOTH `.env` files and every `.env.bak-*` — old literal fully purged):
 

@@ -7,7 +7,7 @@ description: >-
   challenge lanes, media_delete/account_edit recipes, and the sidecar vs
   in-process client topology. Distills upstream research (subzeroid/
   instagrapi issues #2773 #2800 #2881 #2971, CHANGELOG 3.0.x/3.2.x) plus
-  the verified 2026-12-01 mn12qw34-creds state. Use for instagrapi login
+  the verified 2026-12-01 <redacted-retired-meta-password>-creds state. Use for instagrapi login
   failures, version-gate errors, IG post delete/edit via private API, or
   session/credential questions.
 ---
@@ -22,15 +22,16 @@ unlocks) first — this skill is the library-level ops layer underneath
 
 - `_publish_instagram` reads `settings.INSTAGRAM_USERNAME` /
   `INSTAGRAM_PASSWORD` — container env, populated from `~/cu130-slim/.env`
-  at compose time. Current live values: `cloudless.gr` + `mn12qw34` (the
-  new Meta Account password — IG-native login accepts it since the Nov-30
-  rotation).
-- After ANY password rotation, containers must restart to pick up env —
-  `docker inspect` env is frozen at create time. Verify with:
-  `docker exec social-api sh -c '[ "$INSTAGRAM_PASSWORD" = "<new>" ] && echo NEW || echo STALE'`
-- Secret store mirrors: `INSTAGRAM_PASSWORD`, `INSTAGRAM_PASSWORD_T_BALTZAKIS`
-  (per-profile), `THREADS_PASSWORD`, `FACEBOOK_PASSWORD`, `FB_PASSWORD` —
-  all must carry the rotated value.
+  at compose time. `INSTAGRAM_PASSWORD` is cloudless.gr's IG-native
+  credential and is deliberately separate from the shared Meta Account
+  password; read it from the secret store, never hard-code it.
+- After ANY password rotation, containers must be recreated to pick up env —
+  `docker inspect` env is frozen at create time; plain restart is not enough.
+  Verify by hash or equality inside the container without printing the value.
+- Secret store mirrors: `META_ACCOUNT_PASSWORD`, `INSTAGRAM_PASSWORD_T_BALTZAKIS`,
+  `THREADS_PASSWORD`, `FACEBOOK_PASSWORD`, and `FB_PASSWORD` carry the shared
+  Meta Account value. `INSTAGRAM_PASSWORD` remains the separate IG-native
+  cloudless.gr credential.
 
 ## ClientNeedsUpgradeError — the version gate
 
