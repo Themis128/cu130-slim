@@ -80,6 +80,33 @@ while the container ran it — resynced WSL→C: and restarted stack-watchers.
    prune merged locals: `git branch --merged master | grep -v master |
    xargs -r git branch -d`.
 
+## Multi-lane occupancy (check BEFORE touching the main checkout)
+
+Multiple agent lanes (Devin sessions, Cursor agents, sweepers) share
+`/home/tbaltzakis/cu130-slim`. A lane mid-PR often leaves the checkout on
+its feature branch or on master+dirty-WIP — that is LIVE work, not litter.
+Before any reset/checkout/cleanup in the main checkout, classify occupancy:
+
+1. **Index freshness** — `stat -c %y .git/index`. Modified in the last
+   ~15 min = a lane is active RIGHT NOW (observed live at 3s-old). Hands
+   off entirely; do your own work in a throwaway worktree
+   (`git worktree add /tmp/<task> origin/master --detach`).
+2. **Branch position** — checkout on a feature branch that has an open PR
+   = occupied. Same branch with the PR merged AND index old = the lane
+   finished; `git checkout master` + prune is safe.
+3. **Dirty diff vs upstream** — hash-compare per playbook item 1. If every
+   dirty path is identical to `origin/master` content (post-squash), the
+   tree is a stale snapshot regardless of how fresh the index is.
+4. **Worktree enumeration** — `git worktree list`: `/tmp/pr<N>` entries
+   name the owning PR; check `gh pr view N` before pruning. Merged PR +
+   stale worktree = `git worktree remove` + `git worktree prune` is safe.
+5. **Never "fix" occupancy by clobbering** — lanes using the main
+   checkout violate the letter of the worktree rule but the merge
+   treadmill absorbs them: evidence 2026-12-06 (PR #3119 — lane worked in
+   main checkout, merged, switched back to master, and cleaned its own
+   /tmp worktree within ~40 min). The correct response to an occupied
+   checkout is isolation (your own worktree), not eviction.
+
 ## Safety
 
 - Never delete uncommitted work without the hash-compare proof it's stale.
