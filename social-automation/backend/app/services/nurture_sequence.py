@@ -64,7 +64,7 @@ STEPS: tuple[dict[str, Any], ...] = (
             "and there are no ongoing retainers.\n\n"
             "Let's plug your business cost leaks together this week. Book your\n"
             "free 30-minute tech checkup right here: https://cloudless.gr/en/consultation\n\n"
-            "— Themis, Founder, Cloudless"
+            "— cloudless.gr team"
         ),
     },
     {
@@ -81,7 +81,7 @@ STEPS: tuple[dict[str, Any], ...] = (
             "If you are ready to speed up your daily tasks and cut down software\n"
             "bills, let's chat. Grab a free 30-minute slot this week before they\n"
             "fill up: https://cloudless.gr/en/consultation\n\n"
-            "— Themis, Founder, Cloudless"
+            "— cloudless.gr team"
         ),
     },
     {
@@ -96,7 +96,7 @@ STEPS: tuple[dict[str, Any], ...] = (
             "bundle at €3,600 a month.\n\n"
             "No pitch — just reply and I'll send over the audit + a scoped\n"
             "proposal if you want one.\n\n"
-            "— Themistoklis, Cloudless"
+            "— cloudless.gr team"
         ),
     },
 )
@@ -116,7 +116,7 @@ QUIET_STEPS: tuple[dict[str, Any], ...] = (
             "tech checkup? Slots for this week are filling up fast, but you\n"
             "can see what is left right here: https://cloudless.gr/en/consultation\n\n"
             "Let me know if another time works better!\n\n"
-            "— Themistoklis, Cloudless"
+            "— cloudless.gr team"
         ),
     },
     {
@@ -131,7 +131,7 @@ QUIET_STEPS: tuple[dict[str, Any], ...] = (
             "clunky tasks or high bills is still a priority for {company},\n"
             "pick a time here: https://cloudless.gr/en/consultation\n\n"
             "No pitch, just a clear plan.\n\n"
-            "— Themistoklis, Cloudless"
+            "— cloudless.gr team"
         ),
     },
     {
@@ -147,7 +147,7 @@ QUIET_STEPS: tuple[dict[str, Any], ...] = (
             "tools down the road, you can always reach me at\n"
             "https://cloudless.gr\n\n"
             "Wish you the best!\n\n"
-            "— Themistoklis, Cloudless"
+            "— cloudless.gr team"
         ),
     },
 )

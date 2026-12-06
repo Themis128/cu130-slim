@@ -31,7 +31,7 @@ from app.services import espocrm_client as espo
 logger = logging.getLogger(__name__)
 
 REPLY_TO = "tbaltzakis@cloudless.gr"
-FROM_NAME = "Themistoklis — Cloudless"
+FROM_NAME = "cloudless.gr team"
 AUDIT_CTA_URL = "https://cloudless.gr/en/consultation"
 
 
@@ -64,7 +64,7 @@ def _steps(proposal: AgencyProposal) -> tuple[dict[str, Any], ...]:
                 "quick nudge on the audit + fixed-scope plan I sent over —\n"
                 "happy to answer questions or walk through it on a short call.\n\n"
                 f"Grab a free 30-minute slot here: {AUDIT_CTA_URL}\n\n"
-                "— Themistoklis, Cloudless"
+                "— cloudless.gr team"
             ),
         },
         {
@@ -77,7 +77,7 @@ def _steps(proposal: AgencyProposal) -> tuple[dict[str, Any], ...]:
                 "after that I'll re-quote against whatever changed.\n\n"
                 "If now isn't the right time, a one-line 'not now' is fine too;\n"
                 "I'll close the file and won't keep mailing you.\n\n"
-                "— Themistoklis, Cloudless"
+                "— cloudless.gr team"
             ),
         },
         {
@@ -90,7 +90,7 @@ def _steps(proposal: AgencyProposal) -> tuple[dict[str, Any], ...]:
                 "proposal so my pipeline stays honest.\n\n"
                 "The findings stay valid for a while; if you want the fix later,\n"
                 "just reply and I'll re-quote. No follow-ups after this.\n\n"
-                "— Themistoklis, Cloudless"
+                "— cloudless.gr team"
             ),
         },
     )

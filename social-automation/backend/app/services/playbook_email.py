@@ -94,14 +94,13 @@ def build_playbook_email(url: str, name: str | None = None) -> tuple[str, str, s
         "paths each workload should take, and hand you a written action plan,\n"
         "whether or not you ever hire us. Fill in the worksheets and bring them:\n"
         f"{audit_url}\n\n"
-        "Themistoklis Baltzakis\n"
-        "cloudless.gr\n\n"
+        "— cloudless.gr team\n\n"
         "You received this because this address was entered in the playbook "
         "form on social.cloudless.gr. If that wasn't you, ignore this email; "
         "reply to be removed from the list.\n"
     )
     body, _, footer = text.partition("You received this")
-    body = body.replace("Themistoklis Baltzakis\ncloudless.gr", "— Themistoklis Baltzakis, cloudless.gr")
+    body = body.replace("Themistoklis Baltzakis\ncloudless.gr", "— cloudless.gr team")
     html = render_funnel_html(
         body,
         subject=subject,
