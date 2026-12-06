@@ -6331,3 +6331,25 @@ the cloudless.gr repo secret and the whole gh-aw fleet migrated to the
   snyk gate, DOCKERHUB_USERNAME/DOCKERHUB_TOKEN repo secrets exist but
   are EMPTY (Trivy/SBOM red until a fresh Hub PAT is set),
   media-integrity missing object=1 self-governs via auto-quarantine.
+
+## 2026-12-06 — PR sweep session (devin-sweeper, post-midnight pass)
+
+- #3085 (meta-password-change skill docs): had been branched off
+  #3082's branch, so its diff silently carried all of #3082's code.
+  Squash-rebuilt docs-only off master (4 skill files under
+  .cursor/skills + .devin/skills), force-pushed, auto-merge landed it.
+- #3082 (workforce audit contracts): fixed three real blockers on the
+  branch — reverted 4 wrong autonomy="auto" flips back to "review"
+  (comments describe human gates; master test asserts it), updated
+  test_linkedin_intel to expect epoch-seconds after the PR's legit
+  _ms() int4-overflow fix, and pushed real unit tests covering the
+  diff's uncovered lines (ingest-artifact audit writers + media
+  integrity write-off paths) to clear the 99.0% line ratchet
+  (98.99% -> pass). Merged via auto-merge.
+- #3084 (tt-ingest captcha modal): its ModuleNotFoundError on
+  app.worker.tasks._ingest_artifact was a sequencing dep — resolved
+  once #3082 landed; update-branch re-armed it.
+- Note for future sweepers: when a PR's diff contains code belonging
+  to ANOTHER open PR, check `gh api .../compare/base...head` against
+  master's file list — docs PRs branched off code branches must be
+  rebuilt or they'll regress the fixes they duplicate.
