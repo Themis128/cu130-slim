@@ -19,14 +19,14 @@ import subprocess
 import sys
 
 PY = (
-    "import asyncio;"
-    "from app.services.agency_pipeline import refresh_approvals_index;"
-    "from app.worker._async import get_session_factory;"
+    "import asyncio\n"
+    "from app.services.agency_pipeline import refresh_approvals_index\n"
+    "from app.worker._async import get_session_factory\n"
     "async def go():\n"
     "    async with get_session_factory()() as db:\n"
     "        await refresh_approvals_index(db)\n"
-    "asyncio.run(go());"
-    "print('approvals index refreshed')"
+    "asyncio.run(go())\n"
+    "print('approvals index refreshed')\n"
 )
 
 
