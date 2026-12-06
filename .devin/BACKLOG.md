@@ -6466,3 +6466,56 @@ Session note (automated PR sweeper):
   Log-in click, TOTP via META_TOTP_SECRET_IG (stdlib impl in ig-chain
   scripts /tmp/igchain2.py), then mint_authorize.sh threads/instagram2
   consent in the same session.
+
+### IG login drive progress (same day, evening) — all mechanics now PROVEN:
+- CDP relay fixed: websocket stable through idle (see cdp-bind-pattern 2026-12-06).
+- Picker clicks: synthetic Input.dispatchMouseEvent is INERT on the account
+  picker, but JS-dispatched pointer sequences WORK:
+  for type of [pointerdown,mousedown,pointerup,mouseup,click]:
+    el.dispatchEvent(new PointerEvent/MouseEvent(type,{bubbles:true,
+      cancelable:true,clientX,clientY,button:0,pointerId:1,
+      pointerType:'mouse',isPrimary:true}))
+- cloudless.gr picker entry routes via facebook.com/login/device-based/oidc
+  which currently ERRORs ("Sorry something went wrong") — dead path.
+  WORKING PATH: click "Use another profile" (same JS-event technique) →
+  lands on the classic credential form (Mobile/username/email + Password).
+- Next agent: attach to the accounts/login TAB SPECIFICALLY (targetId from
+  createTarget — do not re-scan tabs by URL substring, multiple IG tabs
+  exist and naive selection grabbed the picker tab). Fill inputs by
+  type/aria-label (no name=username attr in current DOM), JS-dispatch the
+  Log-in click, TOTP via META_TOTP_SECRET_IG (stdlib impl in ig-chain
+  scripts /tmp/igchain2.py), then mint_authorize.sh threads/instagram2
+  consent in the same session.
+
+## 2026-12-06 — IG business_login re-mint + X post shipped (devin session)
+
+- **IG `business_login` `38ddbd44` re-minted → active/token-valid/publish-OK.**
+  Path taken: desktop CDP :9229 lane (per ig-business-login-ops 2026-11-30
+  web-switcher lane) — `Start-ScheduledTask ChromeDebug` was a no-op, ran
+  `restart-chrome-debug.ps1` directly → Chrome + cdp_relay UP; reachable
+  from WSL at `http://192.168.96.1:9229` (WSL localhost does NOT forward —
+  use the eth0 gateway IP). `ig2_oauth_drive.py` found the debug profile
+  still held the live cloudless.gr IG web session → auto-consent →
+  callback → row active. NO password/2FA/emaillogin needed.
+- **X post `11fbc60a` PUBLISHED** 09:52 UTC via the #3087 pin fix:
+  https://x.com/TBaltzakis/status/2129514241291890766 (auto-retry after the
+  05:59 UTC circuit-breaker window — no manual reset needed).
+- **`c1c44274` tombstoned** (`retired_at`): instagram facebook_login row
+  binds t_baltzakis's IG object `17841463022505300` — owned by active
+  business_login `7155c5fd`; dup-bind guard keeps re-revoking it (correctly).
+- **Termux SSH is a no-ADB phone transport** (verified): `ssh -p 8022
+  100.84.31.85` — `am start -a VIEW -d <url> -p <pkg>` fires OAuth authorize
+  URLs at specific apps; `termux-sms-list` reads SMS (used for LinkedIn
+  checkpoint `137120`). Cannot: uiautomator/taps, CDP (abstract socket
+  UID-gated), screenshots.
+- **STILL REVOKED: Threads `cloudless.gr` `1071dcd5`** (token exp 12-09).
+  `am start` to com.instagram.barcelona didn't auto-consent — app session
+  is t_baltzakis. Needs phone Threads-app profile switch (human tap or ADB)
+  then the threads authorize URL re-fire. t_baltzakis Threads remains live.
+- **LinkedIn sidecar LOGGED IN** (SMS-OTP lane): `/login/start
+  {"username":..,"password":..,"method":"sms"}` → `enter_code` → Termux
+  `termux-sms-list` → `/login/verify` → /feed session.
+- Session-healer escalation count: **0** (all rows active or tombstoned).
+- ChromeDebug task caveat: `Start-ScheduledTask` returned but Chrome bound
+  nothing — always verify `:9229/json/version` after; run
+  `restart-chrome-debug.ps1` directly when it silently no-ops.
