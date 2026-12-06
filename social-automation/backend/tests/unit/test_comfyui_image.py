@@ -101,9 +101,19 @@ class _Client:
 
 
 def _patch(monkeypatch, client):
-    monkeypatch.setattr(CI, "stack_ops", type("SO", (), {"keepawake": AsyncMock()}))
+    so = type(
+        "SO",
+        (),
+        {
+            "keepawake": AsyncMock(),
+            "is_asleep": AsyncMock(return_value=False),
+            "wake": AsyncMock(return_value=True),
+        },
+    )
+    monkeypatch.setattr(CI, "stack_ops", so)
     monkeypatch.setattr(CI.httpx, "AsyncClient", lambda **kw: client)
     monkeypatch.setattr(CI, "_cancel_prompt", AsyncMock())
+    return so
 
 
 @pytest.mark.asyncio
@@ -184,3 +194,28 @@ async def test_generate_small_image_rejected(monkeypatch):
     _patch(monkeypatch, client)
     with pytest.raises(ComfyUIImageError, match="suspiciously small"):
         await generate_image(prompt="x", poll_s=0.01)
+
+
+@pytest.mark.asyncio
+async def test_generate_wakes_slept_comfyui(monkeypatch):
+    png = b"\x89PNG" + b"x" * 2048
+    client = _Client(
+        post_resp=_Resp(200, {"prompt_id": "pid-1", "node_errors": {}}),
+        hist_resps=[
+            _Resp(
+                200,
+                {
+                    "pid-1": {
+                        "status": {"status_str": "success", "messages": []},
+                        "outputs": {"9": {"images": [{"filename": "out.png", "type": "output", "subfolder": ""}]}},
+                    }
+                },
+            )
+        ],
+        view_resp=_Resp(200, content=png),
+    )
+    so = _patch(monkeypatch, client)
+    so.is_asleep.return_value = True
+    data, meta = await generate_image(prompt="cat", seed=1, poll_s=0.01)
+    so.wake.assert_awaited_once_with("comfyui")
+    assert data == png

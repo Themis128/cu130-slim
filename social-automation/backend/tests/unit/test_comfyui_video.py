@@ -124,6 +124,8 @@ def _wire(monkeypatch, client, comfy_url="http://comfy:8188"):
     monkeypatch.setattr(CV.httpx, "AsyncClient", lambda **kw: client)
     awake = AsyncMock()
     monkeypatch.setattr(CV.stack_ops, "keepawake", awake)
+    monkeypatch.setattr(CV.stack_ops, "is_asleep", AsyncMock(return_value=False))
+    monkeypatch.setattr(CV.stack_ops, "wake", AsyncMock(return_value=True))
     return awake
 
 
@@ -253,6 +255,18 @@ class TestGenerateVideo:
         assert meta["filename"] == "out.mp4"
         assert meta["model"] == "wan22"
         assert meta["duration_seconds"] == 3.38  # 81/24
+
+    @pytest.mark.asyncio
+    async def test_wakes_slept_comfyui(self, monkeypatch):
+        c = _FakeClient()
+        c.post_responses["/prompt"] = _Resp({"prompt_id": "p1"})
+        c.get_responses["/history/p1"] = [self._history_success()]
+        c.get_responses["/view"] = _Resp(content=b"x" * 2048)
+        _wire(monkeypatch, c)
+        CV.stack_ops.is_asleep.return_value = True
+        data, _ = await generate_video(prompt="hi", poll_s=0.01, timeout_s=30)
+        CV.stack_ops.wake.assert_awaited_once_with("comfyui")
+        assert data == b"x" * 2048
 
     @pytest.mark.asyncio
     async def test_normalization(self, monkeypatch):

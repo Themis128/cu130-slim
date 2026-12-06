@@ -932,6 +932,7 @@ async def test_comfyui_generate_image_cancelled(monkeypatch):
     monkeypatch.setattr(CI.httpx, "AsyncClient", lambda **kw: _Client())
     monkeypatch.setattr(CI, "_cancel_prompt", _cancel)
     monkeypatch.setattr(CI.stack_ops, "keepawake", AsyncMock())
+    monkeypatch.setattr(CI.stack_ops, "is_asleep", AsyncMock(return_value=False))
     with pytest.raises(asyncio.CancelledError):
         await CI.generate_image(prompt="x", timeout_s=5, poll_s=0)
     assert cancelled == ["pid"]
