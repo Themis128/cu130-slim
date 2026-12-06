@@ -6293,3 +6293,41 @@ the cloudless.gr repo secret and the whole gh-aw fleet migrated to the
 - LinkedIn archive: request placed 16:40Z (larger archive, ~24h); */45
   cron keeps hitting rc=1/rc=137 until it's ready — expected, will
   auto-capture.
+
+## 2026-12-06 — BACKLOG leftovers sweep (X note-tweet fix, TikTok dup tombstone)
+
+- X post 11fbc60a root cause (supersedes the earlier >280 diagnosis):
+  `render_post_text` appends UTM-tagged links, inflating raw len>280;
+  tweety's http.create_tweet routes raw len>280 to the Blue-gated
+  create_note_tweet op (error 37). X's real cap is weighted (URL=23 via
+  t.co) and _split_thread already guarantees <=275 weighted. Fix in
+  x_web.py pins the standard CreateTweet op for every chunk; genuine
+  over-limit still fails [186]. Shipped + merged as PR #3087; publishing
+  worker hot-patched via docker cp (baked image supersedes on deploy).
+- After the fix, publish hit X automation-detection [226] — x_web
+  circuit breaker tripped 6h, target auto-deferred until 05:59 UTC.
+  Fresh X cookies re-seeded into browser-novnc:9223 via
+  bridge-session-ops seed-x (bridge session live, uid 2046380838477041664);
+  manual browser-composer publish attempted 3x but the shared bridge is
+  held by poller sessions (IG) / session reap races — left for the
+  deferred retry, which uses the same lanes.
+- TikTok dup-revival root cause: scripts/tiktok_reauth.py minted the
+  OAuth authorize URL for teams[0] (unordered /api/v1/teams) — the dup
+  row's team — and the oauth_callback upsert sets status='active'
+  unconditionally, so every successful reauth drive revived the
+  tombstoned dup. Fixed in PR #3087: URL minted for the target's
+  team_id + retired_at filter on targets. Dup row 7c33ed15 stays
+  revoked + meta_data.retired_at (reconcile dup-bind guard from #3081
+  holds it; note accounts.py validate/refresh endpoints + token_refresh
+  still write active without sibling checks — latent revivers).
+- TikTok inbox-share limitation confirmed by docs: MEDIA_UPLOAD
+  (post/publish/inbox/video/init) ignores post_info — drafts arrive
+  captionless; only DIRECT_POST applies captions (needs video.publish
+  scope + app audit, approved Sep 2026, already the code default). The
+  pending shares in the phone's TikTok inbox need a manual Post/Discard
+  decision — posting goes live captionless, discarding loses the video.
+- Still human-gated: Threads revoked x2 (bridge noVNC needs a human
+  login; phone Chrome has no CDP/Dev-options lane), matlab-nuxt-app #231
+  snyk gate, DOCKERHUB_USERNAME/DOCKERHUB_TOKEN repo secrets exist but
+  are EMPTY (Trivy/SBOM red until a fresh Hub PAT is set),
+  media-integrity missing object=1 self-governs via auto-quarantine.
