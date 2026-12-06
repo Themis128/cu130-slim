@@ -257,6 +257,9 @@ ICP_BUYER_TITLES = {
     "hotelier",
     "restaurateur",
     "franchisee",
+    "insurance agent",
+    "insurance broker",
+    "insurance advisor",
     "ιδιοκτήτης",
     "ιδιοκτήτρια",
     "γενικός διευθυντής",
@@ -265,6 +268,13 @@ ICP_BUYER_TITLES = {
     "επιχειρηματίας",
     "ξενοδόχος",
     "εμπορικός διευθυντής",
+    "ασφαλιστής",
+    "ασφαλίστρια",
+    "ασφαλιστικός σύμβουλος",
+    "ασφαλιστική σύμβουλος",
+    "ασφαλιστικός πράκτορας",
+    "ασφαλιστικός διαμεσολαβητής",
+    "μεσίτης ασφαλίσεων",
 }
 _ICP_BUYER_RE = re.compile(
     r"\b(" + "|".join(re.escape(t) for t in sorted(ICP_BUYER_TITLES, key=len, reverse=True)) + r")\b",
