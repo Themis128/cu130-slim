@@ -30,11 +30,11 @@ from app.models.agency import (
 from app.models.user import TeamMember, User
 from app.services.agency_catalog import DELIVERY_DAYS, SERVICES, price_range
 from app.services.agency_pipeline import (
+    ACTION_LINK_TTL_DAYS,
     BRAND_LOGO_URL,
     BRAND_NAME,
     BRAND_TAGLINE,
     project_milestones,
-    ACTION_LINK_TTL_DAYS,
     proposal_action_link_alive,
     proposal_action_token,
     refresh_approvals_index,
