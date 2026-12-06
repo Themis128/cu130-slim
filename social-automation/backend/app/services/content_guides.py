@@ -63,7 +63,10 @@ PLATFORM_GUIDES: dict[str, str] = {
         "Casual, conversational, text-first for Threads. 500 char limit. "
         "Minimal hashtags (0-2). Threads rewards authentic, human-sounding posts "
         "— write like a person, not a brand press release. Lead with a hook or "
-        "opinion in the first line. Follow the brand voice signature and tone "
+        "opinion in the first line. Competitor accounts that win on Threads "
+        "(HubSpot, Buffer, GitHub, Cloudflare) post personality-first one-liners, "
+        "questions, and observations — adopt that variety: never run the same "
+        "post formula twice in a row. Follow the brand voice signature and tone "
         "dimensions from the BRAND CONTEXT below. Plain everyday English."
     ),
     "tiktok": (

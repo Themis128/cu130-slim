@@ -30,6 +30,9 @@ Read `social-content-core` first.
 - Conversational micro-updates and authentic takes — short opinion hooks and human-sounding posts beat polished brand copy; reply-style conversation drives distribution.
 - 2026 signals: predicted engagement + view time; posts ending in a genuine question tend to earn the replies that feed distribution.
 - Cadence (Buffer 2026): 3–4 posts/week building toward daily — the feed rewards consistent conversational presence.
+- Competitor watch (verified live Dec 2025): HubSpot, Buffer, GitHub, and Cloudflare run official Threads accounts — study their pattern, not LinkedIn-style B2B pages.
+- HubSpot's actual Threads pattern: all-lowercase witty one-liners about marketing life + seasonal/pop-culture hooks ('Born to run a campaign. Forced to run a Turkey Trot.') — zero links and zero CTAs in-feed; they sell personality, not offers.
+- Adopt, don't copy: alternate post archetypes — mix conversational takes, questions, industry observations, and case studies so the grid doesn't read as an ad feed; never end consecutive posts with the same CTA sentence (the publish layer now rotates the appended CTA line automatically).
 
 <!-- PLATFORM-FIT:END -->
 
