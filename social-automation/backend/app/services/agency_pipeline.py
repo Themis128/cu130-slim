@@ -596,7 +596,7 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
             lines.append(entry)
         if overflow:
             lines.append(f"- _…plus {overflow}+ more open — only the newest 25 link here; " "the rest wait in the agency admin queue._")
-        lines.append("\n_Decided proposals keep their own page (`Proposal: <name>`). " "Approve sends the email; Reject archives the draft._")
+        lines.append("\n_Decided proposals keep their own page (`Proposal: name`). " "Approve sends the email; Reject archives the draft._")
         content = BRAND_MD_HEADER + "\n".join(lines)
         api = f"{base}/apps/intravox/api"
         headers = {"OCS-APIRequest": "true", "Content-Type": "application/json"}
