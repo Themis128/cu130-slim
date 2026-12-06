@@ -6353,3 +6353,72 @@ the cloudless.gr repo secret and the whole gh-aw fleet migrated to the
   to ANOTHER open PR, check `gh api .../compare/base...head` against
   master's file list — docs PRs branched off code branches must be
   rebuilt or they'll regress the fixes they duplicate.
+## 2026-12-06 — post-rotation lane recovery (threads / IG business_login)
+
+State after the Meta password rotation (see `meta-password-change-ops`):
+
+**Resolved this pass:**
+- IG duplicate row `c1c44274` (account_id `17841463022505300`, mislinked IG
+  object, permanently broken publish lane) — verified zero post_targets
+  references, marked `status='revoked'`. FALSE-ACTIVE noise gone.
+- REDIS_URL/DATABASE_URL/N8N_API_KEY drift flags — false alarm; all three
+  hash-identical across repo-root `.env` and `deploy/socialauto-standalone/.env`.
+
+**Open lanes, with exact resume instructions:**
+
+1. **IG business_login token (canonical publish lane — HIGH PRIORITY).**
+   Token invalidated by password rotation ("session invalidated because the
+   user changed their password"). Publish lane currently rides on
+   facebook_login row `4f8be548` which IS active.
+   - Stored private-API session blob is DEAD (ig_bl_session_drive inject
+     lands logged-out).
+   - `ig_pw_reset.py --dry` reaches the reset form but its identify-field
+     selector misses the current IG DOM — needs a selector refresh.
+   - `ig_oauth_2fa_drive.py --from-login --prefer totp --poll-callback` is
+     the correct all-in-one lane and its logic is sound, BUT the Windows
+     debug-Chrome CDP websocket (:9229) drops within seconds of navigation
+     events — infra flakiness, not script logic. Fix the bridge stability
+     first (check chromedebug task host / consider driving a LOCAL chrome
+     or the phone instead).
+   - Windows Chrome instagram.com now shows the account picker
+     (t_baltzakis / cloudless.gr) — partial device recognition exists.
+     Mouse-click synthesis on the picker is inert (React/Bloks); the
+     scripted lane's mechanics are required.
+   - Credentials available: INSTAGRAM_PASSWORD (IG-native zx12as34),
+     META_TOTP_SECRET_IG for 2FA. Account lock is LIFTED — credential
+     logins should pass the integrity wall now.
+
+2. **Threads re-auth x2 rows (cloudless.gr + t_baltzakis).**
+   Windows Chrome lane is DEAD: threads.com login attempts hit
+   `auth_platform/recaptcha` walls (multiple tabs evidence). The only
+   viable lane is the phone OIDC bridge per `phone-web-auth-ops`:
+   no IG web session on phone Chrome either (probed — accounts/edit
+   redirects to login), so the full lane is required: trigger emaillogin
+   mail -> gmail-ops extract `/_n/web_emaillogin` link -> open in-tab
+   (NEVER am-start intent — App Links hijack) -> backup code from IG app
+   -> OIDC SSO bridge to threads.com -> drive SocialAuto consent per row
+   (mint via meta-oauth-ops/scripts/mint_authorize.sh threads).
+   The lock being lifted may simplify: credential login on phone Chrome
+   with zx12as34 + TOTP might now work directly.
+
+3. **n8n compose conflict / vestigial runtime defs (repo-root project).**
+   Mixed ownership verified: social-postgres + redis belong to cu130-slim
+   (repo-root), n8n family to socialauto-standalone. The x-worker-depends
+   anchor references n8n health, so naive removal breaks worker defs.
+   container_name pins (n8n, n8n-task-runner, n8n-metrics, n8n-sandbox)
+   collide between projects — but they are PROTECTIVE (fail loudly
+   instead of silently duplicating n8n/webhook consumers). Proper fix is
+   a deliberate refactor: migrate vestigial runtime defs behind a compose
+   profile or strip them; do not improvise at night. Conflict is latent
+   only — no operational impact while agents use the correct project
+   (documented in AGENTS.md + social-stack-ops, PR #3090).
+
+4. **Slack notify-archive errors (cosmetic noise, 75/79 channels ingest fine).**
+   - `missing_scope` on ops-alerts + socialauto: manifest
+     `.devin/skills/slack-ops/scripts/slack-app-manifest.yaml` lacks
+     `channels:history` + `groups:history`. Fix = add scopes in manifest,
+     apply at api.slack.com console (browser drive, no API), reinstall app
+     to workspace.
+   - `not_in_channel` on socialauto-telegram: invite the bot to the
+     channel (any workspace member can; or bot join if channels:join
+     scope is added).
