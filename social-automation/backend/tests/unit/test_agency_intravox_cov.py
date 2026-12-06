@@ -331,7 +331,9 @@ async def test_approvals_index_creates_page_when_missing(monkeypatch):
     )
     await P.refresh_approvals_index(_DB([]))
     assert fake.posts[0]["json"]["id"] == "approvals-index"
-    assert "No proposals waiting" in fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"]
+    content = fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"]
+    assert "No proposals waiting" in content
+    assert "more open" not in content  # empty queue must not print negative overflow
 
 
 @pytest.mark.asyncio

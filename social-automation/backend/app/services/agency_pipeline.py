@@ -582,7 +582,7 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
             .scalars()
             .all()
         )
-        proposals, overflow = open_props[:25], len(open_props) - 25
+        proposals, overflow = open_props[:25], max(0, len(open_props) - 25)
         lines = ["## Proposal approvals\n"]
         if not proposals:
             lines.append("_No proposals waiting for a decision._")
