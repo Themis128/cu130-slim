@@ -127,20 +127,9 @@ def text_node_center(xml: str, text: str) -> tuple[int, int] | None:
 
 
 def all_descs(xml: str) -> list[str]:
-    """Content-descs of nodes belonging to the LAUNCHER package only.
-
-    The a11y tree caches nodes from background apps (an open Instagram sheet
-    leaked into inventory output 2026-12-06) — filter by package so foreign
-    app nodes can never pollute launcher state reads."""
     seen: list[str] = []
-    node_re = re.compile(r'<node\b[^>]*>')
-    attr = lambda tag, name: (re.search(name + r'="([^"]*)"', tag) or [None, ""])[1]
-    for m in node_re.finditer(xml):
-        tag = m.group(0)
-        if LAUNCHER_PKG not in attr(tag, "package"):
-            continue
-        d = attr(tag, "content-desc")
-        if d and len(d) <= 60 and d not in seen:
+    for d in re.findall(r'content-desc="([^"]{1,60})"', xml):
+        if d not in seen:
             seen.append(d)
     return seen
 
@@ -192,48 +181,68 @@ def enter_edit_overview() -> bool:
 
 
 def cmd_inventory() -> int:
-    """Scan pages in NORMAL launcher mode (not edit overview).
+    """Scan pages in NORMAL launcher mode using the pager dots as ground truth.
 
-    Edit overview shows every page as simultaneous thumbnails — per-page
-    attribution is impossible there, and the a11y tree caches background-app
-    nodes. Normal-mode dumps contain exactly one page's icons/widgets, so
-    attribution is exact. Pages are deduped by content signature; scanning
-    walks left-to-right after first rewinding to the leftmost page."""
+    The launcher pager exposes one FrameLayout node per page with
+    content-desc 'Page N of M[., Default page]' and selected=true on the
+    current page — deterministic page count + position, immune to the
+    dynamic-widget text that defeated signature-based end detection
+    (weather/Highlights/TikTok Story mutate between dumps — battle-test
+    2026-12-06 reported 8 pages on a 2-page screen). Drawer pagers leak
+    into the tree as LinearLayout nodes and are filtered out by class.
+    Swipes run in the verified-empty y=1930 band so widgets can't eat them."""
     ensure_connected()
     go_home()
     assert_launcher()
 
-    def page_descs() -> list[str]:
+    def pager() -> tuple[int, int]:
+        """(current_page, page_count) from launcher pager dots; (0,0) if absent."""
+        xml = ui_dump()
+        count = 0
+        current = 0
+        for m in re.finditer(r'<node\b[^>]*>', xml):
+            tag = m.group(0)
+            dm = re.search(r'content-desc="Page (\d+) of (\d+)', tag)
+            if not dm or "FrameLayout" not in tag:
+                continue
+            n, mm = int(dm.group(1)), int(dm.group(2))
+            count = max(count, mm)
+            if 'selected="true"' in tag:
+                current = n
+        return current, count
+
+    def page_items() -> list[str]:
         xml = ui_dump()
         return [d for d in all_descs(xml)
                 if d not in NOISE and not d.startswith("Page ")
                 and d not in ("Add page", "Delete page")]
 
-    def sig(items: list[str]) -> str:
-        return "|".join(sorted(items))
+    cur, count = pager()
+    if not count:
+        raise SystemExit("FAIL: no launcher pager dots found — not on home?")
 
-    # rewind: swipe right (finger left-to-right moves toward earlier pages)
-    for _ in range(8):
-        before = sig(page_descs())
-        swipe(200, 900, 850, 900, 250)
-        time.sleep(1.4)
-        if sig(page_descs()) == before:
+    # rewind to page 1: swipe right (finger left-to-right) in the empty band
+    for _ in range(count + 2):
+        cur, _ = pager()
+        if cur <= 1:
             break
+        swipe(200, 1930, 850, 1930, 250)
+        time.sleep(1.4)
 
     pages: list[dict] = []
-    seen: set[str] = set()
-    for idx in range(10):  # hard cap
-        items = page_descs()
-        s = sig(items)
-        if s in seen:
-            break
-        seen.add(s)
-        pages.append({"position": idx, "items": items})
-        before = s
-        swipe(850, 900, 200, 900, 250)  # advance one page
-        time.sleep(1.4)
-        if sig(page_descs()) == before:
-            break
+    for idx in range(1, count + 1):
+        # wait until the pager confirms we're on the expected page
+        for _try in range(3):
+            cur, _ = pager()
+            if cur == idx:
+                break
+            swipe(850, 1930, 200, 1930, 250)
+            time.sleep(1.4)
+        time.sleep(0.8)  # settle before reading items
+        pages.append({"position": idx, "items": page_items()})
+        if idx < count:
+            swipe(850, 1930, 200, 1930, 250)  # advance one page
+            time.sleep(1.4)
     print(json.dumps({"pages": pages}, indent=1))
     return 0
 
