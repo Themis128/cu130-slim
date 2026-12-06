@@ -24,6 +24,8 @@ from __future__ import annotations
 import html
 import re
 
+from app.services.company_brand import ensure_signature
+
 _BG = "#0a0f1a"
 _CARD = "#101a2c"
 _CARD_EDGE = "#1e2c47"
@@ -212,7 +214,7 @@ def render_branded_html(
     unsubscribe_hint: bool = False,
 ) -> str:
     """Wrap converted body blocks in the Cloudless email shell."""
-    inner = body_to_inner_html(text_body)
+    inner = body_to_inner_html(ensure_signature(text_body))
     pre = (
         f'<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">{_esc(preheader)}&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;</div>' if preheader else ""
     )
