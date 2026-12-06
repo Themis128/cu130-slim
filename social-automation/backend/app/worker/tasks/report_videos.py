@@ -29,6 +29,7 @@ from sqlalchemy import select
 
 from app.models.content import MediaAsset, Post, PostStatus
 from app.worker._async import run_async, task_session
+from app.worker.tasks._infra_retry import _INFRA_MARKERS as _BASE_INFRA_MARKERS
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +46,12 @@ _RETRY_WINDOW = timedelta(hours=48)
 
 # Substrings (lowercased) marking a render failure as infrastructure.
 # Kept narrow: prompt/content errors must still count as real attempts.
-_INFRA_MARKERS = (
+# Connectivity/DB markers come from _infra_retry (single source of truth
+# shared with the task_failure funnel guard); render-domain extras below.
+_INFRA_MARKERS = _BASE_INFRA_MARKERS + (
     "gpu media lock",
     "media lock",
     "gpu-arbiter",
-    "database system is starting up",
-    "connection refused",
-    "could not connect",
-    "connecterror",
-    "operationalerror",
     "comfyui unreachable",
     "comfyui connect",
     "comfyui request",
@@ -65,8 +63,6 @@ _INFRA_MARKERS = (
     "timeout",
     "softtimelimitexceeded",
     "timelimitexceeded",
-    "broker",
-    "redis",
 )
 
 
