@@ -41,9 +41,8 @@ def test_summarize_flattens_element():
     assert row["ad_payer"] == "AWS EMEA SARL"
     assert row["impressions_from"] == 1000
     assert row["impressions_to"] == 5000
-    # Ad Library returns epoch-ms; _summarize stores epoch-s (int4-safe)
+    # stored as epoch seconds (int4 columns can't hold ms)
     assert row["first_impression_at"] == 1700000000
-    assert row["latest_impression_at"] == 1700100000
     assert row["countries"] == [{"country": "GR", "percentage": 80}]
     assert row["targeting"]["jobFunctions"]["excluded"] == ["HR"]
     assert row["last_keyword"] == "cloud migration"

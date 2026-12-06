@@ -90,3 +90,64 @@ is for when the user asks for the toolbox explicitly or `gh` auth is off.
 
 github-official (44 tools) · playwright (23) · context7 (2) ·
 resend send-email · 8 gateway meta-tools.
+
+## render_ops profile (2026-12-06, ACTIVATED same day)
+
+`docker mcp profile create --name render-ops --id render_ops --server
+catalog://mcp/docker-mcp-catalog:latest/render` — done, profile exists.
+
+Render MCP (`mcp/render`) exposes: list_services, list_deploys, get_deploy,
+list_logs, list_log_label_values, get_metrics, get_service, list_workspaces,
+select_workspace, plus write tools (create/update/delete services,
+update_environment_variables, cron/keyvalue/postgres/static-site CRUD).
+
+**Key + wiring (DONE):** key minted on phone Chrome dashboard → stored at
+`~/.config/devin/secrets/render_api_key` (chmod 600) → wrapper
+`~/.local/bin/render-mcp` does `docker run -i --rm -e
+RENDER_API_KEY="$(cat …)" mcp/render:latest -t stdio` → registered as
+`render` in `~/.config/devin/mcp_config.json` (active next Devin session).
+`docker mcp secret set` is unusable on WSL (no keychain + engine.sock
+missing); the wrapper lane bypasses the secrets engine entirely.
+
+**Gotchas learned:**
+- Image entrypoint is `./render-mcp-server`, working dir `/server`, flag is
+  `-t stdio` (NOT `--transport` needed, default is stdio anyway). Distroless,
+  no shell.
+- Env auth: `RENDER_API_KEY` env var works directly (pkg/cfg reads it); the
+  `Error getting API token from config` fatal means env was empty — check
+  env actually reached the container.
+- Config file path `~/.render/mcp-server.yaml` (or `RENDER_CONFIG_PATH`) —
+  workspace selection does NOT persist across `docker run` invocations
+  (fresh container each time, no writable config volume). Do
+  select_workspace + the real call inside ONE client session/process.
+- Workspace: single team workspace `tea-d4n7qamuk2gs739jot8g` "My Workspace"
+  auto-selects on list_workspaces but still requires explicit
+  select_workspace before other calls.
+- MCP `update_web_service` refuses direct updates ("use dashboard or API")
+  and the minted key lacked `services.read_write` scope → suspend/delete
+  fell back to phone-Chrome dashboard CDP (sudo-confirm input + button).
+
+**Render account state (2026-12-06):** ALL THREE matlab-nuxt-app*
+services DELETED via phone-Chrome dashboard CDP (API key lacked
+services.read_write; REST DELETE also 403). Account now has zero
+services. They were stale duplicates; real infra is Vercel frontend +
+python_api self-hosted on OMV (`matlab-api.cloudless.gr` via CF tunnel,
+see matlab-nuxt-app `deploy/python-api/README.md`). Deploy failures were
+`./start.sh: No such file or directory` (exit 127) — the python-env
+service's startCommand never existed at repo root; unfixable as designed
+and obsolete regardless.
+
+**Dashboard-CDP delete/suspend recipe (proven):** phone Chrome
+(`adb -s 100.84.31.85:45805 forward tcp:9555
+localabstract:chrome_devtools_remote`), websocket-client with
+`suppress_origin=True` (else 403), reuse the logged-in
+`dashboard.render.com` tab, `Page.navigate` to
+`/web/<srv-id>/settings`, poll until the Danger-Zone button exists,
+click it, fill the sudo-confirm input via native setter + input/change
+events, click the dialog's Delete/Suspend button. Working script:
+`/tmp/render_delete.py <srv-id> <name> [--dry-run]` (ephemeral — copy
+into a skill if needed again).
+
+Copilot quota: NO MCP/REST surface exists — github-official only has
+assign_copilot_to_issue/request_copilot_review; /user/billing/* and
+/copilot_internal/* all 404/403 for personal accounts. Billing-only.

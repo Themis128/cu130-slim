@@ -157,6 +157,26 @@ grounded in `services/ops_runbooks.py` → whitelisted reruns
 - SMS-OTP automation: `human-gate-bridges/scripts/wa_verify.py`, `phone-2fa-ops/scripts/fb_code.py`, `phone_gmail_otp.py` poll `content://sms/inbox` over adb (+ doveadm mail fallback). Workers have the phone RSA key mounted at `/run/li-adb-keys` (compose `LINKEDIN_ADB_KEY_DIR`) — container-side SMS reads verified. UI automation: `phone-access` skill (`scripts/phone-mcp-server.py`).
 - **Phone rules (user-stated)** — prefer the user's phone for account flows when it's easier ("use the accounts at my mobile"). Instagram, Facebook, TikTok and all Meta platform drives (logins, OAuth consents, verifications) run ONLY through the official apps on the phone — NEVER any browser (desktop or phone), and never phone-browser login forms. If an official app is missing, install it via the Play Store autonomously first. This scopes interactive account drives — unattended session healer/recovery lanes (`session_healer`, session-ops sweeps, whether scheduled or agent-triggered) keep their existing lanes until the user says otherwise.
 
+## Compose project topology — READ BEFORE ANY docker compose COMMAND (2026-12-06)
+
+TWO complementary compose projects share this host — using the wrong one
+produces "service is not running" errors and recreates that kill containers
+without recreating them (the 2026-12-06 02:00 social-api outage):
+
+- **`socialauto-standalone`** (`deploy/socialauto-standalone/docker-compose.yml`)
+  = the LIVE SocialAuto runtime: social-api, social-worker-*, celery-beat,
+  postgres, n8n, *-sidecar, social-frontend, flower. **All compose
+  exec/up/recreate commands for the runtime MUST run from
+  `deploy/socialauto-standalone/`** (or `-f` that file). Its env_file is
+  `deploy/socialauto-standalone/.env` — the one that actually feeds containers.
+- **`cu130-slim`** (repo-root `docker-compose.yml`) = infrastructure services
+  only: browser-novnc, chroma, autoheal, compose-healer, authentik-outpost,
+  airbyte-mcp, etc. The repo-root file still CARRIES the runtime service
+  definitions, but they are not running in that project — `docker compose
+  exec social-api` from the repo root fails even while social-api is healthy.
+- Never fix this by force-deleting healthy containers: n8n has a latent
+  name-conflict in the repo-root project because of this split.
+
 ## Common commands
 
 ```bash
