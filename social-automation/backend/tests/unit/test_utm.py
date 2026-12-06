@@ -70,11 +70,29 @@ def test_urlsplit_value_error_returns_url_unchanged():
 
 def test_fix_owned_domain_links_rewrites_wrong_tld():
     assert fix_owned_domain_links("See https://www.cloudless.com/scale-your-business/") == "See https://www.cloudless.gr/scale-your-business/"
-    assert fix_owned_domain_links("cloudless.com is wrong, cloudless.gr is right") == "cloudless.gr is wrong, cloudless.gr is right"
+    assert fix_owned_domain_links("cloudless.com is wrong, cloudless.gr is right") == "https://cloudless.gr is wrong, https://cloudless.gr is right"
     # lookbehind: embedded domain-ish strings stay untouched
     assert fix_owned_domain_links("notcloudless.com stays") == "notcloudless.com stays"
     assert fix_owned_domain_links("") == ""
     assert fix_owned_domain_links("no domain here") == "no domain here"
+
+
+def test_fix_owned_domain_links_upgrades_schemeless_owned_domains():
+    assert fix_owned_domain_links("Plans: cloudless.gr/pricing") == "Plans: https://cloudless.gr/pricing"
+    assert fix_owned_domain_links("see social.cloudless.gr/pricing now") == "see https://social.cloudless.gr/pricing now"
+    # already-schemed URLs and email addresses are untouched
+    assert fix_owned_domain_links("https://cloudless.gr/x stays") == "https://cloudless.gr/x stays"
+    assert fix_owned_domain_links("mail tbaltzakis@cloudless.gr") == "mail tbaltzakis@cloudless.gr"
+    # sentence punctuation stays outside the URL
+    assert fix_owned_domain_links("Visit cloudless.gr.") == "Visit https://cloudless.gr."
+
+
+def test_schemeless_owned_link_gets_tagged_and_skips_duplicate_cta():
+    text = fix_owned_domain_links("Grow faster — details at cloudless.gr/en/consultation")
+    tagged = tag_owned_links(text, platform="linkedin", campaign="organic-social", content="post-1")
+    assert "https://cloudless.gr/en/consultation?utm_source=linkedin" in tagged
+    # the upgraded link counts as an owned URL — no second CTA appended
+    assert ensure_funnel_cta(tagged, platform="linkedin", campaign="organic-social", content="post-1") == tagged
 
 
 def test_ensure_funnel_cta_appends_tagged_link_when_missing():
