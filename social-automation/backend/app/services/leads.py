@@ -159,7 +159,16 @@ async def _post_cloudless_leads_webhook(payload: dict[str, Any]) -> None:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(webhook_url, json=payload, headers=headers)
     except Exception:
-        logger.debug("Cloudless leads webhook POST failed (non-fatal) url=%s", webhook_url, exc_info=True)
+        logger.warning("Cloudless leads webhook POST failed url=%s — write-back lost, reconcile sweep will retry", webhook_url, exc_info=True)
+        return
+
+    if resp.status_code >= 400:
+        logger.warning(
+            "Cloudless leads webhook returned %s url=%s body=%s — write-back lost, reconcile sweep will retry",
+            resp.status_code,
+            webhook_url,
+            resp.text[:200],
+        )
         return
 
     # Persist the returned EspoCRM lead id — datalake exports count a lead as

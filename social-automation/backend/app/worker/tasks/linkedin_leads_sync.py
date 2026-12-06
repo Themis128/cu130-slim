@@ -7,6 +7,23 @@ from celery import shared_task
 logger = logging.getLogger(__name__)
 
 
+def extract_company_size(answers: dict) -> object:
+    """Coerce the LinkedIn lead-gen company-size answer into a LeadCompanySize.
+
+    Form questions are custom-labelled — match any question mentioning both
+    'compan' and 'size' (plus the bare 'employees' fallback), then run the
+    shared coercion so free-text answers land in the canonical buckets.
+    Pure helper, module-level for test coverage.
+    """
+    from app.services.leads import coerce_company_size
+
+    for question, answer in (answers or {}).items():
+        ql = (question or "").lower()
+        if ("compan" in ql and "size" in ql) or ql.strip() in ("companysize", "employees", "company size"):
+            return coerce_company_size(answer)
+    return None
+
+
 @shared_task(name="app.worker.tasks.linkedin_leads_sync.sync_linkedin_leads", bind=True, max_retries=0)
 def sync_linkedin_leads(self):
     from app.worker._async import run_async
@@ -45,7 +62,7 @@ async def _run():
                         social_account_id=acc.id if acc else None,
                         name=(f"{fname} {lname}".strip() or "LinkedIn Lead")[:200],
                         email=(answers.get("emailAddress") or answers.get("email") or "")[:320],
-                        company_size=None,
+                        company_size=extract_company_size(answers),
                         interest=None,
                         notes=f"LinkedIn lead-gen response {resp_id}",
                         meta_data={"linkedin_response_id": resp_id},

@@ -423,6 +423,19 @@ WORKFORCE = [
         guardrails=("quarantine beats delete — no bulk row removal",),
         fallback="conflicts parked for human review",
     ),
+    Worker(
+        "leads-crm-reconcile",
+        "app.worker.tasks.leads_crm_reconcile.reconcile_leads_crm",
+        "default",
+        6 * 3600,
+        goal="Keep the 'In CRM' funnel metric truthful — every CRM-resident lead carries its espocrm_lead_id write-back",
+        guardrails=(
+            "read-only EspoCRM lookups; writes limited to the lead's own meta_data",
+            "never resurrect espo_crm-sourced leads into the CRM they came from",
+        ),
+        fallback="write-back missing; next 6h sweep retries",
+        evidence=[("last synced lead", "SELECT max(updated_at) FROM leads WHERE meta_data ? 'espocrm_lead_id'")],
+    ),
     # ── Autonomous agency pipeline (agent-led fixed-scope model) ──────
     Worker(
         "agency-front-desk",
