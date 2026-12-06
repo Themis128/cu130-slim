@@ -6502,3 +6502,30 @@ Session note (automated PR sweeper):
   full file set carried); #3106 BLOCKED on CI (env bump, advisory).
 - **Engagement lanes by design**: 82 pending_human_gate (Slack approval /
   TTL-expire), 86 failed = rate_limited retries + ui_like drift — normal.
+
+## 2026-12-06 — unified company email signature infra (PR #3114)
+
+- **Owner directive**: every customer-facing communication uses the
+  company-branded template signed `— cloudless.gr team` — no
+  per-person sign-offs anywhere.
+- **Infra**: `app/services/company_brand.py` — canonical
+  `SIGNATURE_TEXT` + `SENDER_NAME` + `ensure_signature()` (normalizes
+  any trailing `— Name, Org` line, appends when missing). Wired at
+  render entry of BOTH branded shells: `email_brand.render_branded_html`
+  (campaigns) and `funnel_email.render_funnel_html` (proposals,
+  follow-ups, nurture, playbook, survey, mautic winback). Enforcement
+  survives template edits, AI drafts, and hand-written copy.
+- **Sender display name**: proposals/agency mail now send as
+  `cloudless.gr team` (mailbox unchanged — domain-locked
+  tbaltzakis@cloudless.gr per the funnel-sender rule).
+- **AI path**: `PLATFORM_GUIDES["email"]` + ai.py email_hint instruct
+  the team sign-off so Draft-with-AI output conforms.
+- **Surfaces swept**: email_templates (transactional), nurture_sequence,
+  agency_pipeline, proposal_followup, playbook_email,
+  scripts/mautic_winback_setup.
+- **Battle-tested**: tests/unit/test_company_brand.py (11 tests) +
+  237-test touched-module suite green + live-path probe through real
+  builders (pf._steps, pb.build_playbook_email, mautic build_bodies).
+- **Live artifact**: draft campaign `af07a668` "OFFER TEMPLATE —
+  Full Digital Department (clone me)" carries the branded shell +
+  signature — clone it for offer campaigns.
