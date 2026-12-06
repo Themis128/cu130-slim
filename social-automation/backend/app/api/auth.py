@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
-from httpx_oauth.clients.facebook import FacebookOAuth2
 from httpx_oauth.clients.linkedin import LinkedInOAuth2
 from httpx_oauth.oauth2 import BaseOAuth2, GetAccessTokenError, OAuth2Token
 from pydantic import BaseModel, ConfigDict, EmailStr
@@ -482,7 +481,20 @@ twitter_client: BaseOAuth2 = BaseOAuth2(
     name="twitter",
     token_endpoint_auth_method="client_secret_basic",
 )
-facebook_client = FacebookOAuth2(settings.FACEBOOK_CLIENT_ID, settings.FACEBOOK_CLIENT_SECRET)
+facebook_client: BaseOAuth2 = BaseOAuth2(
+    settings.FACEBOOK_CLIENT_ID,
+    settings.FACEBOOK_CLIENT_SECRET,
+    # httpx_oauth's FacebookOAuth2 hardcodes graph.facebook.com/v5.0
+    # endpoints (authorize/token/profile) — v5.0 is retired, so every
+    # token exchange 400s and all facebook-lane OAuth callbacks
+    # (facebook, whatsapp, messenger, instagram-onboarding) die after
+    # consent. Use the shared versioned URL builder like instagram_client.
+    authorize_endpoint="https://www.facebook.com/dialog/oauth",
+    access_token_endpoint=facebook_graph_url("oauth/access_token"),
+    refresh_token_endpoint=facebook_graph_url("oauth/access_token"),
+    base_scopes=["email", "public_profile"],
+    name="facebook",
+)
 # Threads OAuth 2.0
 threads_client: BaseOAuth2 = BaseOAuth2(
     settings.THREADS_CLIENT_ID,
