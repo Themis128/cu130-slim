@@ -92,10 +92,7 @@ def test_ensure_funnel_cta_platform_pricing_surface():
 
 
 def test_ensure_funnel_cta_rotates_line_deterministically():
-    lines = {
-        ensure_funnel_cta("Post body.", platform="linkedin", campaign="c", content=f"post-{i}").split("\n")[-1].split(":")[0]
-        for i in range(12)
-    }
+    lines = {ensure_funnel_cta("Post body.", platform="linkedin", campaign="c", content=f"post-{i}").split("\n")[-1].split(":")[0] for i in range(12)}
     assert len(lines) > 1  # posts no longer share one identical CTA tail
     again = ensure_funnel_cta("Post body.", platform="linkedin", campaign="c", content="post-3")
     assert again == ensure_funnel_cta("Post body.", platform="linkedin", campaign="c", content="post-3")

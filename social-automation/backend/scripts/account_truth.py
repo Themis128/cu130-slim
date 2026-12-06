@@ -112,9 +112,7 @@ async def run(platform: str | None) -> dict:
     # deliberately retired, so a still-live stored token is not drift.
     active_keys = {(r.platform, r.account_id) for r in rows if r.status == "active"}
     for a in accounts:
-        if (a["verdict"] == "UNDERSTATED"
-                and a["db_status"] == "revoked"
-                and ((a["platform"], a.get("account_id")) in active_keys or a.get("retired"))):
+        if a["verdict"] == "UNDERSTATED" and a["db_status"] == "revoked" and ((a["platform"], a.get("account_id")) in active_keys or a.get("retired")):
             a["verdict"] = "SUPERSEDED"
     counts: dict[str, int] = {}
     for a in accounts:

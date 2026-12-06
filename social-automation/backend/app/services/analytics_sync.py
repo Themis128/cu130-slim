@@ -1790,13 +1790,7 @@ async def sync_twitter_account(
     # When both cookie-library readers are broken upstream, keep the older
     # browser scrape as the tertiary read path. Do not use it for soft skips
     # (poll interval) or breaker trips — those are deliberate anti-abuse stops.
-    if (
-        official_quota
-        and x_web_ready
-        and not discovered
-        and x_web_skip_reason
-        and x_web_skip_reason.startswith("x_web reads failed")
-    ):
+    if official_quota and x_web_ready and not discovered and x_web_skip_reason and x_web_skip_reason.startswith("x_web reads failed"):
         await _run_timeline_scrape()
 
     if result.synced == 0:

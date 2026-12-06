@@ -68,9 +68,7 @@ def test_funnel_shell_carries_signature():
 
 
 def test_funnel_shell_normalizes_stale_signoff():
-    html_out = render_funnel_html(
-        "Body.\n\n— Themistoklis, Cloudless", subject="x"
-    )
+    html_out = render_funnel_html("Body.\n\n— Themistoklis, Cloudless", subject="x")
     assert SIGNATURE_TEXT in html_out
     assert "Themistoklis, Cloudless" not in html_out
 
