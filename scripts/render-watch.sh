@@ -29,6 +29,15 @@ echo "$out"
 
 if [ "$rc" -eq 0 ]; then
   echo "$(date -u +%FT%TZ) ok — no agent needed"
+  # Renders landed (no draft post still carries pending_video_task) —
+  # retire this watcher's own cron line so the window doesn't linger.
+  if echo "$out" | grep -q "no draft posts with pending_video_task"; then
+    if crontab -l 2>/dev/null | grep -q 'cu130-slim/scripts/render-watch.sh'; then
+      crontab -l 2>/dev/null | grep -v 'cu130-slim/scripts/render-watch.sh' | crontab -
+      echo "$(date -u +%FT%TZ) renders landed — cron line removed"
+      /usr/bin/python3 "$TG" ops "render-watch: all pending video renders landed — watcher cron retired" >>"$LOG" 2>&1 || true
+    fi
+  fi
   exit 0
 fi
 
