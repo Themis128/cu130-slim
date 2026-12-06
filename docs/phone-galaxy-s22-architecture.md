@@ -168,9 +168,14 @@ flowchart LR
 
 | Page | Contents |
 |---|---|
-| 1 (default) | Work row (Calendar, Outlook, Teams, Power Apps), platform row (Loop, Camera, Planner, **Cloudless** PWA), **Admin** + **IntraVox** PWAs, LinkedIn widget, Google search bar. Dock: Camera, Azure |
-| 2 | Move to iOS, Windows App, Gallery, Photos, weather widget, TikTok Story widget |
-| 3–4 | empty |
+| 1 | Windows App, weather widget, TikTok Story widget, Gallery, Photos — the media/widgets page |
+| 2 (default) | Work row (Calendar, Outlook, Teams, Power Apps), platform row (Loop, Camera, Planner, **Cloudless** PWA), **Admin** + **IntraVox** PWAs, LinkedIn widget, Google search bar. Dock: Camera, Azure |
+
+Pages 3–4 (empty) were deleted 2026-12-06. Note: page ORDER is not the
+intuitive one — the dense work page sits to the RIGHT of the widgets page,
+and the "default" flag is independent of position. Never assume numbering;
+identify pages by signature icons. Move to iOS's home shortcut was removed
+in the consolidation session (app still in drawer). |
 
 ### App-drawer folders
 
@@ -217,9 +222,70 @@ source; this doc intentionally does not duplicate it.
 | Chrome CDP dead | Chrome killed (memory pressure) | relaunch Chrome, re-`adb forward tcp:19333` |
 | SMS lane silent since 2023-04 | carrier/SIM-level dead (documented) | not fixable in software — use WhatsApp/email code lanes instead |
 
+## 8b. Home-screen / launcher automation — hard-won mechanics (2026-12-06)
+
+Verified in a live rearrangement session. The Samsung One UI launcher is
+**the most dangerous surface to automate on the phone** because gestures
+that miss their target don't no-op — they mutate layout or wander into apps.
+
+### What works
+
+- **Deleting empty home pages**: long-press empty wallpaper
+  (`input swipe x y x y 800` — zero-distance swipe = long-press) → edit-mode
+  page overview → each page shows a **trash icon** → tap it. Verified: pages
+  3+4 deleted, pager went 4→2.
+- **Extracting an app from a folder**: open folder → long-press the icon →
+  context menu has **Remove** (also Select/Uninstall/App info) → icon leaves
+  the folder. A folder reduced to one app auto-destructs and the survivor
+  returns to its grid cell.
+- **Adding apps to a drawer folder**: open folder → "Add apps to folder" →
+  search field filters live → tick → Done. Far more reliable than dragging.
+- **`input draganddrop x1 y1 x2 y2 ms`** does trigger the launcher long-press
+  drag when the path is long and mostly-horizontal (≥~500px travel).
+
+### What doesn't work / active hazards
+
+- **Cross-page drags are unreliable.** The launcher flips pages only when
+  the pointer *dwells* in the outermost edge zone mid-drag; `draganddrop`
+  interpolates linearly so dwell time is luck. Gestures starting near the
+  edge (`x≈915`) never flipped in testing; the one success started at
+  `x=166` with a shallow horizontal path ending at `x=1050`.
+- **Dropping on an occupied cell silently creates a folder** merging the
+  two apps. No confirmation, no undo button — extraction is a manual
+  multi-step flow (above). Verify the target cell is FREE before any drop.
+- **A drop in the gutter past the last column can create a NEW home page**
+  instead of reverting.
+- **`input motionevent DOWN/MOVE/UP` chained across separate adb shell
+  invocations does NOT drive a launcher drag** (verified) — the gesture
+  never enters long-press mode. Don't bother.
+- **Coordinate-page mismatch is the worst failure class**: icon coordinates
+  are only valid for the page they were read on. A drag issued while the
+  wrong page is showing launches apps, opens widgets — and follow-up
+  "navigation" swipes then operate *inside that app*. In the 2026-12-06
+  session this chain launched the Cloudless PWA and drifted into its **2FA
+  enrollment flow** before being caught. Setup flows don't commit without
+  the confirm step, but treat any drift as an incident: stop input
+  immediately, back out with KEYEVENT 4 only.
+- **Widgets eat swipes.** Page-turn gestures must avoid the weather/search/
+  story widgets; even then they are unreliable. Prefer uiautomator page
+  indicators or the edit-mode overview for navigation.
+- **Verify surface before EVERY input batch**: `mCurrentFocus` must be
+  `com.sec.android.app.launcher` and a uiautomator dump must show the
+  expected page's signature icon. Never batch blind gesture sequences.
+
+### Session outcome (for the record)
+
+Empty pages 3–4 deleted (4→2 pages); the accidental Cloudless+Move-to-iOS
+folder was extracted/undone; Move to iOS's home shortcut was consumed in
+the process (app remains in the drawer — it is an Apple migration tool,
+arguably clutter); Windows App was relocated mid-grid; remaining
+consolidation paused — manual drag in-hand is the sane finishing lane for
+cross-page moves.
+
 ## 9. Change log
 
 | Date | Change |
 |---|---|
 | 2026-12-06 | KeepADB v1.16.0 installed + armed (checksum-verified); `adb tcpip 5555` pinned via USB; triple-redundancy battle-tested; KeepADB icon filed in the Cloudless.gr drawer folder; initial version of this document |
+| 2026-12-06 (2) | Home-screen consolidation session: empty pages 3-4 deleted (4→2); launcher automation mechanics documented in §8b after a live drift incident |
 | 2026-12-05 | Fleet-app inventory + login dances documented (`phone-apps-ops`); tailnet wireless-debugging lane verified; Pi-hole/URSA/ntfy bindings fixed |
