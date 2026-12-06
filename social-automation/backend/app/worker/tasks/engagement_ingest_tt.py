@@ -79,6 +79,24 @@ BLOCKED_JS = """(() => {
     || /verify to continue|slide to verify|log in to TikTok|please log in/i.test(t);
 })()"""
 
+# A `captcha-verify-container` TUXModal can overlay a fully-loaded,
+# logged-in tag page without blocking the DOM (verified 2026-12-06:
+# modal up, video links present underneath). Its Close button removes
+# it — try that before trusting BLOCKED_JS's wall verdict.
+DISMISS_WALL_JS = """(() => {
+  const m = document.querySelector('.captcha-verify-container');
+  if (!m) return 'none';
+  const b = m.querySelector('[aria-label*="lose" i], button[class*="lose" i]')
+    || m.querySelector('button');
+  if (b) { b.click(); return 'clicked'; }
+  m.remove();
+  return 'removed';
+})()"""
+
+# Ground truth: real video links in the DOM mean the tag page rendered —
+# a lingering modal verdict is a false wall, not a dead session.
+TAG_VIDEOS_JS = "document.querySelectorAll('a[href*=\"/video/\"]').length"
+
 
 @shared_task(name="app.worker.tasks.engagement_ingest_tt.ingest_tiktok_tags", bind=True, max_retries=0)
 def ingest_tiktok_tags(self):
@@ -208,10 +226,18 @@ async def _run():
                 await asyncio.sleep(6)
                 r = await c.post("/evaluate", json={"expression": BLOCKED_JS})
                 if r.json().get("result") is True:
-                    # Login wall / captcha — explicit failure, not "no
-                    # posts". No point probing the remaining tags.
-                    logger.warning("[tt-ingest] tag %s: TikTok session is at a login/captcha wall — re-login needed", tag)
-                    return {"skipped": "tiktok session blocked: login-or-captcha wall", "new_candidates": new}
+                    # The captcha modal is often cosmetic on an already
+                    # logged-in page — dismiss + re-verify; and if tag
+                    # content loaded anyway the wall verdict is false.
+                    await c.post("/evaluate", json={"expression": DISMISS_WALL_JS})
+                    await asyncio.sleep(3)
+                    r = await c.post("/evaluate", json={"expression": BLOCKED_JS})
+                    v = await c.post("/evaluate", json={"expression": TAG_VIDEOS_JS})
+                    if r.json().get("result") is True and not (v.json().get("result") or 0):
+                        # Login wall / captcha — explicit failure, not "no
+                        # posts". No point probing the remaining tags.
+                        logger.warning("[tt-ingest] tag %s: TikTok session is at a login/captcha wall — re-login needed", tag)
+                        return {"skipped": "tiktok session blocked: login-or-captcha wall", "new_candidates": new}
                 r = await c.post("/evaluate", json={"expression": EXTRACT_JS})
                 try:
                     posts = js.loads(r.json().get("result") or "[]")
