@@ -6706,3 +6706,41 @@ standalone compose file per the 2026-12-06 topology note.
   owner wants the Threads brand profile recreated.
 - **Posting-pipeline rule** mirrored to global `~/.config/devin/AGENTS.md`
   (mandatory, all sessions) — repo copies already had it.
+
+## 2026-12-06 — insights-engine stale data_gap warnings (PR #3131)
+
+The Gold report's five high-priority `data_gap` warnings (instagram,
+facebook, threads, tiktok, twitter) were mostly STALE error notes being
+aggregated as current state, plus two real collector bugs. All fixed in
+PR #3131 (`fix/insights-stale-data-gaps`):
+
+1. `insights_engine.py` now joins `SocialAccount` and ignores collection
+   notes when `account_status != "active"` — revoked-account error notes
+   (threads cloudless.gr, tiktok dupes) no longer surface as live warnings.
+2. `_persist_snapshot` 24h dedup now includes `notes` in the comparison,
+   so an error→clean note transition breaks the metric dedup and error
+   notes actually clear on the next sync.
+3. Facebook `(#100) nonexisting field (insights)` — reels/video objects
+   are now read through `video_insights` when the Page Post insights edge
+   does not exist.
+4. X/Twitter — the 401s were really 402 credits-depleted on read endpoints.
+   x_web (tweety/twscrape) is the primary fallback; when both cookie-library
+   readers fail upstream, the browser timeline scrape is now kept as a
+   tertiary read path.
+
+Live probes same evening (pre-deploy): instagram `me` OK (cloudless.gr,
+15 followers/128 media), tiktok validate `code: ok`, X validate OK,
+facebook debug-token 200 with full scopes — all active-account tokens are
+healthy; warnings were artifacts of the aggregation bugs.
+
+### Remaining human-gated / platform-side
+- [ ] **human: X API credits $0** (carried from 2026-11-28 entry, line
+  ~5095) — refill at console.x.com if official-tier reads/writes are
+  wanted; x_web + browser fallback cover reads meanwhile.
+- [ ] threads `cloudless.gr` + tiktok revoked duplicate rows — revoked
+  platform-side; re-auth only if the owner wants those profiles back
+  (Threads brand profile was deleted/recreated — re-verify first).
+- [ ] tweety upstream parse bug (#268) + twscrape "user not found" —
+  verify after deploy whether the x_web fallback chain recovers via the
+  browser-scrape tertiary lane; if both stay broken, x_web needs a
+  library pin bump.
