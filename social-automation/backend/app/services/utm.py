@@ -24,7 +24,21 @@ OWNED_HOST_SUFFIX = "cloudless.gr"
 # LLM copy occasionally emits the wrong TLD — the brand domain is
 # cloudless.gr only (user directive). Rewrite before tagging so the
 # corrected link still gets UTMs.
-_WRONG_DOMAIN_RE = re.compile(r"(?<![A-Za-z0-9])cloudless\.com\b", re.IGNORECASE)
+# Host-boundary lookahead: reject cloudless.com followed by a domain
+# continuation (.evil.com), userinfo (@), or subdomain glue (-) so only a
+# real cloudless.com host mention is rewritten — CodeQL
+# py/incomplete-url-substring-sanitization.
+_WRONG_DOMAIN_RE = re.compile(r"(?<![A-Za-z0-9])cloudless\.com(?![\w@-]|\.[\w-])", re.IGNORECASE)
+
+# Schemeless owned domains ("cloudless.gr/pricing") are dead text on most
+# platforms — not clickable, invisible to _URL_RE tagging, and missed by the
+# CTA guard. Upgrade them to https:// so they become real tagged links.
+# Lookbehind excludes scheme/authority chars, word chars, and '@' so emails
+# (name@cloudless.gr) and already-schemed URLs stay untouched.
+_SCHEMELESS_OWNED_RE = re.compile(
+    r"(?<![:/@\w.=-])((?:[a-z0-9-]+\.)*cloudless\.gr)([/?#][^\s<>()\[\]\"']*)?",
+    re.IGNORECASE,
+)
 
 # Per-platform capture surface — mirrors monetization_executor's map:
 # LinkedIN-family posts sell the audit, X/TikTok sell the Polar plans.
@@ -38,10 +52,17 @@ _OWNED_URL_RE = re.compile(r"https?://[^\s)\]>]*cloudless\.gr", re.IGNORECASE)
 
 
 def fix_owned_domain_links(text: str) -> str:
-    """Rewrite ``cloudless.com`` → ``cloudless.gr`` (wrong-TLD guard)."""
-    if not text or "cloudless.com" not in text.lower():
+    """Normalize owned-domain links for publish.
+
+    Rewrites ``cloudless.com`` → ``cloudless.gr`` (wrong-TLD guard) and
+    upgrades schemeless owned domains to ``https://`` so they are clickable,
+    match ``_URL_RE`` for UTM tagging, and count for the CTA guard.
+    """
+    if not text:
         return text
-    return _WRONG_DOMAIN_RE.sub("cloudless.gr", text)
+    if "cloudless.com" in text.lower():
+        text = _WRONG_DOMAIN_RE.sub("cloudless.gr", text)
+    return _SCHEMELESS_OWNED_RE.sub(r"https://\1\2", text)
 
 
 # Competitor-pattern adoption (Threads study, Dec 2025): HubSpot/Buffer-style
