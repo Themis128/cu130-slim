@@ -42,6 +42,12 @@ router = APIRouter()
 settings = get_settings()
 
 
+def _tombstoned(account: SocialAccount) -> bool:
+    """retired_at marks a superseded-dup tombstone — probes must never
+    promote it back to active (dup-publish hazard; #3081)."""
+    return bool((account.meta_data or {}).get("retired_at"))
+
+
 def _pkce_pair() -> tuple[str, str]:
     """Return (code_verifier, code_challenge) for S256 PKCE."""
     verifier = secrets.token_urlsafe(48)
@@ -522,10 +528,10 @@ async def test_account(
         else:
             return {"valid": account.status == "active", "status": account.status, "tested": False, "message": f"No test endpoint for {platform}"}
 
-        if valid and account.status != "active":
+        if valid and account.status != "active" and not _tombstoned(account):
             account.status = "active"
             await db.commit()
-        return {"valid": True, "status": "active", "tested": True, "message": "Token is valid"}
+        return {"valid": True, "status": account.status, "tested": True, "message": "Token is valid"}
     except (LinkedInAPIError, TwitterAPIError, FacebookAPIError, InstagramAPIError, ThreadsAPIError, TikTokAPIError) as exc:
         if exc.status_code in (401, 403):
             if account.status == "active":
@@ -632,7 +638,8 @@ async def refresh_account_token(
     account.access_token_enc = encrypt_token(new_access)
     if new_refresh:
         account.refresh_token_enc = encrypt_token(new_refresh)
-    account.status = "active"
+    if not _tombstoned(account):
+        account.status = "active"
 
     # Keep expiry in sync with Celery token_refresh task behavior.
     from datetime import UTC, datetime, timedelta
@@ -651,7 +658,7 @@ async def refresh_account_token(
 
     return {
         "message": "Token refreshed",
-        "status": "active",
+        "status": account.status,
         "token_expires_at": account.token_expires_at.isoformat() if account.token_expires_at else None,
     }
 
@@ -706,10 +713,10 @@ async def validate_account(
         else:
             return {"valid": account.status == "active", "status": account.status, "checked": False}
 
-        if account.status != "active":
+        if account.status != "active" and not _tombstoned(account):
             account.status = "active"
             await db.commit()
-        return {"valid": True, "status": "active", "checked": True}
+        return {"valid": True, "status": account.status, "checked": True}
     except (LinkedInAPIError, TwitterAPIError, FacebookAPIError, InstagramAPIError, ThreadsAPIError, TikTokAPIError) as exc:
         if exc.status_code in (401, 403):
             if account.status == "active":

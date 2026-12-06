@@ -1219,3 +1219,58 @@ class TestCoverageTails2:
         await accounts.sync_business_accounts(personal.id, _user(), db)
         new = [a for a in db.added if isinstance(a, SocialAccount)]
         assert len(new) == 1 and new[0].account_id == "ig-9"
+
+
+class TestTombstoneGuard:
+    """meta_data.retired_at rows are superseded-dup tombstones (#3081) —
+    validate/test/refresh probes may run but must never promote them back
+    to active, which would re-open the double-publish hazard."""
+
+    pytestmark = pytest.mark.asyncio
+
+    async def test_validate_does_not_promote_tombstone(self, monkeypatch):
+        _FakePlatformClient.error = None
+        monkeypatch.setattr(accounts, "TwitterAPIClient", _FakePlatformClient)
+        a = _account("twitter", status="revoked", meta_data={"retired_at": "2026-12-06T00:00:00Z"})
+        db = FakeDB(accounts=[a])
+        out = await accounts.validate_account(a.id, _user(), db)
+        assert out["valid"] is True and a.status == "revoked" and db.commits == 0
+
+    async def test_test_account_does_not_promote_tombstone(self, monkeypatch):
+        _FakePlatformClient.error = None
+        monkeypatch.setattr(accounts, "TwitterAPIClient", _FakePlatformClient)
+        a = _account("twitter", status="revoked", meta_data={"retired_at": "2026-12-06T00:00:00Z"})
+        db = FakeDB(accounts=[a])
+        out = await accounts.test_account(a.id, _user(), db)
+        assert out["valid"] is True and out["status"] == "revoked"
+        assert a.status == "revoked" and db.commits == 0
+
+    async def test_refresh_rotates_tokens_but_keeps_tombstone(self, monkeypatch):
+        client = _FakeOAuthClient(token={"access_token": "fresh", "refresh_token": "fresh_rt", "expires_in": 7200})
+        monkeypatch.setattr(accounts, "twitter_client", client)
+        monkeypatch.setattr(accounts.settings, "TWITTER_REDIRECT_URI", "https://x/cb")
+
+        async def log(*a, **k):
+            return None
+
+        monkeypatch.setattr(accounts, "log_action", log)
+        a = _account(
+            "twitter",
+            status="revoked",
+            refresh_token_enc=encrypt_token("old_rt"),
+            meta_data={"retired_at": "2026-12-06T00:00:00Z"},
+        )
+        db = FakeDB(accounts=[a])
+        out = await accounts.refresh_account_token(a.id, _user(), db)
+        from app.core.security import decrypt_token
+
+        assert decrypt_token(a.access_token_enc) == "fresh"
+        assert a.status == "revoked" and out["status"] == "revoked"
+
+    async def test_validate_still_promotes_plain_expired(self, monkeypatch):
+        _FakePlatformClient.error = None
+        monkeypatch.setattr(accounts, "TwitterAPIClient", _FakePlatformClient)
+        a = _account("twitter", status="expired")
+        db = FakeDB(accounts=[a])
+        out = await accounts.validate_account(a.id, _user(), db)
+        assert out["valid"] is True and a.status == "active" and db.commits == 1
