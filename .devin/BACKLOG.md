@@ -6656,3 +6656,5 @@ standalone compose file per the 2026-12-06 topology note.
   caption/overflow assertions updated for the funnel-CTA append.
 - **Docker vsock flap** mid-session — `wsl -t docker-desktop` surgical
   restart restored the daemon (61 containers).
+
+2026-12-06 — Approvals index now self-updates (PR #3126): app/services/approvals_index.py renders the IntraVox Proposal Approvals page (open drafts + Recent decisions history, last 15) — fires .delay() inside send_proposal + reject endpoint, hourly `approvals-index-sync` beat (minute 50) as drift net. agency-ops script stays as the manual lane. Verified live: page re-rendered from social-api, 9 decided rows.
