@@ -6637,3 +6637,22 @@ standalone compose file per the 2026-12-06 topology note.
 - [ ] **S22+ SMS delivery dead** — root cause of the IG checkpoint SMS
   failure: inbox zero since 2023-04-17; verify SIM/SMS plan or retire
   the SMS-2FA lane assumption in skills (phone-*-ops, mail-code-fetch).
+
+## 2026-12-06 — proposal copy + scope fixes (PR #3124)
+
+- **iordanakeion.gr proposal SENT** 14:47 UTC via the IntraVox
+  token-gated approval lane — carried the `— cloudless.gr team`
+  signature. Two copy artifacts it exposed are now fixed:
+- **`_action_plan` machine-key leak**: findings without `detail` printed
+  `— seo_desc`, `— geo_jsonld` etc. Detail is now optional-only —
+  check keys never reach customer copy (site_audit.py:180).
+- **Service-tag over-scoping**: `seo_viewport`→serverless and
+  `hdr_*`→cloud bolted €2.2–4.4k of unrelated lines onto a brochure-
+  site audit. Re-tagged to `marketing` (web-presence build covers
+  hardening+viewport); `cloud` keeps only genuine infra findings
+  (http_status/https/ttfb). Same site now scopes marketing+analytics
+  (€1600–3200 vs the over-proposed €3800–7600).
+- **#3119 CTA-fix tests repaired + merged** — telegram
+  caption/overflow assertions updated for the funnel-CTA append.
+- **Docker vsock flap** mid-session — `wsl -t docker-desktop` surgical
+  restart restored the daemon (61 containers).
