@@ -19,6 +19,7 @@ Run from WSL repo root.
 """
 import argparse
 import os
+import re
 import subprocess
 import sys
 
@@ -48,16 +49,32 @@ def interop_alive() -> bool:
 
 
 def schedule_windows_task(at: str) -> bool:
-    cmd = (
-        f"schtasks /create /f /tn \"wsl-recycle\" /sc once /st {at} "
-        "/tr \"wsl.exe --shutdown\""
+    # schtasks `/sc once /st HH:MM` without /sd is a DUD when the time
+    # already passed today (task shows Ready, NextRunTime empty, never
+    # fires — bit us 2026-12-06). Compute the next occurrence here and
+    # register via a real trigger object instead.
+    if not re.fullmatch(r"[0-2]?\d:[0-5]\d", at):
+        print(f"bad --at value {at!r} (want HH:MM)")
+        return False
+    ps = (
+        f"$t = [DateTime]::ParseExact('{at}', 'H:mm', $null); "
+        "$at = (Get-Date).Date + $t.TimeOfDay; "
+        "if ($at -le (Get-Date)) { $at = $at.AddDays(1) }; "
+        "$trig = New-ScheduledTaskTrigger -Once -At $at; "
+        "$act = New-ScheduledTaskAction -Execute 'wsl.exe' -Argument '--shutdown'; "
+        "Register-ScheduledTask -TaskName 'wsl-recycle' -Trigger $trig "
+        "-Action $act -Force | Out-Null; "
+        "'NEXTRUN:' + (Get-ScheduledTaskInfo -TaskName 'wsl-recycle').NextRunTime"
     )
     r = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-Command", cmd],
-        capture_output=True, text=True, timeout=15)
-    ok = "SUCCESS" in r.stdout
-    print("schtasks:", r.stdout.strip()[:160] or r.stderr.strip()[:160])
-    return ok
+        ["powershell.exe", "-NoProfile", "-Command", ps],
+        capture_output=True, text=True, timeout=20)
+    m = re.search(r"NEXTRUN:(.+)", r.stdout)
+    if m and m.group(1).strip():
+        print("one-shot next run verified:", m.group(1).strip())
+        return True
+    print("schtasks:", (r.stdout.strip() or r.stderr.strip())[:160])
+    return False
 
 
 def drop_flag() -> None:
