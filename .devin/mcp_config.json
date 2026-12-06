@@ -227,6 +227,21 @@
         "--open-web-dashboard",
         "false"
       ]
+    },
+    "serena-cloudless": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/oraios/serena",
+        "serena",
+        "start-mcp-server",
+        "--context",
+        "ide-assistant",
+        "--project",
+        "/home/tbaltzakis/cloudless.gr",
+        "--open-web-dashboard",
+        "false"
+      ]
     }
   }
 }
