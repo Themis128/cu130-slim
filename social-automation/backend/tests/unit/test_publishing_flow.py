@@ -95,7 +95,11 @@ async def test_telegram_publishes_photo_to_channel(_base_patches, monkeypatch):
     acc = _account("telegram", meta_data={"telegram_channel": {"chat_id": "-1001", "title": "HQ"}})
     r = await P.publish_to_platform(acc, _post(), db)
     assert r.success and r.platform_post_id == "42"
-    send_photo.assert_awaited_once_with("-1001", "https://x/uploads/a.jpg", caption="hello")
+    send_photo.assert_awaited_once()
+    cap_args, cap_kwargs = send_photo.await_args
+    assert cap_args == ("-1001", "https://x/uploads/a.jpg")
+    assert cap_kwargs["caption"].startswith("hello\n\nBook your free 30-minute cloud audit:")
+    assert "cloudless.gr/en/consultation?utm_source=telegram" in cap_kwargs["caption"]
 
 
 @pytest.mark.asyncio
@@ -117,7 +121,10 @@ async def test_telegram_album_and_overflow_text(_base_patches, monkeypatch):
     media = send_group.await_args.args[1]
     assert [m["type"] for m in media] == ["photo", "photo"]
     assert media[0]["caption"] == long_text[:1024]
-    send_msg.assert_awaited_once_with("-1001", long_text)
+    send_msg.assert_awaited_once()
+    assert send_msg.await_args.args[0] == "-1001"
+    assert send_msg.await_args.args[1].startswith(long_text)
+    assert "cloudless.gr/en/consultation?utm_source=telegram" in send_msg.await_args.args[1]
 
 
 @pytest.mark.asyncio
