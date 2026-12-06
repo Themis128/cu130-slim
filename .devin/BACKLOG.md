@@ -6829,3 +6829,24 @@ the tweety→twscrape→browser-scrape chain.
   our analytics case) $0.001/post, repeat reads same UTC day free;
   posting $0.015/post, $0.20 with a link. First card save + purchase
   grants $20 free credits. ~$5 covers months of analytics reads.
+
+## 2026-12-06 evening — Postgres flap incident + infra-transient retry fix
+
+- **Incident (self-healed, root-caused)**: Docker Desktop engine flapping
+  hard-killed Postgres 5x in ~1h (18:00-18:58 UTC); every crash-recovery
+  window failed the DB-touching beat tasks
+  ("the database system is starting up") and each failure became an ops
+  incident that escalated to critical at recur>=2. ~30 critical-class
+  alerts for one self-healing infra event. Zero queue damage; all
+  workers recreated healthy ~19:10 UTC. Trigger: host RAM at 93%
+  (vmmemWSL 11.7GB + two resident DMR llama-server models ~4GB).
+- **Fix**: PR #3150 — new `app/worker/tasks/_infra_retry.py`
+  (`is_infra_transient` marker classification + `retry_infra_transient`
+  decorator: quiet `self.retry(30s, max=10)` — task_retry signal only,
+  no incident). Applied to the 5 tasks that paged: process_publish_queue,
+  process_meta_publish_queue, check_scheduled_posts,
+  poll_instagram_messenger, poll_threads_messenger. Persistent outage
+  still exhausts the budget and alerts once.
+- **Remaining host-side lever** (not code): unload one DMR model (~2GB)
+  or `wsl --shutdown` if flaps recur — DMR hosts the NLP provider
+  (`ai/llama3.2`) so don't kill it unilaterally.
