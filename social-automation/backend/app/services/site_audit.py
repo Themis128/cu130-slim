@@ -116,7 +116,7 @@ def _seo_checks(html: str) -> list[dict[str, Any]]:
     if not desc or len(desc.group(1).strip()) < 50:
         out.append(_finding("seo_desc", "warning", "Missing/short meta description", service="marketing"))
     if not re.search(r'<meta[^>]+name=["\']viewport["\']', html, re.I):
-        out.append(_finding("seo_viewport", "warning", "Missing responsive viewport meta", service="serverless"))
+        out.append(_finding("seo_viewport", "warning", "Missing responsive viewport meta", service="marketing"))
     if not re.search(r"<h1[>\s]", html, re.I):
         out.append(_finding("seo_h1", "info", "No <h1> on the homepage", service="marketing"))
     if not re.search(r"<html[^>]+lang=", html, re.I):
@@ -177,7 +177,10 @@ def _action_plan(findings: list[dict[str, Any]], tech: list[str], analytics: lis
         svc = f.get("service")
         if svc and svc not in services:
             services.append(svc)
-        lines.append(f"- **{f['finding']}** — {f['detail'] or f['check']}")
+        line = f"- **{f['finding']}**"
+        if f["detail"]:
+            line += f" — {f['detail']}"
+        lines.append(line)
     if not analytics:
         lines.append("- **No analytics detected** — wire measurement before spending on traffic")
         if "analytics" not in services:
@@ -249,7 +252,7 @@ async def run_site_audit(url: str) -> dict[str, Any]:
                         "warning",
                         f"Missing {label}",
                         "Standard hardening header absent on the homepage",
-                        "cloud",
+                        "marketing",
                     )
                 )
         if not any(x in {k.lower() for k in h.keys()} for x in _FRAME_HEADERS):
@@ -259,7 +262,7 @@ async def run_site_audit(url: str) -> dict[str, Any]:
                     "warning",
                     "No clickjacking protection",
                     "Neither X-Frame-Options nor CSP frame-ancestors set",
-                    "cloud",
+                    "marketing",
                 )
             )
         if "x-powered-by" in {k.lower() for k in h.keys()}:
@@ -269,7 +272,7 @@ async def run_site_audit(url: str) -> dict[str, Any]:
                     "info",
                     "X-Powered-By header exposed",
                     h.get("x-powered-by", "")[:80],
-                    "cloud",
+                    "marketing",
                 )
             )
 
