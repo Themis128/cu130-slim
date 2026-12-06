@@ -32,6 +32,7 @@ from app.services.agency_catalog import DELIVERY_DAYS, SERVICES, price_range
 from app.services.agency_pipeline import (
     project_milestones,
     proposal_action_token,
+    refresh_approvals_index,
     send_proposal,
     sync_proposal_intravox,
 )
@@ -287,6 +288,10 @@ async def reject_proposal(
     except Exception:  # noqa: BLE001 — IntraVox is advisory
         pass
     await db.commit()
+    try:
+        await refresh_approvals_index(db)
+    except Exception:  # noqa: BLE001
+        pass
     return proposal
 
 
@@ -407,6 +412,10 @@ async def proposal_action_decide(
         except Exception:  # noqa: BLE001 — IntraVox is advisory
             pass
         await db.commit()
+        try:
+            await refresh_approvals_index(db)
+        except Exception:  # noqa: BLE001
+            pass
         inner = "<h2>Rejected</h2><p>The draft was archived. Nothing was sent.</p>"
     else:
         raise HTTPException(status_code=400, detail="decision must be approve or reject")

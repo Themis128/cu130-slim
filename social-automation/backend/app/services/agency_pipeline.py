@@ -537,6 +537,94 @@ async def sync_proposal_intravox(
         logger.debug("intravox proposal sync failed", exc_info=True)
 
 
+_APPROVALS_INDEX_PAGE_ID = "approvals-index"
+
+
+async def refresh_approvals_index(db: AsyncSession) -> None:
+    """Rebuild the ``approvals-index`` IntraVox page listing every open proposal.
+
+    The Home shortcut and nav point at this stable page; per-proposal pages
+    keep their own detail. Called after draft creation, sends, and rejects so
+    the index always reflects the live queue. Advisory — never raises.
+    """
+    import os
+
+    import httpx
+
+    try:
+        s = get_settings()
+        base = (s.NEXTCLOUD_BASE_URL or os.environ.get("NEXTCLOUD_DAV_URL", "").split("/remote.php")[0]).rstrip("/")
+        user = s.NEXTCLOUD_USERNAME or os.environ.get("NEXTCLOUD_USERNAME", "")
+        pw = s.NEXTCLOUD_APP_PASSWORD or os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
+        if not (base and user and pw):
+            return
+        proposals = (
+            (
+                await db.execute(
+                    select(AgencyProposal)
+                    .where(AgencyProposal.status.in_([AgencyProposalStatus.draft, AgencyProposalStatus.approved]))
+                    .order_by(AgencyProposal.created_at.desc())
+                    .limit(25)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        lines = ["## Proposal approvals\n"]
+        if not proposals:
+            lines.append("_No proposals waiting for a decision._")
+        for p in proposals:
+            who = p.recipient_name or p.recipient_email or "lead"
+            price = (
+                f"€{p.price_low_eur}–€{p.price_high_eur}"
+                if p.price_low_eur and p.price_high_eur
+                else "custom scope"
+            )
+            status = p.status.value if hasattr(p.status, "value") else str(p.status)
+            entry = f"- **{who}** — {price} · {status} · {p.subject}"
+            if status in ("draft", "approved"):
+                entry += f" — [review & decide]({proposal_action_url(p.id)})"
+            lines.append(entry)
+        lines.append(
+            "\n_Decided proposals keep their own page (`Proposal: <name>`). "
+            "Approve sends the email; Reject archives the draft._"
+        )
+        content = "\n".join(lines)
+        api = f"{base}/apps/intravox/api"
+        headers = {"OCS-APIRequest": "true", "Content-Type": "application/json"}
+        async with httpx.AsyncClient(auth=(user, pw), headers=headers, timeout=30.0) as c:
+            r = await c.get(f"{api}/pages/{_APPROVALS_INDEX_PAGE_ID}")
+            if r.status_code == 200:
+                uid = r.json().get("uniqueId")
+            else:
+                r = await c.post(
+                    f"{api}/pages",
+                    json={
+                        "id": _APPROVALS_INDEX_PAGE_ID,
+                        "title": "Proposal Approvals",
+                        "language": "en",
+                        "parentPath": "en",
+                    },
+                )
+                uid = r.json().get("uniqueId") if r.status_code in (200, 201) else None
+            if not uid:
+                return
+            pg = (await c.get(f"{api}/pages/{uid}")).json()
+            page_rows = pg.setdefault("layout", {}).setdefault("rows", [])
+            widgets = page_rows[0].setdefault("widgets", []) if page_rows else []
+            if widgets and widgets[0].get("type") == "text":
+                widgets[0]["content"] = content
+            else:
+                if not page_rows:
+                    page_rows.append({"columns": 1, "widgets": []})
+                page_rows[0].setdefault("widgets", []).append(
+                    {"type": "text", "column": 1, "order": len(page_rows[0].get("widgets", [])) + 1, "content": content}
+                )
+            await c.put(f"{api}/pages/{uid}", json=pg)
+    except Exception:
+        logger.debug("intravox approvals index refresh failed", exc_info=True)
+
+
 async def _post_proposal_alert(proposal: AgencyProposal, audit: AgencyAudit | None) -> None:
     try:
         from app.services.slack_notifications import _button, post_alert_to_slack
@@ -635,6 +723,10 @@ async def proposal_sweep(*, session_factory=None) -> dict[str, Any]:
             stats["drafted"] += 1
             await _post_proposal_alert(proposal, audit)
         await db.commit()
+        try:
+            await refresh_approvals_index(db)
+        except Exception:  # noqa: BLE001 — IntraVox is advisory
+            logger.exception("approvals index refresh failed")
 
         if get_settings().AGENCY_PROPOSAL_AUTOSEND:
             team_id = await _default_team_id(db)
@@ -830,6 +922,10 @@ async def send_proposal(db: AsyncSession, proposal: AgencyProposal, *, approver:
     except Exception:  # noqa: BLE001 — IntraVox is advisory, never blocks the send
         logger.exception("proposal intravox sync failed")
     await db.commit()
+    try:
+        await refresh_approvals_index(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("approvals index refresh failed")
     if proposal.espo_lead_id:
         await espo.add_lead_note(
             proposal.espo_lead_id,
