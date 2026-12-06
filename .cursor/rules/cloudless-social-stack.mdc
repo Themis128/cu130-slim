@@ -64,6 +64,14 @@ Platform API ops skills — `meta-graph-ops`, `linkedin-graph-ops`,
 - Windows 11 Meta PWAs (Facebook, Instagram, Threads, WhatsApp Desktop on the Edge "Personal" profile) unlock account switches and re-auth gates with a **Windows Hello passkey** (fingerprint/face). A passkey prompt during Meta account switching or login is a human gate — surface it to the owner; do not bypass or automate around it.
 - NEVER rotate the Meta Account password — permanent owner directive (meta-account-ops).
 
+## Meta credential recovery (phone-ADB lane)
+
+- Canonical IG/Meta 2FA recovery runs on the Galaxy S22+ over ADB: `ig_backup_codes.py` (Accounts Center → 2FA → Backup codes) stores fresh codes as `META_BACKUP_CODES`; the goal state is capturing `INSTAGRAM_TOTP_SECRET` (a second authenticator — `eligible_for_multiple_totp` allows it), which wakes the ig-session autoheal probe.
+- `META_TOTP_SECRET`/`_IG`/`_AC` and `META_BACKUP_CODES` are FB-side — Meta rejects them for Instagram. Valid IG backup codes exist ONLY in the phone app.
+- The human gate is exactly ONE seed: the wireless-debugging toggle ON (unlocks the unattended ADB lane incl. Shizuku), one IG backup code pasted to chat, or the owner rotating the password themselves. Agents never rotate the Meta password.
+- reCAPTCHA walls and fresh-browser logins are dead lanes — stop and escalate, don't hammer.
+- Playbook: `meta-web-auth-ops`; phone driving: `ig-phone-config` / `ig-account-switch-ops`.
+
 ## Posting rule — every post goes through SocialAuto pipelines
 
 - **Every post must pass through the SocialAuto pipelines** — never publish directly to a platform API, browser, or phone app outside the stack. This applies to all channels (LinkedIn, Instagram, Threads, Facebook, X, TikTok, Bluesky, Telegram, WhatsApp, email) and to both generated and hand-written copy.
