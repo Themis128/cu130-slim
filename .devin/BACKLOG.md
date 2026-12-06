@@ -6556,3 +6556,19 @@ Session note (automated PR sweeper):
 - Minor: `instagram cloudless.gr` now has TWO distinct active IG accounts
   (`17841436821573754` + `28747382798219804`) — different account_ids, not
   dup-binds; watch for double-publish intent mismatch.
+
+## Session 2026-12-06 (PM tail — Devin CLI)
+
+- **test time-bomb fix on #3100**: `schedule_report_actions`' `report_date`
+  only feeds the dedup hash — it never pins slot days (`target_date` does).
+  `test_tiktok_daily_cap_counts_same_run` relied on wall-clock matching its
+  hardcoded `report_date` literal; once past, next-occurrence split the two
+  actions across days and the same-run cap never fired. Fix loop pinned
+  `target_date` (#3100 commit `706aff915`); follow-up `4613fa788` swapped all
+  12 remaining stale date literals for computed `_FUTURE_DATE` (+2d Athens)
+  so the misreading can't recur. Verified 24/24 in-container.
+- **Dependabot**: alert #218 (minimatch 11.0.8, env-manager/frontend) → PR
+  #3106 raises the typescript-estree override floor to `>=11.0.10`. Alert
+  #217 (glob 7.2.3 via rimraf@3 ← flat-cache ← eslint@8) **dismissed as
+  not_used** — CVE-2025-64756 is a glob-CLI `-c/--cmd` vuln; rimraf only
+  calls the library API. eslint 9+ blocked by eslint-plugin-react-hooks@4.
