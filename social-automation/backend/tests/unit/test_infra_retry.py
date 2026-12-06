@@ -55,6 +55,52 @@ class TestIsInfraTransient:
         assert not is_infra_transient(Exception(msg))
 
 
+class TestSuppressInfraTaskAlert:
+    """The task_failure funnel guard — every task in the fleet gets the
+    infra-transient cooldown without needing the decorator."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_cooldown(self):
+        from app.worker import celery_app as cap
+
+        cap._task_alert_last.clear()
+        yield
+        cap._task_alert_last.clear()
+
+    def _guard(self):
+        from app.worker.celery_app import _suppress_infra_task_alert
+
+        return _suppress_infra_task_alert
+
+    def test_first_infra_failure_alerts_then_suppresses(self):
+        guard = self._guard()
+        exc = Exception("the database system is starting up")
+        assert guard("t.x", exc) is False  # first posts
+        assert guard("t.x", exc) is True  # repeat inside cooldown
+        assert guard("t.y", exc) is False  # different task still posts
+
+    def test_cooldown_expires(self, monkeypatch):
+        import time as _time
+
+        from app.worker import celery_app as cap
+
+        guard = self._guard()
+        exc = Exception("connection refused")
+        assert guard("t.x", exc) is False
+        real_time = _time.time
+        monkeypatch.setattr(_time, "time", lambda: real_time() + cap._TASK_ALERT_INFRA_COOLDOWN_S + 1)
+        assert guard("t.x", exc) is False  # cooldown elapsed — posts again
+
+    def test_logic_errors_never_suppressed(self):
+        guard = self._guard()
+        exc = ValueError("duplicate key")
+        assert guard("t.x", exc) is False
+        assert guard("t.x", exc) is False
+
+    def test_none_exception_posts(self):
+        assert self._guard()("t.x", None) is False
+
+
 class TestRetryInfraTransient:
     def _task_self(self):
         self_ = MagicMock()
