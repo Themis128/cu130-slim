@@ -66,7 +66,7 @@ Platform API ops skills — `meta-graph-ops`, `linkedin-graph-ops`,
 
 ## Meta credential recovery (phone-ADB lane)
 
-- Canonical IG/Meta 2FA recovery runs on the Galaxy S22+ over ADB: `ig_backup_codes.py` (Accounts Center → 2FA → Backup codes) stores fresh codes as `META_BACKUP_CODES`; the goal state is capturing `INSTAGRAM_TOTP_SECRET` (a second authenticator — `eligible_for_multiple_totp` allows it), which wakes the ig-session autoheal probe.
+- Canonical IG/Meta 2FA recovery runs on the Galaxy S22+ over ADB: `ig_backup_codes.py` (Accounts Center → 2FA → Backup codes) stores fresh codes as `META_BACKUP_CODES` (in the secret store / `.env` mirror — NEVER in plaintext memory files or docs: recovery codes, 2FA material and TOTP seeds are encrypted at rest everywhere, openssl aes-256-cbc pbkdf2, passphrase = `RESTIC_CONFIG_BACKUP_PASSWORD` in `.env` — user directive 2026-12-06, reference impl `home-ops/.serena/memories/meta-backup-codes-2026-12.md`); the goal state is capturing `INSTAGRAM_TOTP_SECRET` (a second authenticator — `eligible_for_multiple_totp` allows it), which wakes the ig-session autoheal probe.
 - `META_TOTP_SECRET`/`_IG`/`_AC` and `META_BACKUP_CODES` are FB-side — Meta rejects them for Instagram. Valid IG backup codes exist ONLY in the phone app.
 - The human gate is exactly ONE seed: the wireless-debugging toggle ON (unlocks the unattended ADB lane incl. Shizuku), one IG backup code pasted to chat, or the owner rotating the password themselves. Agents never rotate the Meta password.
 - reCAPTCHA walls and fresh-browser logins are dead lanes — stop and escalate, don't hammer.

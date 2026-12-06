@@ -13,6 +13,9 @@ With a logged-in debug-browser session (clone profile + `:9222` debug +
 1. Open `accountscenter.facebook.com/password_and_security/two_factor`
 2. Drive "Add authenticator app" → Meta shows a `otpauth://` link / QR
 3. Extract the `secret=` param → `META_TOTP_SECRET` in `.env`
+   (the seed goes ONLY into the secret store / `.env` mirror — never
+   plaintext into memory files or docs; offline copies must be
+   openssl-encrypted per `platform-cred-store-ops` / directive 2026-12-06)
 4. `pyotp.TOTP(secret).now()` generates codes on demand — wire into the
    consent_healers credentials-login path (same as X's `TWITTER_TOTP_SECRET`)
 

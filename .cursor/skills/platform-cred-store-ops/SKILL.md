@@ -5,6 +5,22 @@ description: Strategy + tooling for social-platform login credentials managed ON
 
 # Platform credential store ops
 
+## Recovery secrets — encrypted at rest, always (user directive 2026-12-06)
+
+Backup codes, 2FA recovery material, TOTP seeds and similar one-time
+secrets are NEVER written in plaintext to memory files, serena memories,
+repos, docs or notes. Canonical storage: this secret store / the `.env`
+mirror. Anywhere else (e.g. an offline recovery copy) they must be
+encrypted: `openssl enc -aes-256-cbc -pbkdf2` — passphrase =
+`RESTIC_CONFIG_BACKUP_PASSWORD` from `.env` (never copy the passphrase
+itself into any file). Reference implementation + decrypt one-liner:
+`home-ops/.serena/memories/meta-backup-codes-2026-12.md`. Memory files
+may reference WHERE a secret lives, never duplicate its plaintext value.
+Never `git add -A` in repos containing agent-memory dirs (`.serena/`) —
+stage files explicitly (incident 2026-12-06: plaintext Meta backup codes
+reached a pushed commit via blanket add; history rewritten same-hour,
+codes encrypted, this rule created).
+
 **Rule (user directive 2026-11-22): credentials for social-media platform
 logins are written ONLY via SocialAuto — never by hand-editing `.env`
 files.** `.env` files are read-only mirrors produced by the store.
