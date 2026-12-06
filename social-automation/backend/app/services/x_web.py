@@ -785,6 +785,54 @@ async def _find_recent_own_tweet(client: Any, text: str) -> str | None:
     return None
 
 
+def _pin_standard_create_tweet(client: Any) -> None:
+    """Route tweety create_tweet to the standard op, never the Blue-gated note tweet.
+
+    tweety's ``http.create_tweet`` picks ``CreateNoteTweet`` whenever
+    ``len(text) > 280`` *raw* — but X's real cap is weighted (URLs weigh
+    23 via t.co) and our chunks are pre-split to <=275 weighted.
+    UTM-tagged links inflate raw length past 280 while staying well under
+    the weighted cap, so tweety wrongly note-tweets and non-Premium
+    accounts fail with error 37 ("Twitter Blue claim is not enabled for
+    note tweet"). Pin the standard CreateTweet op for every chunk —
+    ``_split_thread`` already guarantees the weighted fit, and a genuine
+    over-limit tweet still comes back as a terminal [186] rejection.
+    """
+    http: Any = getattr(client, "http", None)
+    builder: Any = getattr(http, "_builder", None)
+    get_response: Any = getattr(http, "__get_response__", None) if http is not None else None
+    if http is None or builder is None or get_response is None:
+        return
+
+    async def _create_tweet(
+        text,
+        files=None,
+        filter_=None,
+        reply_to=None,
+        quote_tweet_url=None,
+        pool=None,
+        geo=None,
+        batch_composed=None,
+        community_id=None,
+        post_on_timeline=None,
+    ):
+        request_data = builder.create_tweet(
+            text,
+            files,
+            filter_,
+            reply_to,
+            quote_tweet_url,
+            pool,
+            geo,
+            batch_composed,
+            community_id,
+            post_on_timeline,
+        )
+        return await get_response(**request_data)
+
+    http.create_tweet = _create_tweet
+
+
 async def publish_via_x_web(
     *,
     expected_username: str | None,
@@ -823,6 +871,7 @@ async def publish_via_x_web(
     client: Any = None
     try:
         client = await factory()
+        _pin_standard_create_tweet(client)
         stage = "identity"
         expected = (expected_username or "").lstrip("@").lower()
         actual = str(getattr(getattr(client, "user", None), "username", "") or "").lstrip("@").lower()
