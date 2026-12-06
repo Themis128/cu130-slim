@@ -43,6 +43,11 @@ Lead (EspoCRM + local leads)
   → proposal: render_proposal() → AgencyProposal(draft) → Slack + IntraVox
     approve/reject surfaces (full body visible before deciding)
   → approve → send_proposal() emails the lead (only path that mails anyone)
+    From `proposals@cloudless.gr` (`PROPOSAL_FROM_ADDR`) — every agency_pipeline
+    client email (proposal, nudges, follow-ups, LOA, delight ladder) uses it;
+    replies land in the shared tbaltzakis@ Maildir via the postfix alias +
+    CF catch-all, and every external send leaves a Sent-folder copy
+    (see omv-ha-mail skill).
   → won → POST /api/v1/agency/projects → pm_sweep drafts day-1/5/10/14 updates,
     compiles handoff at day 14, stalls flag >2d overdue
 ```

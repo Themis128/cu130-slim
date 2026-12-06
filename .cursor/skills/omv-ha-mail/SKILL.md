@@ -57,6 +57,24 @@ Inbound:
   `install-mail-ingest.py` now enables it + installs `default.sieve`.
 - **Rspamd is disabled** on OMV-HA because its startup saturates the 1 GB Pi.
   Keep the lightweight Worker + Sieve path unless the mailbox host is upgraded.
+- **Address aliases** — `/etc/postfix/virtual` maps advertised addresses to
+  the shared mailbox (then `postmap /etc/postfix/virtual`):
+  `support@`, `billing@`, `privacy@`, `hello@`, `postmaster@`, `abuse@`,
+  `slack@`, `root@`, `proposals@` → all deliver into `tbaltzakis@cloudless.gr`.
+  Inbound `@cloudless.gr` mail also lands there via the CF catch-all, so
+  aliases work for both locally-originated and internet mail.
+- **No sender-login restriction** — postfix has no `smtpd_sender_login_maps`,
+  so the `tbaltzakis@` SASL credential can send with any `@cloudless.gr`
+  From address. Resend domain-verifies `cloudless.gr`, so any local part
+  sends cleanly. This is what makes `proposals@cloudless.gr` (the agency
+  proposal sender, `PROPOSAL_FROM_ADDR` in `funnel_email.py`) work.
+- **Sent-folder archive (2026-12-06)** — `send_email()` in
+  `app/services/email_digest.py` fires a best-effort copy to the `SMTP_USER`
+  Maildir for every send with ≥1 external recipient, carrying
+  `X-Cloudless-Sent-Archive: 1` + `X-Cloudless-Original-To`. The active
+  personal Sieve (`~/.dovecot.sieve` → `sieve/heartbeat.sieve`) files it
+  into `Sent`. Internal `@cloudless.gr` mail skips archiving. Archive
+  failure never breaks a send. Verify with `scripts/read-sent.py`.
 
 ## Connection details
 
@@ -143,6 +161,9 @@ optional file attachment path.
 
 # Read inbox via IMAP (list recent messages)
 .devin/skills/omv-ha-mail/scripts/read-inbox.py
+
+# Read Sent folder (sent-archive verification)
+.devin/skills/omv-ha-mail/scripts/read-sent.py
 ```
 
 ## Setup references
