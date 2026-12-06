@@ -427,6 +427,7 @@ def render_proposal(*, audit: AgencyAudit, recipient_name: str | None, services:
 
 _ACTION_TOKEN_PURPOSE = "agency-proposal-action"
 _PROPOSAL_ACTION_BASE = "https://social.cloudless.gr"
+ACTION_LINK_TTL_DAYS = 90
 
 # Cloudless brand block for owner-facing surfaces (IntraVox pages). Values
 # mirror brand_visuals / the funnel email shell — see socialauto-brand.
@@ -451,6 +452,21 @@ def proposal_action_token(proposal_id: uuid.UUID) -> str:
 
 def proposal_action_url(proposal_id: uuid.UUID) -> str:
     return f"{_PROPOSAL_ACTION_BASE}/api/v1/agency/proposals/{proposal_id}" f"/action?token={proposal_action_token(proposal_id)}"
+
+
+def proposal_action_link_alive(proposal: AgencyProposal) -> bool:
+    """Token-gated action links expire ``ACTION_LINK_TTL_DAYS`` after draft.
+
+    The token itself stays a deterministic HMAC (stable across page
+    refreshes); expiry is enforced against ``created_at`` at request time,
+    so a leaked or stale IntraVox link can't approve/reject forever.
+    """
+    created = getattr(proposal, "created_at", None)
+    if created is None:
+        return True
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=UTC)
+    return datetime.now(UTC) < created + timedelta(days=ACTION_LINK_TTL_DAYS)
 
 
 async def sync_proposal_intravox(
@@ -480,6 +496,10 @@ async def sync_proposal_intravox(
     price = f"€{proposal.price_low_eur}–€{proposal.price_high_eur}" if proposal.price_low_eur and proposal.price_high_eur else "custom scope"
     status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
     pid = f"proposal-{str(proposal.id)[:8]}"
+    # Title carries the proposal's short id — recipient+price alone collides
+    # (verified live: two "Proposal: Themis Baltzakis — €100–€200" pages), and
+    # uid recovery matches on title, so duplicates would cross-bind pages.
+    page_title = f"Proposal: {who} — {price} · {str(proposal.id)[:8]}"
     md = (
         BRAND_MD_HEADER
         + f"## Proposal — {who}\n\n"
@@ -510,7 +530,7 @@ async def sync_proposal_intravox(
                         f"{api}/pages",
                         json={
                             "id": pid,
-                            "title": f"Proposal: {who} — {price}",
+                            "title": page_title,
                             "language": "en",
                             "parentPath": parent,
                         },
@@ -525,16 +545,16 @@ async def sync_proposal_intravox(
                 items = (await c.get(f"{api}/pages?path=en")).json()
                 if isinstance(items, dict):
                     items = items.get("pages", items.get("items", []))
-                title = f"Proposal: {who} — {price}"
-                uid = next((it.get("uniqueId") for it in items if it.get("title") == title), None)
+                uid = next((it.get("uniqueId") for it in items if it.get("title") == page_title), None)
             if not uid:
                 return  # page exists already or denied
             r2 = await c.get(f"{api}/pages/{uid}")
             pg = r2.json()
             rows = pg.setdefault("layout", {}).setdefault("rows", [])
             widgets = rows[0].setdefault("widgets", []) if rows else []
-            if widgets and widgets[0].get("type") == "text":
-                widgets[0]["content"] = md
+            text_widget = next((w for w in widgets if w.get("type") == "text"), None)
+            if text_widget is not None:
+                text_widget["content"] = md
             else:
                 if not rows:
                     rows.append({"columns": 1, "widgets": []})
@@ -648,8 +668,9 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
             pg = (await c.get(f"{api}/pages/{uid}")).json()
             page_rows = pg.setdefault("layout", {}).setdefault("rows", [])
             widgets = page_rows[0].setdefault("widgets", []) if page_rows else []
-            if widgets and widgets[0].get("type") == "text":
-                widgets[0]["content"] = content
+            text_widget = next((w for w in widgets if w.get("type") == "text"), None)
+            if text_widget is not None:
+                text_widget["content"] = content
             else:
                 if not page_rows:
                     page_rows.append({"columns": 1, "widgets": []})
@@ -1050,7 +1071,8 @@ async def pm_sweep(*, session_factory=None) -> dict[str, Any]:
             # crm_engagement. Day 2: one gentle nudge. Day 4: Slack
             # escalate — the day-1 access milestone is slipping.
             md = dict(project.meta_data or {})
-            nudge_due = day >= 2 and project.client_email and not md.get("intake_received") and not md.get("intake_nudged")
+            client_email = (project.client_email or "").strip()
+            nudge_due = day >= 2 and bool(client_email) and not md.get("intake_received") and not md.get("intake_nudged")
             if nudge_due and _budget_exhausted(stats, budget, deadline):
                 stats["deferred"] += 1
                 nudge_due = False
@@ -1076,7 +1098,7 @@ async def pm_sweep(*, session_factory=None) -> dict[str, Any]:
                     subject=subject,
                     text_body=body,
                     html_body=render_funnel_html(body, subject=subject),
-                    to_addrs=[project.client_email],
+                    to_addrs=[client_email],
                     reply_to=PROPOSAL_FROM_ADDR,
                     from_name="cloudless.gr team",
                     from_addr=PROPOSAL_FROM_ADDR,

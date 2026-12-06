@@ -34,6 +34,8 @@ from app.services.agency_pipeline import (
     BRAND_NAME,
     BRAND_TAGLINE,
     project_milestones,
+    ACTION_LINK_TTL_DAYS,
+    proposal_action_link_alive,
     proposal_action_token,
     refresh_approvals_index,
     send_proposal,
@@ -361,6 +363,14 @@ async def proposal_action_page(
                 f"<h2>Proposal already { _esc(status) }</h2><p class='muted'>No action needed — it was already decided.</p>",
             )
         )
+    if not proposal_action_link_alive(proposal):
+        return HTMLResponse(
+            _action_shell(
+                "Proposal",
+                "<h2>Link expired</h2><p class='muted'>This approval link is older than "
+                f"{ACTION_LINK_TTL_DAYS} days. Decide from the admin console or request a fresh IntraVox page.</p>",
+            )
+        )
     price = f"€{proposal.price_low_eur}–€{proposal.price_high_eur}" if proposal.price_low_eur and proposal.price_high_eur else "custom scope"
     preview = (proposal.body_md or "")[:1800]
     inner = (
@@ -392,6 +402,9 @@ async def proposal_action_decide(
     proposal = (await db.execute(select(AgencyProposal).where(AgencyProposal.id == proposal_id).with_for_update())).scalar_one_or_none()
     if not proposal:
         raise HTTPException(status_code=404, detail="proposal not found")
+    pstatus = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
+    if pstatus in ("draft", "approved") and not proposal_action_link_alive(proposal):
+        raise HTTPException(status_code=410, detail="action link expired")
     if decision == "approve":
         result = await send_proposal(db, proposal, approver="intravox-link")
         if not result.get("ok"):

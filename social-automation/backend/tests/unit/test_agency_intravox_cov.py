@@ -10,6 +10,7 @@ small helpers around them (action token/url, ``_esc``/``_action_shell``,
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import httpx
@@ -240,16 +241,16 @@ async def test_intravox_sync_returns_when_no_uid(monkeypatch):
 @pytest.mark.asyncio
 async def test_intravox_sync_recovers_uid_by_title(monkeypatch):
     _nextcloud_settings(monkeypatch)
+    proposal = _proposal()
     page = {"uniqueId": "old-1", "layout": {"rows": [{"widgets": [{"type": "text", "content": "x"}]}]}}
     fake = _http(
         monkeypatch,
         posts=[_Resp(409), _Resp(409)],  # both parents reject — page exists already
         gets=[
-            _Resp(200, [{"uniqueId": "old-1", "title": "Proposal: Client Co — €800–€1200"}]),
+            _Resp(200, [{"uniqueId": "old-1", "title": f"Proposal: Client Co — €800–€1200 · {str(proposal.id)[:8]}"}]),
             _Resp(200, page),
         ],
     )
-    proposal = _proposal()
     await P.sync_proposal_intravox(proposal)
     assert fake.puts and fake.puts[0][0].endswith("/pages/old-1")
     assert proposal.meta_data["intravox_page_uid"] == "old-1"
@@ -267,6 +268,17 @@ async def test_intravox_sync_uses_stored_uid_and_decided_state(monkeypatch):
     assert widgets[-1]["type"] == "text"
     assert "Decision recorded" in widgets[-1]["content"]
     assert "custom scope" not in widgets[-1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_intravox_sync_updates_nonfirst_text_widget(monkeypatch):
+    _nextcloud_settings(monkeypatch)
+    page = {"uniqueId": "u", "layout": {"rows": [{"widgets": [{"type": "other"}, {"type": "text", "content": "old"}]}]}}
+    fake = _http(monkeypatch, gets=[_Resp(200, page)])
+    proposal = _proposal(meta_data={"intravox_page_uid": "u"})
+    await P.sync_proposal_intravox(proposal)
+    widgets = fake.puts[0][1]["layout"]["rows"][0]["widgets"]
+    assert len(widgets) == 2 and widgets[1]["content"].startswith(P.BRAND_MD_HEADER)
 
 
 @pytest.mark.asyncio
@@ -467,6 +479,31 @@ async def test_action_page_renders_confirm_for_draft():
     html = res.body.decode()
     assert "Approve &amp; send" in html and "Reject" in html
     assert "€800–€1200" in html and "…" in html
+
+
+def test_action_link_alive_expiry():
+    fresh = _proposal(created_at=datetime.now(UTC))
+    assert P.proposal_action_link_alive(fresh)
+    stale = _proposal(created_at=datetime.now(UTC) - timedelta(days=P.ACTION_LINK_TTL_DAYS + 1))
+    assert not P.proposal_action_link_alive(stale)
+    naive_stale = _proposal(created_at=datetime.now() - timedelta(days=P.ACTION_LINK_TTL_DAYS + 1))
+    assert not P.proposal_action_link_alive(naive_stale)
+    assert P.proposal_action_link_alive(_proposal())  # no created_at → alive
+
+
+@pytest.mark.asyncio
+async def test_action_page_shows_expired_for_stale_link():
+    prop = _proposal(created_at=datetime.now(UTC) - timedelta(days=P.ACTION_LINK_TTL_DAYS + 1))
+    res = await API.proposal_action_page(prop.id, token=P.proposal_action_token(prop.id), db=_DB(get_map={prop.id: prop}))
+    assert "Link expired" in res.body.decode()
+
+
+@pytest.mark.asyncio
+async def test_action_decide_expired_link_410():
+    prop = _proposal(created_at=datetime.now(UTC) - timedelta(days=P.ACTION_LINK_TTL_DAYS + 1))
+    with pytest.raises(HTTPException) as ei:
+        await API.proposal_action_decide(prop.id, decision="approve", token=P.proposal_action_token(prop.id), db=_DB(prop))
+    assert ei.value.status_code == 410
 
 
 @pytest.mark.asyncio
