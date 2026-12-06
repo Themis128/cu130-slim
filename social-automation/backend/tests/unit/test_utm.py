@@ -1,6 +1,6 @@
 """Unit tests for UTM tagging of owned-domain links."""
 
-from app.services.utm import tag_owned_links, tracked_url
+from app.services.utm import ensure_funnel_cta, fix_owned_domain_links, tag_owned_links, tracked_url
 
 KW = {"source": "linkedin", "medium": "organic_social", "campaign": "cmp", "content": "post-1"}
 
@@ -59,3 +59,39 @@ def test_urlsplit_value_error_returns_url_unchanged():
     """Invalid bracketed URLs raise in urlsplit — passed through untouched."""
     bad = "http://[unclosed"
     assert tracked_url(bad, source="x", medium="y", campaign="z", content="c") == bad
+
+
+def test_fix_owned_domain_links_rewrites_wrong_tld():
+    assert fix_owned_domain_links("See https://www.cloudless.com/scale-your-business/") == "See https://www.cloudless.gr/scale-your-business/"
+    assert fix_owned_domain_links("cloudless.com is wrong, cloudless.gr is right") == "cloudless.gr is wrong, cloudless.gr is right"
+    # lookbehind: embedded domain-ish strings stay untouched
+    assert fix_owned_domain_links("notcloudless.com stays") == "notcloudless.com stays"
+    assert fix_owned_domain_links("") == ""
+    assert fix_owned_domain_links("no domain here") == "no domain here"
+
+
+def test_ensure_funnel_cta_appends_tagged_link_when_missing():
+    out = ensure_funnel_cta("Grow your business in 14 days.", platform="linkedin", campaign="organic-social", content="post-9")
+    assert "cloudless.gr/en/consultation" in out
+    assert "utm_source=linkedin" in out
+    assert "utm_content=post-9" in out
+    assert "Book your free 30-minute cloud audit" in out
+
+
+def test_ensure_funnel_cta_platform_pricing_surface():
+    out = ensure_funnel_cta("Ship fast.", platform="twitter", campaign="c", content="p")
+    assert "social.cloudless.gr/pricing" in out
+    assert "See the plans + starter kits" in out
+
+
+def test_ensure_funnel_cta_noop_when_owned_url_present():
+    text = "Audit here: https://cloudless.gr/contact"
+    assert ensure_funnel_cta(text, platform="linkedin", campaign="c", content="p") == text
+    # brand mention without a URL still gets the CTA
+    out = ensure_funnel_cta("I tried Cloudless.gr — it works.", platform="facebook", campaign="c", content="p")
+    assert "utm_source=facebook" in out
+
+
+def test_ensure_funnel_cta_external_only_link_still_gets_cta():
+    out = ensure_funnel_cta("See https://example.com/x", platform="instagram", campaign="c", content="p")
+    assert "cloudless.gr/en/consultation?utm_source=instagram" in out
