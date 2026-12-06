@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -68,6 +69,8 @@ def _patch_comfy(monkeypatch, history, views=()):
     monkeypatch.setattr(AV, "upload_image", fake_upload)
     monkeypatch.setattr(AV.asyncio, "sleep", no_sleep)
     monkeypatch.setattr(AV, "get_settings", lambda: SimpleNamespace(COMFYUI_URL="http://comfy:8188/"))
+    monkeypatch.setattr(AV.stack_ops, "is_asleep", AsyncMock(return_value=False))
+    monkeypatch.setattr(AV.stack_ops, "wake", AsyncMock(return_value=True))
     return holder
 
 
@@ -104,6 +107,29 @@ async def test_render_avatar_success(monkeypatch):
     url, graph = client.posts[0]
     assert url == "http://comfy:8188/prompt"
     assert graph["prompt"]["4"]["inputs"]["image"] == "uploaded.png"
+
+
+@pytest.mark.asyncio
+async def test_render_avatar_wakes_slept_comfyui(monkeypatch):
+    big = b"P" * 2000
+    history = [
+        {},
+        {"p1": {"status": {"status_str": "running"}}},
+        {
+            "p1": {
+                "status": {"status_str": "success"},
+                "outputs": {
+                    "a": {"images": None},
+                    "b": {"images": [{"filename": "tiny.png"}, {"filename": "ok.png"}]},
+                },
+            }
+        },
+    ]
+    _patch_comfy(monkeypatch, history, views=[b"x", big])
+    AV.stack_ops.is_asleep.return_value = True
+    out = await AV.render_avatar(image_bytes=b"src", style_prompt="chibi")
+    AV.stack_ops.wake.assert_awaited_once_with("comfyui")
+    assert out == big
 
 
 @pytest.mark.asyncio
