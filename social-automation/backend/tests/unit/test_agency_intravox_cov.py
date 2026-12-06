@@ -221,7 +221,9 @@ async def test_intravox_sync_falls_back_to_en_parent(monkeypatch):
     proposal = _proposal(status="approved")
     await P.sync_proposal_intravox(proposal)
     assert [p["json"]["parentPath"] for p in fake.posts] == ["en/approvals", "en"]
-    assert fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"].startswith("## Proposal")
+    content = fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"]
+    assert content.startswith(P.BRAND_MD_HEADER)
+    assert "## Proposal" in content
 
 
 @pytest.mark.asyncio
@@ -403,6 +405,7 @@ def test_esc_escapes_html():
 def test_action_shell_escapes_title():
     out = API._action_shell("<script>", "<p>ok</p>")
     assert "&lt;script&gt;" in out and "<p>ok</p>" in out and "<!doctype html>" in out
+    assert "cloudless.gr" in out and "Clear skies" in out and "media/view?path=" in out
 
 
 def test_verify_action_token_rejects_bad():

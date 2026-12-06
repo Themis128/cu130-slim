@@ -428,6 +428,16 @@ def render_proposal(*, audit: AgencyAudit, recipient_name: str | None, services:
 _ACTION_TOKEN_PURPOSE = "agency-proposal-action"
 _PROPOSAL_ACTION_BASE = "https://social.cloudless.gr"
 
+# Cloudless brand block for owner-facing surfaces (IntraVox pages). Values
+# mirror brand_visuals / the funnel email shell — see socialauto-brand.
+BRAND_NAME = "cloudless.gr"
+BRAND_TAGLINE = "Clear skies. Zero friction."
+BRAND_LOGO_URL = (
+    "https://social.cloudless.gr/api/v1/media/view"
+    "?path=2026/09/22/4233b19d19c54852.png"  # wordmark_light_bg
+)
+BRAND_MD_HEADER = f"![Cloudless]({BRAND_LOGO_URL})\n\n**{BRAND_NAME}** · {BRAND_TAGLINE}\n\n---\n\n"
+
 
 def proposal_action_token(proposal_id: uuid.UUID) -> str:
     import hashlib
@@ -471,7 +481,8 @@ async def sync_proposal_intravox(
     status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
     pid = f"proposal-{str(proposal.id)[:8]}"
     md = (
-        f"## Proposal — {who}\n\n"
+        BRAND_MD_HEADER
+        + f"## Proposal — {who}\n\n"
         f"**Status:** {status.upper()}\n\n"
         f"**To:** {proposal.recipient_email or 'n/a'}\n\n"
         f"**Subject:** {proposal.subject}\n\n"
@@ -586,7 +597,7 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
         if overflow:
             lines.append(f"- _…plus {overflow}+ more open — only the newest 25 link here; " "the rest wait in the agency admin queue._")
         lines.append("\n_Decided proposals keep their own page (`Proposal: <name>`). " "Approve sends the email; Reject archives the draft._")
-        content = "\n".join(lines)
+        content = BRAND_MD_HEADER + "\n".join(lines)
         api = f"{base}/apps/intravox/api"
         headers = {"OCS-APIRequest": "true", "Content-Type": "application/json"}
         async with httpx.AsyncClient(auth=(user, pw), headers=headers, timeout=30.0) as c:

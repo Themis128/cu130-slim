@@ -30,6 +30,9 @@ from app.models.agency import (
 from app.models.user import TeamMember, User
 from app.services.agency_catalog import DELIVERY_DAYS, SERVICES, price_range
 from app.services.agency_pipeline import (
+    BRAND_LOGO_URL,
+    BRAND_NAME,
+    BRAND_TAGLINE,
     project_milestones,
     proposal_action_token,
     refresh_approvals_index,
@@ -320,13 +323,22 @@ def _action_shell(title: str, inner: str) -> str:
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         f"<title>{_esc(title)}</title>"
-        "<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#0f172a;line-height:1.6}"
-        ".card{border:1px solid #e2e8f0;border-radius:12px;padding:20px;background:#fff}"
+        "<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#0f172a;line-height:1.6;background:#f4f6f8}"
+        ".card{border:1px solid #e2e8f0;border-radius:12px;padding:24px;background:#fff;box-shadow:0 1px 3px rgba(11,18,32,.08)}"
+        ".brand{display:flex;align-items:center;gap:10px;padding-bottom:14px;margin-bottom:20px;border-bottom:2px solid #22d3e6}"
+        ".brand img{height:30px;display:block}"
+        ".brand b{color:#0b1220;font-size:17px;letter-spacing:.2px}"
+        ".brand span{color:#64748b;font-size:12px}"
         "pre{white-space:pre-wrap;background:#f8fafc;border-radius:8px;padding:12px;font-size:13px}"
         "button{padding:10px 22px;border:0;border-radius:8px;font-size:15px;cursor:pointer;margin-right:8px}"
         ".ok{background:#059669;color:#fff}.no{background:#dc2626;color:#fff}"
         ".muted{color:#64748b;font-size:13px}</style></head><body>"
-        f"<div class='card'>{inner}</div></body></html>"
+        "<div class='card'>"
+        f"<div class='brand'><img src='{BRAND_LOGO_URL}' alt='Cloudless'>"
+        f"<div><b>{_esc(BRAND_NAME)}</b><br><span>{_esc(BRAND_TAGLINE)}</span></div></div>"
+        f"{inner}"
+        f"<p class='muted' style='margin-top:24px;padding-top:14px;border-top:1px solid #e2e8f0'>{_esc(BRAND_NAME)} — {_esc(BRAND_TAGLINE)}</p>"
+        "</div></body></html>"
     )
 
 
