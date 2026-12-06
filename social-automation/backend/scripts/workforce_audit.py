@@ -458,7 +458,8 @@ WORKFORCE = [
                 "failed audits",
                 # url_dead = a human/agent confirmed the lead URL itself is
                 # terminal (bad domain, .local, dead site) — resolved, not debt.
-                "SELECT count(*) FROM agency_audits WHERE status='failed' AND created_at > now() - interval '7 days' AND NOT COALESCE(meta_data ? 'url_dead', false)",
+                "SELECT count(*) FROM agency_audits WHERE status='failed' AND created_at > now() - interval '7 days'"
+                " AND NOT COALESCE(meta_data ? 'url_dead', false)",
                 "site unreachable or rejected by SSRF guard — a human must confirm the lead's URL",
             ),
         ],
