@@ -412,7 +412,7 @@ def render_proposal(*, audit: AgencyAudit, recipient_name: str | None, services:
         "",
         f"Want to talk it through? Grab a free 30-minute call: {AUDIT_CTA_URL}",
         "",
-        "— Themistoklis, Cloudless",
+        "— cloudless.gr team",
     ]
     subject = f"Your {site} audit + a fixed-scope plan"
     return subject, "\n".join(lines)
@@ -686,7 +686,7 @@ async def send_proposal(db: AsyncSession, proposal: AgencyProposal, *, approver:
         html_body=render_funnel_html(body, subject=proposal.subject, ctas=ctas),
         to_addrs=[proposal.recipient_email],
         reply_to=FUNNEL_FROM_ADDR,
-        from_name="Themistoklis — Cloudless",
+        from_name="cloudless.gr team",
         from_addr=FUNNEL_FROM_ADDR,
     )
     proposal.status = AgencyProposalStatus.sent
@@ -810,7 +810,7 @@ async def pm_sweep(*, session_factory=None) -> dict[str, Any]:
                     "3. Analytics access if you have it\n"
                     "4. One-line scope approval\n\n"
                     "Even a partial reply unblocks the day-1 milestone.\n\n"
-                    "— Themistoklis, Cloudless"
+                    "— cloudless.gr team"
                 )
                 await send_email(
                     subject=subject,
@@ -818,7 +818,7 @@ async def pm_sweep(*, session_factory=None) -> dict[str, Any]:
                     html_body=render_funnel_html(body, subject=subject),
                     to_addrs=[project.client_email],
                     reply_to=FUNNEL_FROM_ADDR,
-                    from_name="Themistoklis — Cloudless",
+                    from_name="cloudless.gr team",
                     from_addr=FUNNEL_FROM_ADDR,
                 )
                 md["intake_nudged"] = now.isoformat()
@@ -882,7 +882,7 @@ async def pm_sweep(*, session_factory=None) -> dict[str, Any]:
                     "I can show the next client — just reply to this mail.\n\n"
                     "And if anything in the handoff is unclear, tell me — that\n"
                     "part is on me to fix.\n\n"
-                    "— Themistoklis, Cloudless"
+                    "— cloudless.gr team"
                 )
                 await send_email(
                     subject=subject,
@@ -890,7 +890,7 @@ async def pm_sweep(*, session_factory=None) -> dict[str, Any]:
                     html_body=render_funnel_html(body, subject=subject),
                     to_addrs=[project.client_email],
                     reply_to=FUNNEL_FROM_ADDR,
-                    from_name="Themistoklis — Cloudless",
+                    from_name="cloudless.gr team",
                     from_addr=FUNNEL_FROM_ADDR,
                 )
                 md["testimonial_asked"] = now.isoformat()
@@ -929,7 +929,7 @@ async def pm_sweep(*, session_factory=None) -> dict[str, Any]:
                     html_body=render_funnel_html(body, subject=subject),
                     to_addrs=[project.client_email],
                     reply_to=FUNNEL_FROM_ADDR,
-                    from_name="Themistoklis — Cloudless",
+                    from_name="cloudless.gr team",
                     from_addr=FUNNEL_FROM_ADDR,
                 )
                 md[stamp] = now.isoformat()
@@ -1054,7 +1054,7 @@ _DELIGHT_STEPS = (
             "Quick check-in: is everything still running as expected? If\n"
             "anything's drifted or a question came up, reply — a fix or a\n"
             "pointer is part of the package, not an extra.\n\n"
-            "— Themistoklis, Cloudless"
+            "— cloudless.gr team"
         ),
     ),
     (
@@ -1068,7 +1068,7 @@ _DELIGHT_STEPS = (
             "the same fixed-scope work, an intro mail is the biggest help\n"
             "you can give me. Two lines is plenty — I take it from there.\n\n"
             "Either way, thank you for the trust.\n\n"
-            "— Themistoklis, Cloudless"
+            "— cloudless.gr team"
         ),
     ),
     (
@@ -1083,7 +1083,7 @@ _DELIGHT_STEPS = (
             "improvements yourself, I run a light monthly maintenance plan —\n"
             "fixed price, cancel anytime, you keep everything either way.\n\n"
             "Reply and I'll send the one-pager.\n\n"
-            "— Themistoklis, Cloudless"
+            "— cloudless.gr team"
         ),
     ),
 )
@@ -1146,7 +1146,7 @@ def _kickoff_email(client_name: str | None, project_name: str, loa_md: str | Non
         "4. One-line approval of the scope we agreed\n\n"
         "You'll get a short update at each checkpoint — every milestone cites\n"
         "an artifact you can verify yourself.\n\n"
-        "— Themistoklis, Cloudless"
+        "— cloudless.gr team"
         f"{loa_block}"
     )
     return subject, body
@@ -1272,7 +1272,7 @@ async def won_sweep(*, session_factory=None) -> dict[str, Any]:
                     html_body=render_funnel_html(body, subject=subject),
                     to_addrs=[email],
                     reply_to=FUNNEL_FROM_ADDR,
-                    from_name="Themistoklis — Cloudless",
+                    from_name="cloudless.gr team",
                     from_addr=FUNNEL_FROM_ADDR,
                 )
             await espo.add_lead_note(
@@ -1309,7 +1309,7 @@ def _post_consult_email(client_name: str | None, opp_name: str) -> tuple[str, st
         "fixed-scope plan we discussed. You'll have it in your inbox shortly —\n"
         "one fixed price, 14-day delivery, you own everything.\n\n"
         "If I missed anything on the call, just reply to this mail.\n\n"
-        "— Themistoklis, Cloudless"
+        "— cloudless.gr team"
     )
     return subject, body
 
@@ -1379,7 +1379,7 @@ async def post_consult_sweep(*, session_factory=None) -> dict[str, Any]:
                 html_body=render_funnel_html(body, subject=subject),
                 to_addrs=[email],
                 reply_to=FUNNEL_FROM_ADDR,
-                from_name="Themistoklis — Cloudless",
+                from_name="cloudless.gr team",
                 from_addr=FUNNEL_FROM_ADDR,
             )
             await espo.add_lead_note(

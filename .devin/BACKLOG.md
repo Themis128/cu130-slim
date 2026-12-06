@@ -6467,38 +6467,74 @@ Session note (automated PR sweeper):
   scripts /tmp/igchain2.py), then mint_authorize.sh threads/instagram2
   consent in the same session.
 
-## 2026-12-06 — leftovers sweep part 2 (corrections + closures)
+## 2026-12-06 — Battle test all: every connected lane probed live
 
-- **CORRECTION to the earlier entry**: Threads `cloudless.gr` `1071dcd5`
-  is NOT a re-mint gate — per phone-web-auth-ops Lane-3 "RESOLVED" note,
-  the @cloudless.gr Threads profile was deleted platform-side (threads.com
-  404s); the brand IG links to @t_baltzakis Threads (row 471c8cee, active).
-  Row tombstoned `retired_at` — session-healer count stays 0. The IG-app
-  / Threads-app "cloudless.gr" labels are the linked-IG identity, not a
-  separate Threads profile. Web threads.com has no profile switcher.
-- **Threads SSO bridge mechanics verified on desktop CDP** (:9229,
-  IG session ds_user_id=36910035385): threads.com/login → "Use your
-  Instagram account" → "Continue with Instagram" → IG picker; the
-  cloudless.gr picker card still routes through
-  facebook.com/login/device-based/oidc → Meta-side "something went wrong"
-  (unchanged since the 12-05 note). "Use another profile" → credential
-  form accepts the 8-char IG-native password but scripted submits hit
-  auth_platform/recaptcha (documented wall, ~1/hr throttle — don't fight).
-- **X user-context OAuth self-healed** — `x_tool.py me` returns
-  @TBaltzakis id=2046380838477041664; the 401 was a transient expiry and
-  the refresh flow converged. x-oauth-wire not needed.
-- **linkedin-adlib-watch verified live** — direct run_watch(): seeded 7
-  watches, +250 ad-intel rows; remaining watches 429 (LinkedIn FINDER
-  per-minute throttle) — converge on the weekly Mon-09:00 beat.
-- **Contract items confirmed on master**: kakkava mount (standalone
-  compose L210), funnel-audit artifact (#2960), newsletter-subs
-  `_audit_row`, demand_driven/pending_sql in workforce_audit — all landed.
-- **Proposal drafts triaged**: rejected achristopoulos@me.com +
-  bazioni@otenet.gr (garbage-domain audits — audited the email-provider
-  domain, not the lead's site). Remaining draft: contact@iordanakeion.gr
-  (Dimitrios Iordanakis, site verified 200) — REAL human gate: owner
-  approve/send decision.
-- **PR states**: #3095 merged; #3108 rebuilt as #3110 (auto-merge armed,
-  full file set carried); #3106 BLOCKED on CI (env bump, advisory).
-- **Engagement lanes by design**: 82 pending_human_gate (Slack approval /
-  TTL-expire), 86 failed = rate_limited retries + ui_like drift — normal.
+Full-stack verification pass (account_truth + per-platform `*_tool.py`
+probes inside `social-api` + sidecar `/health` + Celery inspect + queue
+queries). Result: **all connected accounts authenticate and read live;
+zero auth drift** (`account_truth`: 15 MATCH + 2 expected SUPERSEDED).
+
+- [x] **Instagram** — `instagram_tool.py me` OK for all 3 active rows:
+  `cloudless.gr` business_login (38ddbd44), `t_baltzakis` business_login
+  (7155c5fd), `cloudless.gr` fb_onboarding (4f8be548). Publish lane
+  already proven via `ig_lane_doctor.py publish-probe` (media container
+  created). No IG web-login drive needed — the /tmp/igfull.py chain is
+  now purely a fallback runbook.
+- [x] **Facebook/Meta** — `meta_tool.py debug-token` valid for FB user +
+  page (full scope set incl. instagram_*, whatsapp_*, pages_*).
+  `meta_tool.py pages --account <user-id>` works; NOTE: passing a
+  page-scoped account id fails on `/me/accounts` — use the parent user
+  row for page listing.
+- [x] **Threads** — `t_baltzakis` active; validate_token + get_profile OK
+  (ig_id 38255289647418861); `threads_reauth.py --verify-only` clean.
+  `cloudless.gr` revoked row is expected SUPERSEDED.
+- [x] **LinkedIn** — `token-inspect` active for person (8f406a9d) + org
+  (9c4451bb); `access-matrix` all 200 on org probes (userinfo,
+  networkSizes, followerStatistics, organizationAcl, organization,
+  org_posts, socialMetadata). Member account correctly skips org probes.
+- [x] **TikTok** — `creator` OK (@cloudless.gr, posting enabled,
+  max_video_post_duration_sec=3600). `status` subcommand requires a
+  publish_id arg — not a health probe.
+- [x] **X/Twitter** — `validate`/`me`/`quota` OK (@TBaltzakis,
+  id 2046380838477041664). `recent` still fails HTTP 402
+  credits-depleted — known billing state (2026-11-28 entry), API reads
+  pay-per-use; web/browser publish fallbacks unaffected.
+- [x] **WhatsApp** — phone +30 697 777 7838 VERIFIED; WABA APPROVED +
+  business verified; all 4 templates APPROVED. BUT health_status reports
+  `can_send_message: BLOCKED` on the WABA entity, error 141006
+  "error with the payment method … block business initiated
+  conversations" — business-initiated sends stay blocked until a payment
+  method is added (human billing action; payment account has zero
+  methods per 2026-12-05 entry).
+- [x] **Bluesky** — `@cloudless.gr` active (did:plc:isl4yqjzxu3s7qwah24cb5xv).
+- [x] **Telegram** — bot `getMe` OK (@Cloudless_newbot, can_join_groups).
+- [x] **Viber** — no social_accounts rows; `viber_tool.py accounts` empty
+  (bot creation still gated on Rakuten commercial application —
+  viber-bot-ops).
+- [x] **Infra** — `social-api /health` 200; sidecars linkedin(9225)/
+  facebook(9226)/tiktok(9224)/messenger(9230)/engagement(9223) all
+  `/health` 200; Celery `inspect active` = 7 nodes online; open
+  `ops_incidents` = 0.
+
+### Remaining blockers (all known/human-gated, none auth)
+
+- [ ] **WhatsApp WABA payment method** — blocks business-initiated
+  messages only; templates + verification green. Add payment method in
+  Meta Billing (human action).
+- [ ] **X API credits $0** — 402 on pay-per-use endpoints; writes ride
+  x_web/browser fallbacks. Top up at console.x.com or stay on fallbacks.
+- [ ] **LinkedIn browser sidecar rate_limited** — `/health` shows
+  `rate_limited: true`, reason `redirect_loop`, cooldown until
+  ~2026-12-06 15:01 UTC. API token lanes unaffected; browser lane
+  self-clears. If still set after cooldown, see session-ops manual
+  relogin lane.
+- [ ] **app_audit.py compose drift** — `.devin/skills/dev-app-audit`
+  script still shells `docker compose exec` against the repo-root
+  project; per the 2026-12-06 topology note runtime lives in
+  `deploy/socialauto-standalone/` — update the tool to `docker exec
+  social-api` or the standalone compose file.
+- [ ] **Historical publish_queue failures** — 2 failed rows are old
+  TikTok items (2026-12-03/04, attempts=max). Current queue clean: no
+  pending/processing rows; scheduled post_targets pending = Threads
+  t_baltzakis 2026-12-06 16:00 UTC + Bluesky cloudless.gr 2026-12-07
+  08:00 UTC on active accounts.

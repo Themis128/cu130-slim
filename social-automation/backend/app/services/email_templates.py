@@ -98,7 +98,7 @@ async def send_welcome_email(user: User) -> None:
         "4. Schedule posts across all platforms\n\n"
         "Get started: https://social.cloudless.gr/dashboard\n\n"
         "Need help? Reply to this email.\n\n"
-        "— The SocialAuto Team"
+        "— cloudless.gr team"
     )
     html = _html_wrapper(
         f"Welcome, {name}!",
@@ -135,7 +135,7 @@ async def send_password_reset_email(user: User, reset_link: str) -> None:
         f"Click the link below to set a new password:\n{reset_link}\n\n"
         "This link expires in 30 minutes.\n\n"
         "If you didn't request this, you can safely ignore this email.\n\n"
-        "— The SocialAuto Team"
+        "— cloudless.gr team"
     )
     html = _html_wrapper(
         "Reset your password",
@@ -177,7 +177,7 @@ async def send_post_published_email(user: User, post: Post, platform: str | None
         f"Your post has been successfully published to {platforms}.\n\n"
         f'Post preview:\n"{snippet}"\n\n'
         "View your analytics: https://social.cloudless.gr/analytics\n\n"
-        "— The SocialAuto Team"
+        "— cloudless.gr team"
     )
     html = _html_wrapper(
         "Post published!",
@@ -208,7 +208,7 @@ async def send_account_connected_email(user: User, platform: str) -> None:
         f"Your {platform} account has been successfully connected to SocialAuto.\n\n"
         "You can now create and schedule posts for this platform.\n\n"
         "Create a post: https://social.cloudless.gr/content/new\n\n"
-        "— The SocialAuto Team"
+        "— cloudless.gr team"
     )
     html = _html_wrapper(
         f"{platform} connected!",
@@ -243,7 +243,7 @@ async def send_quota_warning_email(
         f"You've used {used} out of {limit} {resource.replace('_', ' ')} this month.\n\n"
         "To avoid interruptions, consider upgrading your plan.\n\n"
         "View plans: https://social.cloudless.gr/pricing\n\n"
-        "— The SocialAuto Team"
+        "— cloudless.gr team"
     )
     html = _html_wrapper(
         f"{pct}% of limit used",
@@ -280,7 +280,7 @@ async def send_team_invite_email(
         "SocialAuto is a social media automation platform with AI-powered content generation, "
         "multi-platform publishing, and analytics.\n\n"
         f"Click the link below to accept the invitation:\n{invite_link}\n\n"
-        "— The SocialAuto Team"
+        "— cloudless.gr team"
     )
     html = _html_wrapper(
         f"Join {team_name}",
@@ -322,7 +322,7 @@ async def send_team_added_email(
         f"Hi,\n\n"
         f'{adder_name} has added you to the team "{team_name}" on SocialAuto.\n\n'
         f"You can access the team dashboard here:\n{dashboard_link}\n\n"
-        "— The SocialAuto Team"
+        "— cloudless.gr team"
     )
     html = _html_wrapper(
         f"Joined {team_name}",
