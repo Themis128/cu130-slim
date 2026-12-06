@@ -87,12 +87,12 @@ Devin-session fast lane (toolbox playwright, no local browser):
 
 Key history (verified live 2026-12-04):
 
-- `META_ACCOUNT_PASSWORD=qwe987mnb123` → **WRONG** (store stale after
+- `META_ACCOUNT_PASSWORD=<redacted-stale-meta-candidate>` → **WRONG** (store stale after
   owner's same-day re-rotation)
-- `INSTAGRAM_PASSWORD=zx12as34` → **WRONG** as Meta Account password —
+- `INSTAGRAM_PASSWORD=<redacted-ig-native-password>` → **WRONG** as Meta Account password —
   it is cloudless.gr's *IG-native* credential (see meta-account-ops dual-
   credential split; native IG forms wanting it are expected, not a bug)
-- `mn12qw34` → retired pre-2026-11-30 value; Meta's contested-lock
+- `<redacted-retired-meta-password>` → retired pre-2026-11-30 value; Meta's contested-lock
   "current password" fields sometimes validate against it
 
 ## Login lanes (in preference order)

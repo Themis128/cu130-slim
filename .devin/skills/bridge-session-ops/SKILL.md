@@ -103,7 +103,7 @@ Gotchas that cost time:
 - **Passwords**: canonical values live in `social_secrets`
   (`secret_store.get('INSTAGRAM_PASSWORD')` inside social-api) — `.env`
   is a mirror and CAN be stale (verified 2026-12-03: env held an old
-  password, store's `mn12qw34` was also rejected → owner checkpoint).
+  password, store's `<redacted-retired-meta-password>` was also rejected → owner checkpoint).
   Strip quotes off .env values before filling.
 - `click`/`fill`/`clickxy`/`shot`/`login` are now bridge_sessions.py
   commands — `fill` masks the value in output; `login` reads the
