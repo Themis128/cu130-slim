@@ -74,6 +74,39 @@ check out and reset. When Serena results disagree with what you committed,
 **pushed branches and worktrees are truth**, not the index view. Do your own
 work in a dedicated worktree (`~/cu130-slim-wt-*`).
 
+## Lane discipline + activation contention (verified 2026-12-06)
+
+**The MCP server is single-active-project and shared across every agent
+lane on this host.** Other sessions steal activation mid-flight — observed
+twice inside one editing session, once between `activate_project` and the
+very next edit in the same batch. Defensive pattern:
+
+- Batch `activate_project` + the dependent reads/edits in ONE tool-call
+  block — they execute in order, minimizing the steal window.
+- On `No active project` or wrong-path errors (a stolen activation resolves
+  your relative paths against the thief's project — observed:
+  `/tmp/prfix-monet/...`): re-activate and retry; never assume the file
+  itself is missing.
+
+**Edits land in the indexed shared checkout — lane discipline still
+applies.** Serena can only write inside the registered project root (the
+live `~/cu130-slim`), which other lanes occupy and reset. The canonical
+edit loop:
+
+1. Verify the shared checkout is clean on master first (`git status` +
+   index-mtime freshness per repo-hygiene-ops).
+2. Make the Serena edits (`replace_content`, `insert_before_symbol`,
+   `create_text_file`).
+3. Copy every touched file into your own worktree branch
+   (`~/cu130-slim-wt-*`); normalize line endings (`sed -i 's/\r$//'` —
+   the Windows-hosted server writes CRLF).
+4. Restore the shared checkout exactly as found (`git checkout --` the
+   modified files, `rm` the untracked new ones); verify clean.
+5. Commit/push/PR from the worktree — never commit in the shared checkout.
+
+Proven end-to-end in PR #3152 (leads CRM reconciliation): all navigation
+and primary edits via Serena, zero residue in the shared checkout.
+
 ## Scripts
 
 - `scripts/serena_call.py` — facade bridge CLI (see usage in file docstring).
