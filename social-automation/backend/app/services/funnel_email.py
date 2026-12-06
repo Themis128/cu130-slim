@@ -29,6 +29,8 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from app.services.company_brand import ensure_signature
+
 BRAND = "Cloudless"
 SITE_URL = "https://cloudless.gr"
 CONSULTATION_URL = "https://cloudless.gr/en/consultation"
@@ -389,6 +391,7 @@ def render_funnel_html(
     body's first URL (its main link) into the primary button. Copy without
     a link renders without a button.
     """
+    text_body = ensure_signature(text_body)
     buttons = list(ctas)
     if not buttons and cta_label:
         url = first_url(text_body)

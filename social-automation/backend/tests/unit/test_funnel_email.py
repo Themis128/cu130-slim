@@ -24,7 +24,7 @@ def test_layout_is_email_safe_and_matches_reference_shell():
     assert "<script" not in html.lower() and "<style" not in html.lower() and "class=" not in html
     assert "background-color:#f4f6f8" in html and "background-color:#2563eb" in html
     assert ">Cloudless</span>" in html
-    assert "— Themistoklis<br><span" in html and ">Cloudless</span></p>" in html
+    assert "— cloudless.gr team" in html and ">Cloudless</span>" in html
     assert f'Button not working? Copy this link: <a href="{URL}"' in html
     assert html.count(f'href="{URL}"') == 2  # button + footer fallback
     assert ">See slots</a>" in html
@@ -196,7 +196,7 @@ def test_playbook_html_uses_shared_layout_with_two_ctas():
     assert ">Download the playbook (PDF)</a>" in html and ">Book the free audit</a>" in html
     assert "border:2px solid" in html.split(">Download the playbook (PDF)<")[1]
     assert "&lt;b&gt;Eve&lt;/b&gt;" in html and "<b>Eve" not in html
-    assert "— Themistoklis Baltzakis" in html and "You received this" in html.split("Button not working?")[1]
+    assert "— cloudless.gr team" in html and "You received this" in html.split("Button not working?")[1]
     assert "You received this" in text
 
 
@@ -223,7 +223,7 @@ def test_mautic_winback_bodies_are_branded_and_keep_tokens():
     for (text, html), label in zip(bodies, ("Book the audit", "Book the audit", "Grab a slot"), strict=True):
         assert "{contactfield=firstname}" in text and "{contactfield=firstname}" in html
         assert f">{label}</a>" in html and "max-width:600px" in html
-        assert "— Cloudless" in html
+        assert "— cloudless.gr team" in html
 
 
 @pytest.mark.asyncio

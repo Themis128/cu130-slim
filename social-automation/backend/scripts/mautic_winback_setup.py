@@ -40,7 +40,7 @@ Book the audit: https://cloudless.gr/en/consultation
 
 Or just reply to this email and we'll find a slot.
 
-— Cloudless""",
+— cloudless.gr team""",
     """Hi {contactfield=firstname},
 
 Quick honesty check: most leads we capture go cold because nobody follows up with something useful. So here's ours.
@@ -52,7 +52,7 @@ If that's the kind of leak you suspect in your funnel, the free audit maps it in
 
 Book the audit: https://cloudless.gr/en/consultation
 
-— Cloudless""",
+— cloudless.gr team""",
     """Hi {contactfield=firstname},
 
 Last note from me on this. If the timing wasn't right, no problem — priorities shift.
@@ -62,7 +62,7 @@ If it's still on the table, grab a slot — takes two minutes: https://cloudless
 
 Either way, thanks for the earlier interest.
 
-— Cloudless""",
+— cloudless.gr team""",
 )
 
 _CTA_LABELS = ("Book the audit", "Book the audit", "Grab a slot")

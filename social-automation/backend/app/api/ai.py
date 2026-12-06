@@ -1698,7 +1698,8 @@ async def generate_content(
         "reader feel seen → ONE point fully explained (never a list of tips) "
         "→ ONE CTA as a specific question or direction, max 2 lines. Every "
         "number must come from the brief — never invent statistics. Every "
-        "line earns the next one.\n"
+        "line earns the next one. End the body with the sign-off '— "
+        "cloudless.gr team'.\n"
         if request.platform == "email" and "email_formula" in signature_keys
         else ""
     )

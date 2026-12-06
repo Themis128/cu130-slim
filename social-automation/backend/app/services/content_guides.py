@@ -108,7 +108,7 @@ PLATFORM_GUIDES: dict[str, str] = {
         "and numbers only — every number MUST come from the brief, inventing "
         "statistics or client stories fails the draft — then ONE clear CTA with a "
         "real URL from the brief. Scannable: short paragraphs or a short "
-        "numbered list, under ~250 words. Sign off '— Themis @ Cloudless' "
+        "numbered list, under ~250 words. Sign off '— cloudless.gr team' "
         "unless told otherwise. No hashtags, no emojis in the subject, at most "
         "one in the body. The unsubscribe footer is added automatically — never "
         "write one. Plain everyday English."
