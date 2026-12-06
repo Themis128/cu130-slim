@@ -41,8 +41,12 @@ SEARCH_KEYWORDS = [
     "managing director Greece SME",
     "hotelier owner Greece",
     "ecommerce owner Greece",
+    "insurance agent Greece",
+    "insurance broker Greece",
     "ιδιοκτήτης επιχείρησης",
     "γενικός διευθυντής εταιρεία",
+    "ασφαλιστικός σύμβουλος",
+    "ασφαλιστικός πράκτορας",
 ]
 
 _INVITE_NOTE = "Hi — I help Greek SMBs run their whole digital presence without hiring an IT department. Happy to connect and compare notes."
