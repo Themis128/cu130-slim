@@ -345,6 +345,41 @@ class TestSendEmail:
         await ED.send_email(subject="s", text_body="t")
         assert len(c.posts) == 2
 
+    @pytest.mark.asyncio
+    async def test_sent_archive_external_recipient(self, monkeypatch):
+        _set(monkeypatch, SMTP_FROM="noreply@cloudless.gr", SMTP_USER="tbaltzakis@cloudless.gr")
+        smtp = _FakeSMTP()
+        monkeypatch.setattr(ED.smtplib, "SMTP", lambda *a, **kw: smtp)
+        await ED.send_email(subject="s", text_body="t", to_addrs=["lead@external.io"])
+        assert len(smtp.messages) == 2
+        archive = smtp.messages[1]
+        assert archive["To"] == "tbaltzakis@cloudless.gr"
+        assert archive["X-Cloudless-Sent-Archive"] == "1"
+        assert "lead@external.io" in archive["X-Cloudless-Original-To"]
+
+    @pytest.mark.asyncio
+    async def test_sent_archive_skips_internal_recipients(self, monkeypatch):
+        _set(monkeypatch, SMTP_FROM="noreply@cloudless.gr", SMTP_USER="tbaltzakis@cloudless.gr")
+        smtp = _FakeSMTP()
+        monkeypatch.setattr(ED.smtplib, "SMTP", lambda *a, **kw: smtp)
+        await ED.send_email(subject="s", text_body="t", to_addrs=["ops@cloudless.gr"])
+        assert len(smtp.messages) == 1
+
+    @pytest.mark.asyncio
+    async def test_sent_archive_failure_never_breaks_send(self, monkeypatch):
+        _set(monkeypatch, SMTP_FROM="noreply@cloudless.gr", SMTP_USER="tbaltzakis@cloudless.gr")
+        calls = []
+
+        def _smtp(*a, **kw):
+            calls.append(1)
+            if len(calls) == 2:
+                raise OSError("archive smtp down")
+            return _FakeSMTP()
+
+        monkeypatch.setattr(ED.smtplib, "SMTP", _smtp)
+        await ED.send_email(subject="s", text_body="t", to_addrs=["lead@external.io"])  # must not raise
+        assert len(calls) == 2
+
 
 class TestEmailDigest:
     @pytest.mark.asyncio
@@ -386,3 +421,24 @@ class TestEmailDigest:
         r = _report()
         out = await ED.email_digest(r)
         assert "refused" in out.email_error
+
+
+def test_summary_line_clean_path():
+    assert "Everything ran smoothly" in ED._summary_line(_report())
+
+
+def test_smtp_ssl_verify_off_in_production_warns(monkeypatch):
+    _set(monkeypatch, SMTP_SSL_VERIFY=False, APP_ENV="production")
+    smtp = _FakeSMTP()
+    monkeypatch.setattr(ED.smtplib, "SMTP", lambda *a, **kw: smtp)
+    ED.send_email_smtp(subject="s", text_body="t")
+    assert smtp.messages
+
+
+@pytest.mark.asyncio
+async def test_mail_outbound_requires_url_and_token(monkeypatch):
+    _set(monkeypatch)
+    with pytest.raises(RuntimeError, match="mail-outbound"):
+        await ED.send_email_mail_outbound(
+            subject="s", text_body="t", html_body="", to_addrs=["a@x.co"], category="test"
+        )

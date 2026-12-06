@@ -733,3 +733,41 @@ async def test_post_consult_over_budget_counts_deferred(monkeypatch):
     r = await P.post_consult_sweep(session_factory=_factory(_DB()))
     assert r["sent"] == 1 and r["spent"] == 1
     assert r["deferred"] == 1 and r["skipped"] == 0
+
+
+@pytest.mark.asyncio
+async def test_won_sweep_intravox_sync_and_slack_failures_swallowed(monkeypatch):
+    """proposal found → IntraVox won-sync raises (advisory); slack alert raises."""
+    monkeypatch.setattr(P, "get_settings", lambda: _settings())
+    monkeypatch.setattr(P.espo, "configured", lambda: True)
+    _mail_capture(monkeypatch)
+
+    async def _note(oid, text, *, entity="Lead"):
+        return True
+
+    async def _list_all(entity, **kw):
+        if entity == "Opportunity":
+            return [_opp()]
+        return []
+
+    async def _espo_get(path, params=None):
+        return {"list": [{"id": "c1", "name": "Acme", "emailAddress": "buyer@acme.example"}]}
+
+    async def _sync_boom(*_a, **_k):
+        raise RuntimeError("intravox down")
+
+    async def _slack_boom(*_a, **_k):
+        raise RuntimeError("slack down")
+
+    import app.services.slack_notifications as SN
+
+    monkeypatch.setattr(P.espo, "list_all", _list_all)
+    monkeypatch.setattr(P.espo, "espo_get", _espo_get)
+    monkeypatch.setattr(P.espo, "add_lead_note", _note)
+    monkeypatch.setattr(P, "sync_proposal_intravox", _sync_boom)
+    monkeypatch.setattr(SN, "post_alert_to_slack", _slack_boom)
+
+    prop = _proposal(status=AgencyProposalStatus.sent)
+    db = _DB(_Res(rows=[uuid.uuid4()]), _Res(), _Res(scalar=prop))
+    r = await P.won_sweep(session_factory=_factory(db))
+    assert r["created"] == 1

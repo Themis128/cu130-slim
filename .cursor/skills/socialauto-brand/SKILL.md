@@ -116,6 +116,24 @@ Run from repo root `cu130-slim/`:
 }
 ```
 
+### Brand on generated surfaces (proposals, approval pages)
+
+Canonical values for any Cloudless-branded HTML/markdown surface
+(proposal action pages, IntraVox headers, emails):
+
+- Name **Cloudless** · tagline **"Clear skies. Zero friction."** ·
+  site `https://cloudless.gr`
+- Palette: primary `#0b1220` (dark navy), accent `#22d3e6` (teal);
+  neutrals `#f4f6f8` bg / `#ffffff` card / `#0f172a` ink (email shell in
+  `app/services/funnel_email.py`)
+- Fonts: Instrument Sans (heading), Work Sans (body) — Google Fonts with
+  system-ui fallback for email-safe contexts
+- Logo: `brand_visuals.logo_variants.wordmark_light_bg` served publicly
+  at `https://social.cloudless.gr/api/v1/media/view?path=<storage_path>`
+  (media view endpoint is unauthenticated — safe for emails/IntraVox)
+- Signature: always `— cloudless.gr team` (enforced by
+  `app/services/company_brand.py::ensure_signature`)
+
 ### Important notes
 
 - One Brand per team, stored in the `brands` table.
