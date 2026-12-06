@@ -6422,3 +6422,27 @@ State after the Meta password rotation (see `meta-password-change-ops`):
    - `not_in_channel` on socialauto-telegram: invite the bot to the
      channel (any workspace member can; or bot join if channels:join
      scope is added).
+
+## 2026-12-06 — PR sweep: #3099 landed (account-truth SUPERSEDED)
+
+Session note (automated PR sweeper):
+
+- PR #3099 merged: `fix(account-truth): superseded dup rows report
+  SUPERSEDED, not UNDERSTATED drift`.
+- `integration-test` was failing on
+  `test_monetization_executor.py::test_tiktok_daily_cap_counts_same_run`
+  — a wall-clock flake, not a PR bug: `_resolve_slot` rolls an action to
+  the next Athens day once its HH:MM has passed (+10min grace), so in the
+  ~11:50–17:50 Athens window clip one (12:00) rolled to tomorrow while
+  clip two (18:00) stayed today, the same-run cap never matched on
+  `scheduled_at[:10]`, and the second action drafted instead of
+  skipping. Fixed by passing `target_date=<now Athens + 2d>` so both
+  slots pin to the same future day (deflake commit on the merged head).
+- Two Devin Review threads resolved in the same pass: the SUPERSEDED
+  remap now only covers `db_status == "revoked"` dups — `expired` dups
+  stay token-refresh-eligible and can reactivate into a live dup-bind,
+  so they keep reporting UNDERSTATED until reconcile flips them — and
+  the plaintext IG-native password was scrubbed from BACKLOG.md plus
+  both phone-web-auth-ops SKILL.md mirrors. The value still exists in
+  git history — rotate `INSTAGRAM_PASSWORD` to fully remediate.
+- cloudless.gr and devoptimizer had zero open PRs this pass.
