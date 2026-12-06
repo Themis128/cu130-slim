@@ -801,7 +801,7 @@ def _pin_standard_create_tweet(client: Any) -> None:
     http = getattr(client, "http", None)
     builder = getattr(http, "_builder", None)
     get_response = getattr(http, "__get_response__", None) if http is not None else None
-    if builder is None or get_response is None:
+    if http is None or builder is None or get_response is None:
         return
 
     async def _create_tweet(
