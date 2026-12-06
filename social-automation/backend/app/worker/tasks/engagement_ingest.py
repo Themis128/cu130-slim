@@ -15,8 +15,11 @@ logger = logging.getLogger(__name__)
 @shared_task(name="app.worker.tasks.engagement_ingest.ingest_x_feed", bind=True)
 def ingest_x_feed(self):
     from app.worker._async import run_async
+    from app.worker.tasks._ingest_artifact import record_ingest_artifact
 
-    return run_async(_x())
+    result = run_async(_x())
+    run_async(record_ingest_artifact("ingest-x-feed", result or {}))
+    return result
 
 
 async def _x():

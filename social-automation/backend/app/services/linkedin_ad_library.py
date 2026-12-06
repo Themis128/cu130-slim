@@ -15,6 +15,7 @@ API quirks (verified 2026-11-06):
 import logging
 import time
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from sqlalchemy import select
@@ -86,6 +87,11 @@ def _summarize(el: dict, keyword: str) -> dict | None:
         if isinstance(t, dict)
     }
     impressions = stats.get("totalImpressions") or {}
+    # Ad Library returns epoch-MILLISECONDS for impression timestamps — the
+    # int4 columns overflow (DataError: out of int32 range), so store seconds.
+    def _ms(v: Any) -> int | None:
+        return int(v) // 1000 if v is not None else None
+
     return {
         "ad_url": ad_url[:500],
         "advertiser": (adv.get("advertiserName") or "")[:300],
@@ -94,8 +100,8 @@ def _summarize(el: dict, keyword: str) -> dict | None:
         "is_restricted": bool(el.get("isRestricted")),
         "impressions_from": int(impressions.get("from") or impressions.get("lowerBound") or 0),
         "impressions_to": int(impressions.get("to") or impressions.get("upperBound") or 0),
-        "first_impression_at": stats.get("firstImpressionAt"),
-        "latest_impression_at": stats.get("latestImpressionAt"),
+        "first_impression_at": _ms(stats.get("firstImpressionAt")),
+        "latest_impression_at": _ms(stats.get("latestImpressionAt")),
         "countries": stats.get("impressionsDistributionByCountry") or [],
         "targeting": facets,
         "last_keyword": keyword[:300],
@@ -178,6 +184,11 @@ async def run_watch(db: AsyncSession | None = None) -> dict:
     assert db is not None  # noqa: S101 — narrowed by the early return
 
     seeded = await _seed_watches(db)
+    if seeded:
+        # Commit the seed before the token check — an early return below
+        # would otherwise roll the watches back, leaving the table empty
+        # and every future run re-seeding+discarding again.
+        await db.commit()
     watches = (await db.execute(select(LinkedInIntelWatch).where(LinkedInIntelWatch.enabled.is_(True)))).scalars().all()
     token = await _token()
     if not token:

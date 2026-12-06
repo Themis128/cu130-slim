@@ -241,8 +241,11 @@ def legacy_post_id(href: str) -> str:
 @shared_task(name="app.worker.tasks.engagement_ingest_fb.ingest_fb_groups", bind=True, max_retries=0)
 def ingest_fb_groups(self):
     from app.worker._async import run_async
+    from app.worker.tasks._ingest_artifact import record_ingest_artifact
 
-    return run_async(_run())
+    result = run_async(_run())
+    run_async(record_ingest_artifact("ingest-fb-groups", result or {}))
+    return result
 
 
 async def _ev(c, expr):
