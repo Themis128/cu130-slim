@@ -59,6 +59,7 @@ from app.services.messenger_chatbot import (
 )
 from app.worker._async import run_async, task_session
 from app.worker.celery_app import celery_app
+from app.worker.tasks._infra_retry import retry_infra_transient
 
 celery_app.set_default()
 celery_app.set_current()
@@ -230,8 +231,9 @@ class InstagramPrivateDMClient:
         return {}
 
 
-@celery_app.task(name="app.worker.tasks.instagram_messenger.poll_instagram_messenger")
-def poll_instagram_messenger() -> dict:
+@celery_app.task(name="app.worker.tasks.instagram_messenger.poll_instagram_messenger", bind=True)
+@retry_infra_transient
+def poll_instagram_messenger(self) -> dict:
     """Poll Instagram DM conversations and send AI auto-replies."""
     res = _run_async(_poll_instagram_messenger_async())
     return res if isinstance(res, dict) else {}

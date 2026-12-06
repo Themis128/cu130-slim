@@ -36,6 +36,7 @@ from app.services.slack_notifications import (
 )
 from app.worker._async import run_async, task_session
 from app.worker.celery_app import celery_app
+from app.worker.tasks._infra_retry import retry_infra_transient
 
 logger = logging.getLogger(__name__)
 
@@ -1353,6 +1354,7 @@ async def _cleanup_publish_queue_async(days: int = 3) -> dict:
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
+@retry_infra_transient
 def process_publish_queue(self) -> None:
     run_async(_process_publish_queue_async(exclude_platforms=_META_PLATFORMS))
     # Push worker writes (publish_queue, posts, post_targets) to D1 primary
@@ -1360,6 +1362,7 @@ def process_publish_queue(self) -> None:
 
 
 @shared_task(bind=True, max_retries=3, default_retry_delay=60)
+@retry_infra_transient
 def process_meta_publish_queue(self) -> None:
     """Meta-lane publish sweep — claims queue rows for facebook/instagram/threads.
 
@@ -1373,8 +1376,9 @@ def process_meta_publish_queue(self) -> None:
     run_async(sync_after_worker_task(["publish_queue", "posts", "post_targets"]))
 
 
-@shared_task
-def check_scheduled_posts() -> None:
+@shared_task(bind=True)
+@retry_infra_transient
+def check_scheduled_posts(self) -> None:
     run_async(_check_scheduled_posts_async())
     # Push worker writes (posts, publish_queue) to D1 primary
     run_async(sync_after_worker_task(["posts", "publish_queue"]))
