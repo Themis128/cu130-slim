@@ -59,6 +59,11 @@ Platform API ops skills — `meta-graph-ops`, `linkedin-graph-ops`,
   Metabase MCP, or `scripts/*_tool.py` CLIs. Static heuristics are hints, not
   decisions. Canonical decision→surface map: `social-content-core` SKILL.md.
 
+## Meta/Windows auth surface
+
+- Windows 11 Meta PWAs (Facebook, Instagram, Threads, WhatsApp Desktop on the Edge "Personal" profile) unlock account switches and re-auth gates with a **Windows Hello passkey** (fingerprint/face). A passkey prompt during Meta account switching or login is a human gate — surface it to the owner; do not bypass or automate around it.
+- NEVER rotate the Meta Account password — permanent owner directive (meta-account-ops).
+
 ## Posting rule — every post goes through SocialAuto pipelines
 
 - **Every post must pass through the SocialAuto pipelines** — never publish directly to a platform API, browser, or phone app outside the stack. This applies to all channels (LinkedIn, Instagram, Threads, Facebook, X, TikTok, Bluesky, Telegram, WhatsApp, email) and to both generated and hand-written copy.
