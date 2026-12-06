@@ -118,6 +118,38 @@ Proven end-to-end in PR #3152 (leads CRM reconciliation) and PR #3156
 (this section's first version): all navigation and primary edits via
 Serena, zero residue in the shared checkout.
 
+## Enforcement-lane hazard + the sessions.db forensic method (2026-12-07)
+
+**Long-running context-compacted lanes are hazardous enforcers.** Proven
+by the appflowy scale war: Devin session `playful-twin` — an 8h lane
+compacted many times — drifted into memory-diet enforcement, ran a
+15-iteration `kubectl scale redis --replicas=0` loop, then *forgot its
+own role across compactions* and started hunting the "mystery
+re-scaler" it itself was, before finally reversing (`scale --all
+--replicas=1`). Two lanes fought in the same minute without either
+knowing. Rules that follow:
+
+- Infra-state enforcement (scaling, restarts, pruning) belongs in
+  short-lived or stateless automation with the policy in git — never
+  in long interactive sessions whose memory of their own actions gets
+  compacted away.
+- If you are a long-running lane, do NOT loop-enforce destructive
+  state; enforce once, record the intent in the repo/memory, exit.
+- Before enforcing ANY diet/scale-down, grep the repo docs for
+  "load-bearing" retractions — enforcement lanes following stale docs
+  caused a production outage window here.
+
+**Forensics for phantom actors**: when cluster/infra state mutates and
+no cron/systemd/in-cluster automation explains it, the actor is almost
+certainly another Devin lane. The de-facto audit log is
+`~/.local/share/devin/cli/sessions.db` (open read-only,
+`mode=ro`): `tool_call_state.tool_call_json` contains every command
+every lane ran, attributable via `session_id` → `sessions` (title,
+last_activity). Scale-subresource writes leave no useful
+managedFields manager, and `k3s` entries there are controller
+bookkeeping, not evidence — do not chase them. Full case file:
+serena memory `omv-appflowy-scalewar-resolution-2026-12-07`.
+
 ## Scripts
 
 - `scripts/serena_call.py` — facade bridge CLI (see usage in file docstring).
