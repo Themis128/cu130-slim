@@ -441,7 +441,8 @@ async def test_telegram_album_dispatch(monkeypatch, tmp_path):
     assert r.success
     media = send_media_group.await_args.args[1]
     assert media[0]["type"] == "photo" and media[1]["type"] == "video"
-    assert media[0]["caption"] == "hello"
+    assert media[0]["caption"].startswith("hello\n\nBook your free 30-minute cloud audit:")
+    assert "cloudless.gr/en/consultation?utm_source=telegram" in media[0]["caption"]
 
 
 @pytest.mark.asyncio

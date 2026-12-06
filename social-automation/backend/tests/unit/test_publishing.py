@@ -2916,6 +2916,61 @@ async def test_publish_to_platform_leaves_external_links_untagged(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_publish_to_platform_appends_funnel_cta_and_fixes_domain(monkeypatch):
+    """Posts with no owned-domain URL get the platform CTA appended, and
+    cloudless.com copy is rewritten to cloudless.gr before tagging —
+    covers the non-executor lanes that bypass _ensure_funnel_cta."""
+    monkeypatch.setattr(pub, "decrypt_token", lambda enc: "tok")
+    monkeypatch.setattr(pub, "auto_correct", AsyncMock(side_effect=lambda t: t))
+    monkeypatch.setattr(pub, "detect_gibberish", AsyncMock(return_value=[]))
+    monkeypatch.setattr(pub, "_find_duplicate_post", AsyncMock(return_value=None))
+    monkeypatch.setattr(pub, "_resolve_media_paths", AsyncMock(return_value=[]))
+    monkeypatch.setattr(pub, "_resolve_media_storage_paths", AsyncMock(return_value=[]))
+    monkeypatch.setattr(pub, "_resolve_music_path", AsyncMock(return_value=None))
+    monkeypatch.setattr(pub, "validate_media_for_platform", lambda *a, **k: None)
+    monkeypatch.setattr(pub, "_build_post_text", lambda post, platform: "We cut cloud costs by 30%. See https://www.cloudless.com/pricing for details.")
+    captured = {}
+
+    async def _fake(token, text, account, post, media_paths, storage_paths):
+        captured["text"] = text
+        return pub.PublishResult(success=True)
+
+    monkeypatch.setattr(pub, "_publish_linkedin", _fake)
+    account = SimpleNamespace(platform="linkedin", access_token_enc=b"enc")
+    post = SimpleNamespace(content_text="", link_url=None, meta_data={}, media_ids=[])
+    result = await pub.publish_to_platform(account, post, db=SimpleNamespace())
+    assert result.success is True
+    assert "cloudless.com" not in captured["text"]
+    assert "cloudless.gr/pricing?utm_source=linkedin" in captured["text"]
+
+
+@pytest.mark.asyncio
+async def test_publish_to_platform_appends_cta_when_no_owned_link(monkeypatch):
+    monkeypatch.setattr(pub, "decrypt_token", lambda enc: "tok")
+    monkeypatch.setattr(pub, "auto_correct", AsyncMock(side_effect=lambda t: t))
+    monkeypatch.setattr(pub, "detect_gibberish", AsyncMock(return_value=[]))
+    monkeypatch.setattr(pub, "_find_duplicate_post", AsyncMock(return_value=None))
+    monkeypatch.setattr(pub, "_resolve_media_paths", AsyncMock(return_value=[]))
+    monkeypatch.setattr(pub, "_resolve_media_storage_paths", AsyncMock(return_value=[]))
+    monkeypatch.setattr(pub, "_resolve_music_path", AsyncMock(return_value=None))
+    monkeypatch.setattr(pub, "validate_media_for_platform", lambda *a, **k: None)
+    monkeypatch.setattr(pub, "_build_post_text", lambda post, platform: "We help small teams grow in 14 days.")
+    captured = {}
+
+    async def _fake(token, text, account, post, media_paths, storage_paths):
+        captured["text"] = text
+        return pub.PublishResult(success=True)
+
+    monkeypatch.setattr(pub, "_publish_linkedin", _fake)
+    account = SimpleNamespace(platform="linkedin", access_token_enc=b"enc")
+    post = SimpleNamespace(content_text="", link_url=None, meta_data={}, media_ids=[], id=__import__("uuid").uuid4())
+    result = await pub.publish_to_platform(account, post, db=SimpleNamespace())
+    assert result.success is True
+    assert "cloudless.gr/en/consultation?utm_source=linkedin" in captured["text"]
+    assert f"utm_content={post.id}" in captured["text"]
+
+
+@pytest.mark.asyncio
 async def test_publish_instagram_story_guards():
     """Story publish fails closed on bad media count and missing session —
     covers the guard returns ahead of the sidecar upload call."""
