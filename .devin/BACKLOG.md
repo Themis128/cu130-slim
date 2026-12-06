@@ -6519,3 +6519,40 @@ Session note (automated PR sweeper):
 - ChromeDebug task caveat: `Start-ScheduledTask` returned but Chrome bound
   nothing — always verify `:9229/json/version` after; run
   `restart-chrome-debug.ps1` directly when it silently no-ops.
+
+## Session 2026-12-06 (meta code issues sweep — Devin CLI)
+
+- **FIXED + VERIFIED: facebook OAuth token exchange 400** — `httpx_oauth`'s
+  `FacebookOAuth2` hardcodes `graph.facebook.com/v5.0` (retired) → every
+  code→token exchange failed after consent for ALL facebook lanes
+  (facebook, whatsapp, messenger, instagram-onboarding). Replaced with
+  `BaseOAuth2` + `facebook_graph_url()` (v26.0) in `app/api/auth.py`;
+  PR #3100 merged, `social-backend-api-latest` rebuilt + `social-api`
+  recreated on socialauto-standalone. Verified end-to-end: drove the
+  legacy `instagram-onboarding` lane on the FB sidecar —
+  `forced_account_switch` (Page→personal) handled by clicking the form
+  `Continue`, consent `Continue`, callback `?code=` hit the API → HTTP 200,
+  `instagram cloudless.gr` rows `4f8be548` + `38ddbd44` both re-authed
+  `active`. **Sidecar drive recipe**: navigate dialog URL → if
+  `forced_account_switch`, click `input[type=submit][value=Continue]` →
+  re-navigate → click `Continue` on consent. Note the sidecar is
+  Page-context by default; the switch doesn't auto-return to `next`.
+- **account_truth retired-tombstone remap** (PR #3104): `revoked` +
+  `meta_data.retired_at` rows with live stored tokens now report
+  SUPERSEDED (was permanent UNDERSTATED exit-1 masking drift — IG dup
+  `c1c44274`/17841463022505300). Live-verified via `docker cp` interim:
+  15 MATCH + 2 SUPERSEDED, exit 0. Image rebuild picks it up next deploy.
+- **STILL REVOKED (session gates, not code)**:
+  - `threads cloudless.gr` `1071dcd5` — tombstoned; re-auth needs a
+    logged-in threads.net session on browser-novnc:9223 (bridge currently
+    ALL login walls after recreate) OR the phone OIDC lane
+    (phone-web-auth-ops: IG app must hold @cloudless.gr to SSO-mint a
+    cloudless.gr Threads token; phone IG currently on t_baltzakis per
+    prior session notes).
+  - `tiktok cloudless.gr` `dcda73fb` — tombstoned; separate TikTok OAuth.
+- **Issue #785 `leads_retrieval` App Review** — owner console gate only
+  (screencast of login→grant→lead→CRM via `_ingest_meta_leadgen`);
+  business verification + webhook already live.
+- Minor: `instagram cloudless.gr` now has TWO distinct active IG accounts
+  (`17841436821573754` + `28747382798219804`) — different account_ids, not
+  dup-binds; watch for double-publish intent mismatch.
