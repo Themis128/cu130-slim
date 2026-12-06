@@ -179,10 +179,7 @@ def _targets():
         )
     except Exception:
         return None  # caller falls back to the API surface
-    return [
-        {"id": str(r[0]), "account_id": r[1] or "", "username": r[2] or "", "team_id": str(r[3] or "")}
-        for r in rows
-    ]
+    return [{"id": str(r[0]), "account_id": r[1] or "", "username": r[2] or "", "team_id": str(r[3] or "")} for r in rows]
 
 
 def _needs_reauth_api() -> list:

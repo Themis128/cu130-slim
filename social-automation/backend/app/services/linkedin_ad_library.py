@@ -87,6 +87,7 @@ def _summarize(el: dict, keyword: str) -> dict | None:
         if isinstance(t, dict)
     }
     impressions = stats.get("totalImpressions") or {}
+
     # Ad Library returns epoch-MILLISECONDS for impression timestamps — the
     # int4 columns overflow (DataError: out of int32 range), so store seconds.
     def _ms(v: Any) -> int | None:

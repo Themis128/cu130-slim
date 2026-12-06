@@ -207,7 +207,11 @@ async def _reconcile() -> dict[str, int]:
                     continue
                 logger.info(
                     "dup-bind: %s %s %s -> revoked (probe=%s, active sibling binds %s)",
-                    acc.platform, acc.username, acc.status, new_status, acc.account_id,
+                    acc.platform,
+                    acc.username,
+                    acc.status,
+                    new_status,
+                    acc.account_id,
                 )
                 new_status = "revoked"
             counts[new_status] += 1
