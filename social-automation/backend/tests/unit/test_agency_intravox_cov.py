@@ -584,3 +584,87 @@ def test_autosend_block_reasons_lead_opted_out():
     lead = SimpleNamespace(meta_data={"nurture_opted_out": True})
     reasons = P._autosend_block_reasons(prop, audit, lead)
     assert "lead-opted-out" in reasons
+
+
+# ---------------------------------------------------------------------------
+# advisory-failure tails inside the sweeps/send path (service layer)
+# ---------------------------------------------------------------------------
+
+
+class _CM:
+    def __init__(self, db):
+        self._db = db
+
+    async def __aenter__(self):
+        return self._db
+
+    async def __aexit__(self, *a):
+        return False
+
+
+def _factory(db):
+    return lambda: _CM(db)
+
+
+async def _boom(*_a, **_k):
+    raise RuntimeError("advisory boom")
+
+
+@pytest.mark.asyncio
+async def test_proposal_sweep_survives_approvals_refresh_failure(monkeypatch):
+    import app.models.agency as M
+
+    monkeypatch.setattr(
+        P,
+        "get_settings",
+        lambda: SimpleNamespace(AGENCY_ENABLED=True, AGENCY_PROPOSAL_AUTOSEND=False),
+    )
+    monkeypatch.setattr(P, "refresh_approvals_index", _boom)
+    audit = SimpleNamespace(
+        id=uuid.uuid4(),
+        team_id=TEAM,
+        url="https://acme.example",
+        status=M.AgencyAuditStatus.completed,
+        score=70,
+        findings=[],
+        tech=[],
+        recommended_services=["cloud"],
+        action_plan="p",
+        error=None,
+        lead_id=None,
+        espo_lead_id=None,
+        meta_data={"lead_email": "c@acme.example", "lead_name": "Acme"},
+        created_at=None,
+        completed_at=None,
+    )
+    db = _DB([audit], None)
+    r = await P.proposal_sweep(session_factory=_factory(db))
+    assert r["drafted"] == 1
+
+
+@pytest.mark.asyncio
+async def test_send_proposal_survives_approvals_refresh_failure(monkeypatch):
+    async def _mail(**_kw):
+        return None
+
+    async def _noop(*_a, **_k):
+        return None
+
+    monkeypatch.setattr("app.services.email_digest.send_email", _mail)
+    monkeypatch.setattr(P, "sync_proposal_intravox", _noop)
+    monkeypatch.setattr(P, "refresh_approvals_index", _boom)
+    monkeypatch.setattr(
+        P,
+        "get_settings",
+        lambda: SimpleNamespace(AGENCY_CHECKOUT_URL="", CLOUDLESS_LEADS_WEBHOOK_SECRET=""),
+    )
+    proposal = _proposal(
+        status=AgencyProposalStatus.draft,
+        audit_id=None,
+        espo_lead_id=None,
+        approved_at=None,
+        sent_at=None,
+    )
+    out = await P.send_proposal(_DB(), proposal, approver="admin")
+    assert out["ok"] is True
+    assert proposal.status == AgencyProposalStatus.sent

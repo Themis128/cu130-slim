@@ -421,3 +421,24 @@ class TestEmailDigest:
         r = _report()
         out = await ED.email_digest(r)
         assert "refused" in out.email_error
+
+
+def test_summary_line_clean_path():
+    assert "Everything ran smoothly" in ED._summary_line(_report())
+
+
+def test_smtp_ssl_verify_off_in_production_warns(monkeypatch):
+    _set(monkeypatch, SMTP_SSL_VERIFY=False, APP_ENV="production")
+    smtp = _FakeSMTP()
+    monkeypatch.setattr(ED.smtplib, "SMTP", lambda *a, **kw: smtp)
+    ED.send_email_smtp(subject="s", text_body="t")
+    assert smtp.messages
+
+
+@pytest.mark.asyncio
+async def test_mail_outbound_requires_url_and_token(monkeypatch):
+    _set(monkeypatch)
+    with pytest.raises(RuntimeError, match="mail-outbound"):
+        await ED.send_email_mail_outbound(
+            subject="s", text_body="t", html_body="", to_addrs=["a@x.co"], category="test"
+        )
