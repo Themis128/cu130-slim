@@ -27,7 +27,7 @@ IMAP (omv-ha dovecot, creds `MAIL_TBALTZAKIS_PASSWORD` /
 | `ops_health` | `[SocialAuto] Ops health` | daily ~09:15 |
 | `monetization` | `SocialAuto monetization report` | daily |
 | `promo_scan` | `Free-promo scan` | daily |
-| `linkedin_ads` | `LinkedIn ad report` | daily 10:00 |
+| `linkedin_ads` | `LinkedIn ad report` | **retired 2026-12-06** — BF 2026 campaign completed 2026-12-03, final sent; re-add when a campaign launches |
 | `omv_health` | `[omv]` / pending-config / HEARTBEAT | freshness ≤3d |
 
 When a report is missing past its `due_hour` the script **auto-resends
