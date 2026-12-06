@@ -13,9 +13,7 @@ from app.api import auth
 def test_facebook_client_uses_current_graph_version():
     from app.services.meta_graph import FACEBOOK_GRAPH_VERSION
 
-    assert auth.facebook_client.access_token_endpoint == (
-        f"https://graph.facebook.com/{FACEBOOK_GRAPH_VERSION}/oauth/access_token"
-    )
+    assert auth.facebook_client.access_token_endpoint == (f"https://graph.facebook.com/{FACEBOOK_GRAPH_VERSION}/oauth/access_token")
     assert "/v5.0/" not in auth.facebook_client.access_token_endpoint
 
 

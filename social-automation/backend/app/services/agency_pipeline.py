@@ -451,7 +451,7 @@ def proposal_action_token(proposal_id: uuid.UUID) -> str:
 
 
 def proposal_action_url(proposal_id: uuid.UUID) -> str:
-    return f"{_PROPOSAL_ACTION_BASE}/api/v1/agency/proposals/{proposal_id}" f"/action?token={proposal_action_token(proposal_id)}"
+    return f"{_PROPOSAL_ACTION_BASE}/api/v1/agency/proposals/{proposal_id}/action?token={proposal_action_token(proposal_id)}"
 
 
 def proposal_action_link_alive(proposal: AgencyProposal) -> bool:
@@ -501,8 +501,7 @@ async def sync_proposal_intravox(
     # uid recovery matches on title, so duplicates would cross-bind pages.
     page_title = f"Proposal: {who} — {price} · {str(proposal.id)[:8]}"
     md = (
-        BRAND_MD_HEADER
-        + f"## Proposal — {who}\n\n"
+        BRAND_MD_HEADER + f"## Proposal — {who}\n\n"
         f"**Status:** {status.upper()}\n\n"
         f"**To:** {proposal.recipient_email or 'n/a'}\n\n"
         f"**Subject:** {proposal.subject}\n\n"
@@ -615,7 +614,7 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
                 entry += f" — [review & decide]({proposal_action_url(p.id)})"
             lines.append(entry)
         if overflow:
-            lines.append(f"- _…plus {overflow}+ more open — only the newest 25 link here; " "the rest wait in the agency admin queue._")
+            lines.append(f"- _…plus {overflow}+ more open — only the newest 25 link here; the rest wait in the agency admin queue._")
         decided = list(
             (
                 await db.execute(
@@ -637,7 +636,7 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
                 ts = p.sent_at or p.approved_at or p.updated_at
                 when = ts.strftime("%Y-%m-%d %H:%M UTC") if ts else "—"
                 lines.append(f"- **{who}** — {price} · **{status.upper()}** {when}")
-        lines.append("\n_Decided proposals keep their own page (`Proposal: name`). " "Approve sends the email; Reject archives the draft._")
+        lines.append("\n_Decided proposals keep their own page (`Proposal: name`). Approve sends the email; Reject archives the draft._")
         content = BRAND_MD_HEADER + "\n".join(lines)
         api = f"{base}/apps/intravox/api"
         headers = {"OCS-APIRequest": "true", "Content-Type": "application/json"}

@@ -360,7 +360,7 @@ async def proposal_action_page(
         return HTMLResponse(
             _action_shell(
                 "Proposal",
-                f"<h2>Proposal already { _esc(status) }</h2><p class='muted'>No action needed — it was already decided.</p>",
+                f"<h2>Proposal already {_esc(status)}</h2><p class='muted'>No action needed — it was already decided.</p>",
             )
         )
     if not proposal_action_link_alive(proposal):
@@ -414,14 +414,14 @@ async def proposal_action_decide(
                     f"<h2>Could not send</h2><p>{_esc(str(result.get('error', 'unknown error')))}</p>",
                 )
             )
-        inner = f"<h2>Sent ✅</h2><p>The proposal to <b>{_esc(proposal.recipient_email or '')}</b> " "was emailed. The 14-day clock starts on payment.</p>"
+        inner = f"<h2>Sent ✅</h2><p>The proposal to <b>{_esc(proposal.recipient_email or '')}</b> was emailed. The 14-day clock starts on payment.</p>"
     elif decision == "reject":
         status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
         if status != "draft":
             return HTMLResponse(
                 _action_shell(
                     "Proposal",
-                    f"<h2>Cannot reject</h2><p>Proposal is { _esc(status) }, not draft.</p>",
+                    f"<h2>Cannot reject</h2><p>Proposal is {_esc(status)}, not draft.</p>",
                 )
             )
         proposal.status = AgencyProposalStatus.rejected

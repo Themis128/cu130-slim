@@ -439,6 +439,4 @@ def test_smtp_ssl_verify_off_in_production_warns(monkeypatch):
 async def test_mail_outbound_requires_url_and_token(monkeypatch):
     _set(monkeypatch)
     with pytest.raises(RuntimeError, match="mail-outbound"):
-        await ED.send_email_mail_outbound(
-            subject="s", text_body="t", html_body="", to_addrs=["a@x.co"], category="test"
-        )
+        await ED.send_email_mail_outbound(subject="s", text_body="t", html_body="", to_addrs=["a@x.co"], category="test")
