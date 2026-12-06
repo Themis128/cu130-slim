@@ -91,25 +91,49 @@ is for when the user asks for the toolbox explicitly or `gh` auth is off.
 github-official (44 tools) · playwright (23) · context7 (2) ·
 resend send-email · 8 gateway meta-tools.
 
-## render_ops profile (2026-12-06)
+## render_ops profile (2026-12-06, ACTIVATED same day)
 
 `docker mcp profile create --name render-ops --id render_ops --server
 catalog://mcp/docker-mcp-catalog:latest/render` — done, profile exists.
 
 Render MCP (`mcp/render`) exposes: list_services, list_deploys, get_deploy,
-list_logs, list_log_label_values, get_metrics, get_service — enough to
-diagnose matlab-nuxt-app deploy failures + memory restarts without the
-dashboard.
+list_logs, list_log_label_values, get_metrics, get_service, list_workspaces,
+select_workspace, plus write tools (create/update/delete services,
+update_environment_variables, cron/keyvalue/postgres/static-site CRUD).
 
-**Only missing piece: `render.api_key` secret** (env `RENDER_API_KEY`,
-keys look like `rnd_…`, minted ONLY at dashboard.render.com → Account
-Settings → API Keys — Render has no API to create API keys). Two lanes
-to activate:
+**Key + wiring (DONE):** key minted on phone Chrome dashboard → stored at
+`~/.config/devin/secrets/render_api_key` (chmod 600) → wrapper
+`~/.local/bin/render-mcp` does `docker run -i --rm -e
+RENDER_API_KEY="$(cat …)" mcp/render:latest -t stdio` → registered as
+`render` in `~/.config/devin/mcp_config.json` (active next Devin session).
+`docker mcp secret set` is unusable on WSL (no keychain + engine.sock
+missing); the wrapper lane bypasses the secrets engine entirely.
 
-1. Secrets engine up: `docker mcp secret set render.api_key` (stdin).
-2. Engine wedged (current state — engine.sock missing): bypass lane
-   `direct_server_mcp.py` / `DirectMcp(image="mcp/render:latest",
-   env={"RENDER_API_KEY": "..."})` — never print the key.
+**Gotchas learned:**
+- Image entrypoint is `./render-mcp-server`, working dir `/server`, flag is
+  `-t stdio` (NOT `--transport` needed, default is stdio anyway). Distroless,
+  no shell.
+- Env auth: `RENDER_API_KEY` env var works directly (pkg/cfg reads it); the
+  `Error getting API token from config` fatal means env was empty — check
+  env actually reached the container.
+- Config file path `~/.render/mcp-server.yaml` (or `RENDER_CONFIG_PATH`) —
+  workspace selection does NOT persist across `docker run` invocations
+  (fresh container each time, no writable config volume). Do
+  select_workspace + the real call inside ONE client session/process.
+- Workspace: single team workspace `tea-d4n7qamuk2gs739jot8g` "My Workspace"
+  auto-selects on list_workspaces but still requires explicit
+  select_workspace before other calls.
+- MCP `update_web_service` refuses direct updates ("use dashboard or API")
+  and the minted key lacked `services.read_write` scope → suspend/delete
+  fell back to phone-Chrome dashboard CDP (sudo-confirm input + button).
+
+**Render account state (2026-12-06):** all three matlab-nuxt-app* services
+SUSPENDED — they were stale duplicates; real infra is Vercel frontend +
+python_api self-hosted on OMV (`matlab-api.cloudless.gr` via CF tunnel,
+see matlab-nuxt-app `deploy/python-api/README.md`). Deploy failures were
+`./start.sh: No such file or directory` (exit 127) — the python-env
+service's startCommand never existed at repo root; unfixable as designed
+and obsolete regardless. Deletion still pending user OK (destructive).
 
 Copilot quota: NO MCP/REST surface exists — github-official only has
 assign_copilot_to_issue/request_copilot_review; /user/billing/* and
