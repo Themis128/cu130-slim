@@ -10,10 +10,17 @@ unattended lane left (verified need 2026-11-23).
 Usage:
   ig_backup_codes.py                 # full drive: ensure cloudless.gr active,
                                      # navigate, generate, save codes
-  ig_backup_codes.py --codes-file=F  # custom output (default ~/ig_backup_codes.txt, 0600)
+  ig_backup_codes.py --codes-file=F  # custom output (default ~/ig_backup_codes.enc)
+  ig_backup_codes.py --decrypt [F]   # decrypt the enc file to STDOUT (ephemeral
+                                     # use only — never redirect to a plaintext file)
 
-Codes are written to the file AND stored via cred_set.py META_BACKUP_CODES
-(JSON list) — never printed to stdout (only count).
+Codes are stored via cred_set.py META_BACKUP_CODES (JSON list) — canonical
+lane — and written to the output file ENCRYPTED (openssl aes-256-cbc pbkdf2,
+passphrase = RESTIC_CONFIG_BACKUP_PASSWORD read from .env at runtime —
+never written to disk, never in argv). Plaintext-at-rest backup codes are
+forbidden everywhere (user directive 2026-12-06). If the passphrase is
+unavailable, NO file is written — store-only with a warning. Never printed
+to stdout (only count), except the explicit --decrypt mode.
 
 Requires: phone unlocked, not covered, IG installed; reuses
 ig_acct_drive.py primitives (same ADB/wireless config).
@@ -33,7 +40,64 @@ import ig_acct_drive as D  # noqa: E402
 
 CRED_SET = os.path.expanduser(
     "~/cu130-slim/.devin/skills/platform-cred-store-ops/scripts/cred_set.py")
-OUT = os.path.expanduser("~/ig_backup_codes.txt")
+OUT = os.path.expanduser("~/ig_backup_codes.enc")
+ENV_FILE = os.path.expanduser("~/cu130-slim/.env")
+
+
+def enc_passphrase():
+    """RESTIC_CONFIG_BACKUP_PASSWORD from .env — fleet encryption secret.
+    Returns None if unavailable (caller must then skip file output)."""
+    try:
+        with open(ENV_FILE) as f:
+            for line in f:
+                if line.startswith("RESTIC_CONFIG_BACKUP_PASSWORD="):
+                    return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return None
+
+
+def write_encrypted(path, plaintext):
+    """openssl aes-256-cbc pbkdf2 encrypted-at-rest write. Passphrase goes
+    via a child-only env var (openssl -pass env:) — never argv, never disk.
+    Returns True on success, False (with warning) if no passphrase."""
+    pw = enc_passphrase()
+    if not pw:
+        print("WARN: RESTIC_CONFIG_BACKUP_PASSWORD not in .env — "
+              "skipping file output (store-only). Plaintext fallback is "
+              "FORBIDDEN (directive 2026-12-06).")
+        return False
+    env = dict(os.environ)
+    env["_IGBK_PW"] = pw
+    p = subprocess.run(
+        ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "210000",
+         "-salt", "-out", path, "-pass", "env:_IGBK_PW"],
+        input=plaintext, text=True, capture_output=True, timeout=30, env=env)
+    env.pop("_IGBK_PW", None)
+    if p.returncode != 0:
+        print("openssl enc failed:", p.stderr[-200:])
+        return False
+    os.chmod(path, 0o600)
+    return True
+
+
+def decrypt_file(path):
+    """Ephemeral decrypt to stdout — for interactive use only."""
+    pw = enc_passphrase()
+    if not pw:
+        print("no passphrase in .env", file=sys.stderr)
+        return 1
+    env = dict(os.environ)
+    env["_IGBK_PW"] = pw
+    p = subprocess.run(
+        ["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2", "-iter", "210000",
+         "-in", path, "-pass", "env:_IGBK_PW"],
+        capture_output=True, text=True, timeout=30, env=env)
+    if p.returncode != 0:
+        print("decrypt failed:", p.stderr[-200:], file=sys.stderr)
+        return 1
+    sys.stdout.write(p.stdout)
+    return 0
 
 # Ordered tap-path from the profile ☰ menu to the backup-codes screen.
 PATH = [
@@ -126,7 +190,13 @@ def store_codes(codes):
 
 def main():
     global OUT
-    for a in sys.argv[1:]:
+    args = sys.argv[1:]
+    if "--decrypt" in args:
+        idx = args.index("--decrypt")
+        path = args[idx + 1] if idx + 1 < len(args) and not args[idx + 1].startswith("--") else OUT
+        path = os.path.expanduser(path)
+        return decrypt_file(path)
+    for a in args:
         if a.startswith("--codes-file="):
             OUT = a.split("=", 1)[1]
     dev = D.pick_device()
@@ -157,11 +227,17 @@ def main():
         codes, text = extract_codes(dev)
     print(f"codes found: {len(codes)}")
     if codes:
-        with open(OUT, "w") as f:
-            f.write("\n".join(codes) + "\n")
-        os.chmod(OUT, 0o600)
-        print(f"wrote {OUT} (0600)")
+        if write_encrypted(OUT, "\n".join(codes) + "\n"):
+            print(f"wrote {OUT} (0600, encrypted)")
         store_codes(codes)
+        # Legacy plaintext artifact from pre-directive runs must not linger.
+        legacy = os.path.expanduser("~/ig_backup_codes.txt")
+        if os.path.exists(legacy):
+            try:
+                os.remove(legacy)
+                print("removed legacy plaintext ~/ig_backup_codes.txt")
+            except OSError:
+                pass
         return 0
     print("--- screen text tail:", text[-500:])
     return 6
