@@ -35,6 +35,8 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
+import urllib.request
 
 REPO = os.path.expanduser("~/cu130-slim")
 sys.path.insert(0, os.path.join(
@@ -135,7 +137,26 @@ def open_dm(to_user: str) -> bool:
     return False
 
 
+def shorten(url: str) -> str:
+    """IG only unfurls DM links that resolve to a preview card; raw
+    instagram.com/oauth URLs stayed plain text (verified 2026-12-06).
+    is.gd produces a card AND its interstitial adds one tap — handled
+    in drive(). Falls back to the raw URL on any failure."""
+    try:
+        api = ("https://is.gd/create.php?format=simple&url="
+               + urllib.parse.quote(url, safe=""))
+        with urllib.request.urlopen(api, timeout=10) as r:
+            short = r.read().decode().strip()
+        if short.startswith("http"):
+            return short
+    except Exception as exc:
+        print(f"is.gd shorten failed ({exc}); sending raw URL",
+              file=sys.stderr)
+    return url
+
+
 def drive(url: str, to_user: str, timeout_s: int = 180) -> int:
+    send_url = shorten(url)
     if not open_dm(to_user):
         print("could not open DM composer", file=sys.stderr)
         return 2
@@ -147,7 +168,7 @@ def drive(url: str, to_user: str, timeout_s: int = 180) -> int:
         return 2
     tap(*c)
     time.sleep(1)
-    type_text(url)
+    type_text(send_url)
     time.sleep(3)
 
     xml = dump()
@@ -160,7 +181,8 @@ def drive(url: str, to_user: str, timeout_s: int = 180) -> int:
 
     # tap the sent link's preview card (opens in-app browser)
     xml = dump()
-    c = (find(xml, "link_preview") or find(xml, "l.instagram.com")
+    c = (find(xml, "Shortened URL") or find(xml, "is.gd")
+         or find(xml, "link_preview") or find(xml, "l.instagram.com")
          or find(xml, "Instagram"))
     if not c:
         print("link preview not found", file=sys.stderr)
@@ -172,6 +194,14 @@ def drive(url: str, to_user: str, timeout_s: int = 180) -> int:
     allowed = False
     while time.time() < deadline:
         xml = dump()
+        # is.gd interstitial: "The link you followed has been shortened"
+        # with the destination as one big clickable node.
+        if screen_has(xml, "has been shortened", "full original link"):
+            c = find(xml, "oauth") or find(xml, "instagram.com")
+            if c:
+                tap(*c)
+                time.sleep(6)
+                continue
         hit = screen_has(xml, "leaving messaging", "Continue")
         if hit == "leaving messaging" or (
                 hit == "Continue" and "Allow" not in xml):
