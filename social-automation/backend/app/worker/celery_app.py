@@ -53,6 +53,7 @@ celery_app = Celery(
         "app.worker.tasks.instagram_session_check",
         "app.worker.tasks.facebook_token_check",
         "app.worker.tasks.account_status_reconcile",
+        "app.worker.tasks.leads_crm_reconcile",
         "app.worker.tasks.publish_verify",
         "app.worker.tasks.report_videos",
         "app.worker.tasks.linkedin_session_check",
@@ -530,6 +531,12 @@ celery_app.conf.update(
         "account-status-reconcile": {
             "task": "app.worker.tasks.account_status_reconcile.reconcile_account_status",
             "schedule": crontab(minute=40, hour="*/6"),
+        },
+        # Lead→CRM write-back reconciliation — heals espocrm_lead_id drift
+        # (the 'In CRM' funnel metric) left by lost fire-and-forget webhooks.
+        "leads-crm-reconcile": {
+            "task": "app.worker.tasks.leads_crm_reconcile.reconcile_leads_crm",
+            "schedule": crontab(minute=50, hour="*/6"),
         },
         # Engagement-gate auto-approve — AUTONOMY_LEVEL dial (2=safe, 3=full).
         "engagement-autoapprove": {

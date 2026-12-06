@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -91,13 +92,34 @@ def is_reserved_email_domain(email: str) -> bool:
 
 
 def coerce_company_size(value: str | None) -> LeadCompanySize | None:
+    """Coerce free-text company-size answers into the canonical buckets.
+
+    Exact enum matches win first. LinkedIn lead-gen forms use their own
+    predefined ranges ("1", "2-10", "11-50", "51-200", "201-500",
+    "501-1,000", "1,001-5,000", "5,001-10,000", "10,001+") — map them by
+    the bucket that holds the answer's lower bound.
+    """
     if not value:
         return None
     v = value.strip()
     for item in LeadCompanySize:
         if v == item.value:
             return item
-    return None
+    m = re.match(r"(\d[\d,]*)", v)
+    if not m:
+        return None
+    n = int(m.group(1).replace(",", ""))
+    if n <= 1:
+        return LeadCompanySize.solo
+    if n <= 5:
+        return LeadCompanySize.s_2_5
+    if n <= 20:
+        return LeadCompanySize.s_6_20
+    if n <= 50:
+        return LeadCompanySize.s_21_50
+    if n < 200:
+        return LeadCompanySize.s_51_200
+    return LeadCompanySize.s_200_plus
 
 
 def coerce_interest(value: str | None) -> LeadInterest | None:
@@ -159,7 +181,16 @@ async def _post_cloudless_leads_webhook(payload: dict[str, Any]) -> None:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(webhook_url, json=payload, headers=headers)
     except Exception:
-        logger.debug("Cloudless leads webhook POST failed (non-fatal) url=%s", webhook_url, exc_info=True)
+        logger.warning("Cloudless leads webhook POST failed url=%s — write-back lost, reconcile sweep will retry", webhook_url, exc_info=True)
+        return
+
+    if resp.status_code >= 400:
+        logger.warning(
+            "Cloudless leads webhook returned %s url=%s body=%s — write-back lost, reconcile sweep will retry",
+            resp.status_code,
+            webhook_url,
+            resp.text[:200],
+        )
         return
 
     # Persist the returned EspoCRM lead id — datalake exports count a lead as
