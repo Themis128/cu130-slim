@@ -6467,27 +6467,38 @@ Session note (automated PR sweeper):
   scripts /tmp/igchain2.py), then mint_authorize.sh threads/instagram2
   consent in the same session.
 
-### Meta lanes verified + tombstone classification live (2026-12-06, late session)
-- `threads cloudless.gr` row `1071dcd5` is CORRECTLY revoked — the @cloudless.gr
-  Threads profile was deleted on Meta's side (threads.com 404s even logged in);
-  do not re-mint. Brand Threads presence posts through `threads t_baltzakis`
-  (row `471c8cee`, linked to the cloudless.gr IG, token valid to 2027-02-04).
-- Dual `instagram cloudless.gr` active rows are the DESIGNED two-lane topology,
-  not a dup-bind: `4f8be548` = business_login lane (FB-issued never-expiring
-  user token, reaches IG business acct `17841436821573754`→@cloudless.gr via
-  graph.facebook.com — canonical publish lane); `38ddbd44` = ig-login lane
-  (graph.instagram.com, exp 2027-02-04). Publish targeting is safe.
-- `tiktok cloudless.gr` `dcda73fb` revoked 2026-11-11 = old/different account
-  (`-000lqpsmrEy`); the live "Cloudless | Managed Cloud" row `ab439e1e`
-  validates (stored token_expires_at is stale — probe, don't trust the clock).
-- Zombie row `c1c44274` (t_baltzakis IG object under FB-scoped id
-  `17841463022505300`) was retired by reconcile but still probed UNDERSTATED
-  because the dup-bind remap keys on account_id equality and the active
-  sibling `7155c5fd` carries the ig-login id `2960428211253509`. Master's
-  merged #3104 rule (`retired_at` → SUPERSEDED) covers it — synced into the
-  running container: **15 MATCH + 2 SUPERSEDED, exit 0**. The image rebuild
-  carries it permanently.
-- Meta password rotated today — `cred_audit.py` verified: 32 keys, 0 diverged.
-  Rotation explains the all-login-wall bridge state + revoked-session wave.
-- Remaining owner-console gate: issue #785 `leads_retrieval` App Review
-  (screencast + submission — human-only). All other Meta surfaces green.
+## 2026-12-06 — leftovers sweep part 2 (corrections + closures)
+
+- **CORRECTION to the earlier entry**: Threads `cloudless.gr` `1071dcd5`
+  is NOT a re-mint gate — per phone-web-auth-ops Lane-3 "RESOLVED" note,
+  the @cloudless.gr Threads profile was deleted platform-side (threads.com
+  404s); the brand IG links to @t_baltzakis Threads (row 471c8cee, active).
+  Row tombstoned `retired_at` — session-healer count stays 0. The IG-app
+  / Threads-app "cloudless.gr" labels are the linked-IG identity, not a
+  separate Threads profile. Web threads.com has no profile switcher.
+- **Threads SSO bridge mechanics verified on desktop CDP** (:9229,
+  IG session ds_user_id=36910035385): threads.com/login → "Use your
+  Instagram account" → "Continue with Instagram" → IG picker; the
+  cloudless.gr picker card still routes through
+  facebook.com/login/device-based/oidc → Meta-side "something went wrong"
+  (unchanged since the 12-05 note). "Use another profile" → credential
+  form accepts the 8-char IG-native password but scripted submits hit
+  auth_platform/recaptcha (documented wall, ~1/hr throttle — don't fight).
+- **X user-context OAuth self-healed** — `x_tool.py me` returns
+  @TBaltzakis id=2046380838477041664; the 401 was a transient expiry and
+  the refresh flow converged. x-oauth-wire not needed.
+- **linkedin-adlib-watch verified live** — direct run_watch(): seeded 7
+  watches, +250 ad-intel rows; remaining watches 429 (LinkedIn FINDER
+  per-minute throttle) — converge on the weekly Mon-09:00 beat.
+- **Contract items confirmed on master**: kakkava mount (standalone
+  compose L210), funnel-audit artifact (#2960), newsletter-subs
+  `_audit_row`, demand_driven/pending_sql in workforce_audit — all landed.
+- **Proposal drafts triaged**: rejected achristopoulos@me.com +
+  bazioni@otenet.gr (garbage-domain audits — audited the email-provider
+  domain, not the lead's site). Remaining draft: contact@iordanakeion.gr
+  (Dimitrios Iordanakis, site verified 200) — REAL human gate: owner
+  approve/send decision.
+- **PR states**: #3095 merged; #3108 rebuilt as #3110 (auto-merge armed,
+  full file set carried); #3106 BLOCKED on CI (env bump, advisory).
+- **Engagement lanes by design**: 82 pending_human_gate (Slack approval /
+  TTL-expire), 86 failed = rate_limited retries + ui_like drift — normal.
