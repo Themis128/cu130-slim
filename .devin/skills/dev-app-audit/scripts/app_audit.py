@@ -37,7 +37,7 @@ BAD = ("401", "revoked", "expired", "not_verified", "unauthorized", "fail")
 
 
 def run(name: str, cmd: list[str]) -> tuple[str, str]:
-    full = [DOCKER, "compose", "exec", "-T", "social-api", *cmd]
+    full = [DOCKER, "exec", "social-api", *cmd]
     try:
         r = subprocess.run(
             full, capture_output=True, text=True, timeout=90, cwd=REPO_ROOT
