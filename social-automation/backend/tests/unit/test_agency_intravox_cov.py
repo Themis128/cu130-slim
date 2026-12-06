@@ -233,6 +233,24 @@ async def test_intravox_sync_returns_when_no_uid(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_intravox_sync_recovers_uid_by_title(monkeypatch):
+    _nextcloud_settings(monkeypatch)
+    page = {"uniqueId": "old-1", "layout": {"rows": [{"widgets": [{"type": "text", "content": "x"}]}]}}
+    fake = _http(
+        monkeypatch,
+        posts=[_Resp(409), _Resp(409)],  # both parents reject — page exists already
+        gets=[
+            _Resp(200, [{"uniqueId": "old-1", "title": "Proposal: Client Co — €800–€1200"}]),
+            _Resp(200, page),
+        ],
+    )
+    proposal = _proposal()
+    await P.sync_proposal_intravox(proposal)
+    assert fake.puts and fake.puts[0][0].endswith("/pages/old-1")
+    assert proposal.meta_data["intravox_page_uid"] == "old-1"
+
+
+@pytest.mark.asyncio
 async def test_intravox_sync_uses_stored_uid_and_decided_state(monkeypatch):
     _nextcloud_settings(monkeypatch)
     page = {"uniqueId": "uid-9", "layout": {"rows": [{"widgets": [{"type": "other"}]}]}}
@@ -306,7 +324,7 @@ async def test_approvals_index_creates_page_when_missing(monkeypatch):
     _nextcloud_settings(monkeypatch)
     fake = _http(
         monkeypatch,
-        gets=[_Resp(404), _Resp(200, {"uniqueId": "idx-2", "layout": {"rows": []}})],
+        gets=[_Resp(404), _Resp(200, []), _Resp(200, {"uniqueId": "idx-2", "layout": {"rows": []}})],
         posts=[_Resp(201, {"uniqueId": "idx-2"})],
     )
     await P.refresh_approvals_index(_DB([]))
@@ -317,9 +335,37 @@ async def test_approvals_index_creates_page_when_missing(monkeypatch):
 @pytest.mark.asyncio
 async def test_approvals_index_returns_when_no_uid(monkeypatch):
     _nextcloud_settings(monkeypatch)
-    fake = _http(monkeypatch, gets=[_Resp(404)], posts=[_Resp(500)])
+    fake = _http(monkeypatch, gets=[_Resp(404), _Resp(404)], posts=[_Resp(500)])
     await P.refresh_approvals_index(_DB([]))
     assert not fake.puts
+
+
+@pytest.mark.asyncio
+async def test_approvals_index_recovers_uid_by_title(monkeypatch):
+    _nextcloud_settings(monkeypatch)
+    page = {"uniqueId": "idx-9", "layout": {"rows": [{"widgets": [{"type": "text", "content": "old"}]}]}}
+    fake = _http(
+        monkeypatch,
+        gets=[
+            _Resp(404),  # slug lookup misses — reads resolve uniqueId only
+            _Resp(200, [{"uniqueId": "idx-9", "title": "Proposal Approvals"}]),
+            _Resp(200, page),
+        ],
+    )
+    await P.refresh_approvals_index(_DB([]))
+    assert not fake.posts  # no duplicate create — uid recovered from the list
+    assert fake.puts and fake.puts[0][0].endswith("/pages/idx-9")
+
+
+@pytest.mark.asyncio
+async def test_approvals_index_flags_overflow(monkeypatch):
+    _nextcloud_settings(monkeypatch)
+    page = {"uniqueId": "i", "layout": {"rows": [{"widgets": [{"type": "text", "content": "x"}]}]}}
+    fake = _http(monkeypatch, gets=[_Resp(200, {"uniqueId": "i"}), _Resp(200, page)])
+    props = [_proposal() for _ in range(26)]
+    await P.refresh_approvals_index(_DB(props))
+    content = fake.puts[0][1]["layout"]["rows"][0]["widgets"][0]["content"]
+    assert "more open" in content and "newest 25" in content
 
 
 @pytest.mark.asyncio
@@ -398,7 +444,7 @@ async def test_action_page_renders_confirm_for_draft():
 async def test_action_decide_rejects_bad_decision():
     prop = _proposal()
     with pytest.raises(HTTPException) as ei:
-        await API.proposal_action_decide(prop.id, decision="maybe", token=P.proposal_action_token(prop.id), db=_DB(get_map={prop.id: prop}))
+        await API.proposal_action_decide(prop.id, decision="maybe", token=P.proposal_action_token(prop.id), db=_DB(prop))
     assert ei.value.status_code == 400
 
 
@@ -406,7 +452,7 @@ async def test_action_decide_rejects_bad_decision():
 async def test_action_decide_404_for_unknown():
     pid = uuid.uuid4()
     with pytest.raises(HTTPException) as ei:
-        await API.proposal_action_decide(pid, decision="approve", token=P.proposal_action_token(pid), db=_DB())
+        await API.proposal_action_decide(pid, decision="approve", token=P.proposal_action_token(pid), db=_DB(None))
     assert ei.value.status_code == 404
 
 
@@ -420,7 +466,7 @@ async def test_action_decide_approve_sends(monkeypatch):
 
     monkeypatch.setattr(API, "send_proposal", _send)
     prop = _proposal()
-    res = await API.proposal_action_decide(prop.id, decision="approve", token=P.proposal_action_token(prop.id), db=_DB(get_map={prop.id: prop}))
+    res = await API.proposal_action_decide(prop.id, decision="approve", token=P.proposal_action_token(prop.id), db=_DB(prop))
     assert "Sent" in res.body.decode() and seen["approver"] == "intravox-link"
 
 
@@ -431,7 +477,7 @@ async def test_action_decide_approve_send_failure(monkeypatch):
 
     monkeypatch.setattr(API, "send_proposal", _send)
     prop = _proposal()
-    res = await API.proposal_action_decide(prop.id, decision="approve", token=P.proposal_action_token(prop.id), db=_DB(get_map={prop.id: prop}))
+    res = await API.proposal_action_decide(prop.id, decision="approve", token=P.proposal_action_token(prop.id), db=_DB(prop))
     assert "Could not send" in res.body.decode() and "smtp down" in res.body.decode()
 
 
@@ -448,7 +494,7 @@ async def test_action_decide_reject_marks_and_syncs(monkeypatch):
     monkeypatch.setattr(API, "sync_proposal_intravox", _sync)
     monkeypatch.setattr(API, "refresh_approvals_index", _refresh)
     prop = _proposal()
-    db = _DB(get_map={prop.id: prop})
+    db = _DB(prop)
     res = await API.proposal_action_decide(prop.id, decision="reject", token=P.proposal_action_token(prop.id), db=db)
     assert prop.status == AgencyProposalStatus.rejected
     assert prop.meta_data["rejected_by"] == "intravox-link"
@@ -459,7 +505,7 @@ async def test_action_decide_reject_marks_and_syncs(monkeypatch):
 @pytest.mark.asyncio
 async def test_action_decide_reject_non_draft_conflict():
     prop = _proposal(status=AgencyProposalStatus.sent)
-    res = await API.proposal_action_decide(prop.id, decision="reject", token=P.proposal_action_token(prop.id), db=_DB(get_map={prop.id: prop}))
+    res = await API.proposal_action_decide(prop.id, decision="reject", token=P.proposal_action_token(prop.id), db=_DB(prop))
     assert "Cannot reject" in res.body.decode()
 
 
@@ -471,7 +517,7 @@ async def test_action_decide_reject_survives_advisory_failures(monkeypatch):
     monkeypatch.setattr(API, "sync_proposal_intravox", _boom)
     monkeypatch.setattr(API, "refresh_approvals_index", _boom)
     prop = _proposal()
-    db = _DB(get_map={prop.id: prop})
+    db = _DB(prop)
     res = await API.proposal_action_decide(prop.id, decision="reject", token=P.proposal_action_token(prop.id), db=db)
     assert prop.status == AgencyProposalStatus.rejected and "Rejected" in res.body.decode()
 

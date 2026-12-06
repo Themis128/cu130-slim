@@ -57,8 +57,9 @@ async def _team_audit(db: AsyncSession, team_id: uuid.UUID, audit_id: uuid.UUID)
     return row
 
 
-async def _team_proposal(db: AsyncSession, team_id: uuid.UUID, proposal_id: uuid.UUID) -> AgencyProposal:
-    row = (await db.execute(select(AgencyProposal).where(AgencyProposal.id == proposal_id, AgencyProposal.team_id == team_id))).scalar_one_or_none()
+async def _team_proposal(db: AsyncSession, team_id: uuid.UUID, proposal_id: uuid.UUID, *, for_update: bool = False) -> AgencyProposal:
+    q = select(AgencyProposal).where(AgencyProposal.id == proposal_id, AgencyProposal.team_id == team_id)
+    row = (await db.execute(q.with_for_update() if for_update else q)).scalar_one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Proposal not found")
     return row
@@ -262,7 +263,7 @@ async def approve_proposal(
 ):
     """Approve = send. This is the only path that emails a proposal."""
     team_id = await _team_id(db, current_user)
-    proposal = await _team_proposal(db, team_id, proposal_id)
+    proposal = await _team_proposal(db, team_id, proposal_id, for_update=True)
     result = await send_proposal(db, proposal, approver=str(current_user.email))
     if not result.get("ok"):
         raise HTTPException(status_code=409, detail=result.get("error", "cannot send"))
@@ -276,7 +277,7 @@ async def reject_proposal(
     db: AsyncSession = Depends(get_db),
 ):
     team_id = await _team_id(db, current_user)
-    proposal = await _team_proposal(db, team_id, proposal_id)
+    proposal = await _team_proposal(db, team_id, proposal_id, for_update=True)
     if proposal.status != AgencyProposalStatus.draft:
         raise HTTPException(status_code=409, detail=f"proposal is {proposal.status}, not draft")
     proposal.status = AgencyProposalStatus.rejected
@@ -348,11 +349,7 @@ async def proposal_action_page(
                 f"<h2>Proposal already { _esc(status) }</h2><p class='muted'>No action needed — it was already decided.</p>",
             )
         )
-    price = (
-        f"€{proposal.price_low_eur}–€{proposal.price_high_eur}"
-        if proposal.price_low_eur and proposal.price_high_eur
-        else "custom scope"
-    )
+    price = f"€{proposal.price_low_eur}–€{proposal.price_high_eur}" if proposal.price_low_eur and proposal.price_high_eur else "custom scope"
     preview = (proposal.body_md or "")[:1800]
     inner = (
         f"<h2>Proposal: {_esc(proposal.recipient_name or proposal.recipient_email or 'lead')}</h2>"
@@ -378,7 +375,9 @@ async def proposal_action_decide(
 ):
     """Execute the token-gated decision. Approve = send (same as admin path)."""
     _verify_action_token(proposal_id, token)
-    proposal = await db.get(AgencyProposal, proposal_id)
+    # Lock the row so a racing decide (admin route or a second link click)
+    # serializes instead of double-sending / conflicting decisions.
+    proposal = (await db.execute(select(AgencyProposal).where(AgencyProposal.id == proposal_id).with_for_update())).scalar_one_or_none()
     if not proposal:
         raise HTTPException(status_code=404, detail="proposal not found")
     if decision == "approve":
@@ -390,10 +389,7 @@ async def proposal_action_decide(
                     f"<h2>Could not send</h2><p>{_esc(str(result.get('error', 'unknown error')))}</p>",
                 )
             )
-        inner = (
-            f"<h2>Sent ✅</h2><p>The proposal to <b>{_esc(proposal.recipient_email or '')}</b> "
-            "was emailed. The 14-day clock starts on payment.</p>"
-        )
+        inner = f"<h2>Sent ✅</h2><p>The proposal to <b>{_esc(proposal.recipient_email or '')}</b> " "was emailed. The 14-day clock starts on payment.</p>"
     elif decision == "reject":
         status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
         if status != "draft":

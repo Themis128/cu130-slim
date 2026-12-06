@@ -440,10 +440,7 @@ def proposal_action_token(proposal_id: uuid.UUID) -> str:
 
 
 def proposal_action_url(proposal_id: uuid.UUID) -> str:
-    return (
-        f"{_PROPOSAL_ACTION_BASE}/api/v1/agency/proposals/{proposal_id}"
-        f"/action?token={proposal_action_token(proposal_id)}"
-    )
+    return f"{_PROPOSAL_ACTION_BASE}/api/v1/agency/proposals/{proposal_id}" f"/action?token={proposal_action_token(proposal_id)}"
 
 
 async def sync_proposal_intravox(
@@ -470,11 +467,7 @@ async def sync_proposal_intravox(
     if not (base and user and pw):
         return
     who = proposal.recipient_name or proposal.recipient_email or "lead"
-    price = (
-        f"€{proposal.price_low_eur}–€{proposal.price_high_eur}"
-        if proposal.price_low_eur and proposal.price_high_eur
-        else "custom scope"
-    )
+    price = f"€{proposal.price_low_eur}–€{proposal.price_high_eur}" if proposal.price_low_eur and proposal.price_high_eur else "custom scope"
     status = proposal.status.value if hasattr(proposal.status, "value") else str(proposal.status)
     pid = f"proposal-{str(proposal.id)[:8]}"
     md = (
@@ -515,6 +508,15 @@ async def sync_proposal_intravox(
                     if uid:
                         break
             if not uid:
+                # Reads resolve uniqueId, not the creation slug — the page may
+                # already exist under a uid the meta never captured. Recover
+                # it by the deterministic title before giving up.
+                items = (await c.get(f"{api}/pages?path=en")).json()
+                if isinstance(items, dict):
+                    items = items.get("pages", items.get("items", []))
+                title = f"Proposal: {who} — {price}"
+                uid = next((it.get("uniqueId") for it in items if it.get("title") == title), None)
+            if not uid:
                 return  # page exists already or denied
             r2 = await c.get(f"{api}/pages/{uid}")
             pg = r2.json()
@@ -525,9 +527,7 @@ async def sync_proposal_intravox(
             else:
                 if not rows:
                     rows.append({"columns": 1, "widgets": []})
-                rows[0].setdefault("widgets", []).append(
-                    {"type": "text", "column": 1, "order": len(rows[0].get("widgets", [])) + 1, "content": md}
-                )
+                rows[0].setdefault("widgets", []).append({"type": "text", "column": 1, "order": len(rows[0].get("widgets", [])) + 1, "content": md})
             await c.put(f"{api}/pages/{uid}", json=pg)
             meta = dict(proposal.meta_data or {})
             if meta.get("intravox_page_uid") != uid:
@@ -538,6 +538,7 @@ async def sync_proposal_intravox(
 
 
 _APPROVALS_INDEX_PAGE_ID = "approvals-index"
+_APPROVALS_INDEX_TITLE = "Proposal Approvals"
 
 
 async def refresh_approvals_index(db: AsyncSession) -> None:
@@ -558,50 +559,53 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
         pw = s.NEXTCLOUD_APP_PASSWORD or os.environ.get("NEXTCLOUD_APP_PASSWORD", "")
         if not (base and user and pw):
             return
-        proposals = (
+        open_props = list(
             (
                 await db.execute(
                     select(AgencyProposal)
                     .where(AgencyProposal.status.in_([AgencyProposalStatus.draft, AgencyProposalStatus.approved]))
                     .order_by(AgencyProposal.created_at.desc())
-                    .limit(25)
+                    .limit(26)
                 )
             )
             .scalars()
             .all()
         )
+        proposals, overflow = open_props[:25], len(open_props) - 25
         lines = ["## Proposal approvals\n"]
         if not proposals:
             lines.append("_No proposals waiting for a decision._")
         for p in proposals:
             who = p.recipient_name or p.recipient_email or "lead"
-            price = (
-                f"€{p.price_low_eur}–€{p.price_high_eur}"
-                if p.price_low_eur and p.price_high_eur
-                else "custom scope"
-            )
+            price = f"€{p.price_low_eur}–€{p.price_high_eur}" if p.price_low_eur and p.price_high_eur else "custom scope"
             status = p.status.value if hasattr(p.status, "value") else str(p.status)
             entry = f"- **{who}** — {price} · {status} · {p.subject}"
             if status in ("draft", "approved"):
                 entry += f" — [review & decide]({proposal_action_url(p.id)})"
             lines.append(entry)
-        lines.append(
-            "\n_Decided proposals keep their own page (`Proposal: <name>`). "
-            "Approve sends the email; Reject archives the draft._"
-        )
+        if overflow:
+            lines.append(f"- _…plus {overflow}+ more open — only the newest 25 link here; " "the rest wait in the agency admin queue._")
+        lines.append("\n_Decided proposals keep their own page (`Proposal: <name>`). " "Approve sends the email; Reject archives the draft._")
         content = "\n".join(lines)
         api = f"{base}/apps/intravox/api"
         headers = {"OCS-APIRequest": "true", "Content-Type": "application/json"}
         async with httpx.AsyncClient(auth=(user, pw), headers=headers, timeout=30.0) as c:
             r = await c.get(f"{api}/pages/{_APPROVALS_INDEX_PAGE_ID}")
-            if r.status_code == 200:
-                uid = r.json().get("uniqueId")
-            else:
+            uid = r.json().get("uniqueId") if r.status_code == 200 else None
+            if not uid:
+                # GET resolves uniqueId, not the creation slug — recover the
+                # uid by title before re-creating, or every refresh after the
+                # first wedges on the duplicate-create rejection.
+                items = (await c.get(f"{api}/pages?path=en")).json()
+                if isinstance(items, dict):
+                    items = items.get("pages", items.get("items", []))
+                uid = next((it.get("uniqueId") for it in items if it.get("title") == _APPROVALS_INDEX_TITLE), None)
+            if not uid:
                 r = await c.post(
                     f"{api}/pages",
                     json={
                         "id": _APPROVALS_INDEX_PAGE_ID,
-                        "title": "Proposal Approvals",
+                        "title": _APPROVALS_INDEX_TITLE,
                         "language": "en",
                         "parentPath": "en",
                     },
@@ -913,12 +917,8 @@ async def send_proposal(db: AsyncSession, proposal: AgencyProposal, *, approver:
         md["payment_url"] = pay_url
     proposal.meta_data = md
     try:
-        audit = (
-            await db.execute(select(AgencyAudit).where(AgencyAudit.id == proposal.audit_id).limit(1))
-        ).scalar_one_or_none() if proposal.audit_id else None
-        await sync_proposal_intravox(
-            proposal, audit, note=f"Sent by {approver} — payment link included" if pay_url else f"Sent by {approver}"
-        )
+        audit = (await db.execute(select(AgencyAudit).where(AgencyAudit.id == proposal.audit_id).limit(1))).scalar_one_or_none() if proposal.audit_id else None
+        await sync_proposal_intravox(proposal, audit, note=f"Sent by {approver} — payment link included" if pay_url else f"Sent by {approver}")
     except Exception:  # noqa: BLE001 — IntraVox is advisory, never blocks the send
         logger.exception("proposal intravox sync failed")
     await db.commit()
