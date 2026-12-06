@@ -596,6 +596,27 @@ async def refresh_approvals_index(db: AsyncSession) -> None:
             lines.append(entry)
         if overflow:
             lines.append(f"- _…plus {overflow}+ more open — only the newest 25 link here; " "the rest wait in the agency admin queue._")
+        decided = list(
+            (
+                await db.execute(
+                    select(AgencyProposal)
+                    .where(AgencyProposal.status.in_([AgencyProposalStatus.sent, AgencyProposalStatus.rejected]))
+                    .order_by(AgencyProposal.updated_at.desc())
+                    .limit(15)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if decided:
+            lines.append("\n## Recent decisions\n")
+            for p in decided:
+                who = p.recipient_name or p.recipient_email or "lead"
+                price = f"€{p.price_low_eur}–€{p.price_high_eur}" if p.price_low_eur and p.price_high_eur else "custom scope"
+                status = p.status.value if hasattr(p.status, "value") else str(p.status)
+                ts = p.sent_at or p.approved_at or p.updated_at
+                when = ts.strftime("%Y-%m-%d %H:%M UTC") if ts else "—"
+                lines.append(f"- **{who}** — {price} · **{status.upper()}** {when}")
         lines.append("\n_Decided proposals keep their own page (`Proposal: name`). " "Approve sends the email; Reject archives the draft._")
         content = BRAND_MD_HEADER + "\n".join(lines)
         api = f"{base}/apps/intravox/api"
