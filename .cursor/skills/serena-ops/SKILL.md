@@ -74,19 +74,25 @@ check out and reset. When Serena results disagree with what you committed,
 **pushed branches and worktrees are truth**, not the index view. Do your own
 work in a dedicated worktree (`~/cu130-slim-wt-*`).
 
-## Lane discipline + activation contention (verified 2026-12-06)
+## Lane discipline + multi-session reality (verified 2026-12-06/07)
 
-**The MCP server is single-active-project and shared across every agent
-lane on this host.** Other sessions steal activation mid-flight — observed
-twice inside one editing session, once between `activate_project` and the
-very next edit in the same batch. Defensive pattern:
+**The server upgraded to multi-session late 2026-12-06** — every tool now
+takes a `session` id from `initial_instructions`. What is safe vs unsafe:
 
-- Batch `activate_project` + the dependent reads/edits in ONE tool-call
-  block — they execute in order, minimizing the steal window.
-- On `No active project` or wrong-path errors (a stolen activation resolves
-  your relative paths against the thief's project — observed:
-  `/tmp/prfix-monet/...`): re-activate and retry; never assume the file
-  itself is missing.
+- **Memory tools (`read_memory`/`write_memory`) are session-scoped and
+  SAFE** — writes land in your session's project memory store no matter
+  what other lanes activate (verified on disk).
+- **File tools (`replace_content`, `create_text_file`, the symbol
+  editors) resolve `relative_path` against the GLOBALLY-last-activated
+  project, NOT your session's.** Observed live: the root hopped
+  cu130-slim → OMV → home-ops within minutes under competing lanes.
+  Signatures: `FileNotFoundError` or `points outside the project root`
+  naming a stranger's tree (OMV, home-ops, /tmp/prfix-monet/...).
+- Defense: batch `activate_project` (with your session) + the file edit
+  in ONE tool-call block, then **verify the edit on disk in the real
+  checkout before trusting it** — a silent misroute is possible, not
+  just loud errors. On misroute: re-activate and retry in one batch;
+  never assume the file itself is missing.
 
 **Edits land in the indexed shared checkout — lane discipline still
 applies.** Serena can only write inside the registered project root (the
@@ -96,7 +102,7 @@ edit loop:
 1. Verify the shared checkout is clean on master first (`git status` +
    index-mtime freshness per repo-hygiene-ops).
 2. Make the Serena edits (`replace_content`, `insert_before_symbol`,
-   `create_text_file`).
+   `create_text_file`) — batched with activation as above, disk-verified.
 3. Copy every touched file into your own worktree branch
    (`~/cu130-slim-wt-*`); normalize line endings (`sed -i 's/\r$//'` —
    the Windows-hosted server writes CRLF).
@@ -104,8 +110,9 @@ edit loop:
    modified files, `rm` the untracked new ones); verify clean.
 5. Commit/push/PR from the worktree — never commit in the shared checkout.
 
-Proven end-to-end in PR #3152 (leads CRM reconciliation): all navigation
-and primary edits via Serena, zero residue in the shared checkout.
+Proven end-to-end in PR #3152 (leads CRM reconciliation) and PR #3156
+(this section's first version): all navigation and primary edits via
+Serena, zero residue in the shared checkout.
 
 ## Scripts
 
