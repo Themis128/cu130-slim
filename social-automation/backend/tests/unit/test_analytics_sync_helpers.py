@@ -494,6 +494,17 @@ async def test_persist_snapshot_identical_24h_dedup():
 
 
 @pytest.mark.asyncio
+async def test_persist_snapshot_note_transition_breaks_metric_dedup():
+    prev = (10, 2, 3, 4, 5, "twitter stats HTTP 401")
+    db = _DB(results=[prev])
+    r = _result()
+    m = A.MetricBundle(impressions=10, clicks=2, likes=3, comments=4, shares=5)
+    await A._persist_snapshot(db, account=_account(), post_id=None, platform_post_id="p", metrics=m, captured_at=datetime.now(UTC), source="api", result=r)
+    assert r.synced == 1
+    assert db.added[0].notes is None
+
+
+@pytest.mark.asyncio
 async def test_persist_snapshot_writes_and_counters():
     db = _DB(results=[None, None, None, None, None, None])  # latest + 5 counters
     r = _result()
@@ -2586,6 +2597,38 @@ async def test_fb_post_metrics_no_activity_breakdown(monkeypatch):
     )
     m = await A._fetch_facebook_post_metrics(SimpleNamespace(), "pt", "p1")
     assert m.comments == 1 and m.impressions == 5
+
+
+@pytest.mark.asyncio
+async def test_fb_post_metrics_video_insights_fallback(monkeypatch):
+    """Reels/video objects use /video_insights when Post /insights is absent."""
+    monkeypatch.setattr(
+        A,
+        "_meta_insights_get",
+        AsyncMock(return_value=_resp(400, {"error": {"message": "(#100) Tried accessing nonexisting field (insights)"}})),
+    )
+
+    async def _get(url, **kw):
+        if url.endswith("/video_insights"):
+            return _resp(
+                200,
+                {
+                    "data": [
+                        {"name": "blue_reels_play_count", "values": [{"value": 187}]},
+                        {"name": "post_video_likes_by_reaction_type", "values": [{"value": {"REACTION_LIKE": 3, "REACTION_LOVE": 1}}]},
+                        {"name": "post_video_social_actions", "values": [{"value": {"SHARE": 1}}]},
+                    ]
+                },
+            )
+        return _resp(200, {"length": 55, "comments": {"summary": {"total_count": 2}}, "likes": {"summary": {"total_count": 3}}})
+
+    client = SimpleNamespace(get=AsyncMock(side_effect=_get))
+    m = await A._fetch_facebook_post_metrics(client, "pt", "vid1")
+    assert m.notes is None
+    assert m.impressions == 187
+    assert m.likes == 4
+    assert m.comments == 2
+    assert m.shares == 1
 
 
 # ── sync_facebook_account edge branches ───────────────────────────────

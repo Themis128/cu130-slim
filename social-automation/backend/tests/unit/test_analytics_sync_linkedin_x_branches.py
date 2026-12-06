@@ -251,3 +251,33 @@ async def test_x_web_soft_skip_is_noted_but_not_an_error(_tw, monkeypatch, skip_
     assert note_has in r.notes
     assert not any("x_web" in e for e in r.errors)
     A._persist_x_web_analytics.assert_not_awaited()
+    A._scrape_twitter_timeline.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_x_web_hard_failure_falls_back_to_browser_scrape(_tw, monkeypatch):
+    import app.services.x_web as xw
+
+    monkeypatch.setattr(A, "_fetch_twitter_metrics", AsyncMock(return_value=A.MetricBundle(notes="quota_exhausted")))
+    monkeypatch.setattr(xw, "is_configured", lambda: True)
+    monkeypatch.setattr(
+        xw,
+        "fetch_x_web_analytics",
+        AsyncMock(return_value=(None, "x_web reads failed — twscrape: RuntimeError: user not found")),
+    )
+    monkeypatch.setattr(
+        A,
+        "_scrape_twitter_timeline",
+        AsyncMock(
+            return_value={
+                "followers": 55,
+                "posts": [{"id": "777", "posted": datetime.now(UTC).isoformat(), "views": 10, "likes": 1, "replies": 0, "reposts": 0}],
+            }
+        ),
+    )
+
+    r = await A.sync_twitter_account(_DB(results=[[_target("1")]]), _tw_acc(token_expires_at=None))
+
+    A._scrape_twitter_timeline.assert_awaited_once()
+    assert _persisted()["777"].impressions == 10
+    assert any("x_web reads failed" in e for e in r.errors)

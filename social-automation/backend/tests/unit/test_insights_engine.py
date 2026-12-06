@@ -40,6 +40,7 @@ def _post_row(
     notes=None,
     published_at=None,
     media=True,
+    account_status="active",
 ):
     return SimpleNamespace(
         platform=platform,
@@ -54,6 +55,7 @@ def _post_row(
         published_at=published_at,
         created_at=published_at,
         media_ids=[uuid.uuid4()] if media else [],
+        account_status=account_status,
     )
 
 
@@ -322,6 +324,16 @@ def test_compute_data_warnings_collected():
     rows = [_post_row("instagram", impressions=0, engagement=0, notes="insights_scope_missing — reconnect")]
     out = compute_insights(rows, [], [], [], now=NOW)
     assert "insights_scope_missing — reconnect" in (out["platforms"]["instagram"]["data_warnings"])
+
+
+def test_compute_data_warnings_ignore_non_active_accounts():
+    rows = [
+        _post_row("threads", impressions=0, engagement=0, notes="threads stats HTTP 401", account_status="revoked"),
+        _post_row("tiktok", impressions=0, engagement=0, notes="tiktok stats HTTP 401", account_status="revoked"),
+    ]
+    out = compute_insights(rows, [], [], [], now=NOW)
+    assert out["platforms"]["threads"]["data_warnings"] == []
+    assert out["platforms"]["tiktok"]["data_warnings"] == []
 
 
 def test_compute_platform_limits_split_from_warnings():

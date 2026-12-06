@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.analytics import AnalyticsEvent, FollowerSnapshot, PostAnalyticsSnapshot
 from app.models.content import Post
+from app.models.social_account import SocialAccount
 
 ATHENS = ZoneInfo("Europe/Athens")
 
@@ -432,11 +433,13 @@ async def build_team_insights(db: AsyncSession, team_id: uuid.UUID, *, days: int
                 PostAnalyticsSnapshot.comments,
                 PostAnalyticsSnapshot.shares,
                 PostAnalyticsSnapshot.notes,
+                SocialAccount.status.label("account_status"),
                 Post.published_at,
                 Post.created_at,
                 Post.media_ids,
             )
             .join(Post, Post.id == PostAnalyticsSnapshot.post_id)
+            .join(SocialAccount, SocialAccount.id == PostAnalyticsSnapshot.social_account_id)
             .where(PostAnalyticsSnapshot.id.in_(select(ranked.c.id).where(ranked.c.rn == 1)))
         )
     ).all()
@@ -557,7 +560,7 @@ def compute_insights(
         p["comments"] += comments
         p["shares"] += shares
         p["post_engagements"].append((str(r.post_id), engagement, er))
-        if r.notes:
+        if r.notes and getattr(r, "account_status", "active") == "active":
             p["notes"].add(r.notes)
 
         # Only posts with a real impressions denominator carry rate

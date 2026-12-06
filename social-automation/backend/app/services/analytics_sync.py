@@ -903,6 +903,7 @@ async def _persist_snapshot(
                 PostAnalyticsSnapshot.likes,
                 PostAnalyticsSnapshot.comments,
                 PostAnalyticsSnapshot.shares,
+                PostAnalyticsSnapshot.notes,
             )
             .where(
                 PostAnalyticsSnapshot.social_account_id == account.id,
@@ -914,15 +915,19 @@ async def _persist_snapshot(
             .limit(1)
         )
     ).first()
-    if latest_metrics and tuple(latest_metrics) == (
-        metrics.impressions,
-        metrics.clicks,
-        metrics.likes,
-        metrics.comments,
-        metrics.shares,
-    ):
-        result.skipped += 1
-        return
+    if latest_metrics:
+        latest_tuple = tuple(latest_metrics)
+        same_metrics = latest_tuple[:5] == (
+            metrics.impressions,
+            metrics.clicks,
+            metrics.likes,
+            metrics.comments,
+            metrics.shares,
+        )
+        latest_notes = latest_tuple[5] if len(latest_tuple) > 5 else None
+        if same_metrics and latest_notes == metrics.notes:
+            result.skipped += 1
+            return
     snap = PostAnalyticsSnapshot(
         team_id=account.team_id,
         post_id=post_id,
@@ -1518,6 +1523,46 @@ async def sync_twitter_account(
     x_web_ready = x_web.is_configured()
     official_quota = False  # official API refused with 402/credits/usage cap
 
+    async def _run_timeline_scrape() -> None:
+        try:
+            scraped = await _scrape_twitter_timeline(str(account.username or ""))
+            for tw in scraped.get("posts", []):
+                tid = tw.get("id")
+                if not tid or tid in covered:
+                    continue
+                try:
+                    created = datetime.fromisoformat(tw["posted"].replace("Z", "+00:00")).timestamp() if tw.get("posted") else None
+                except (ValueError, AttributeError):
+                    created = None
+                if created and created < since_ts:
+                    continue
+                metrics = MetricBundle(
+                    impressions=int(tw.get("views") or 0),
+                    likes=int(tw.get("likes") or 0),
+                    comments=int(tw.get("replies") or 0),
+                    shares=int(tw.get("reposts") or 0),
+                    reach=int(tw.get("views") or 0),
+                    raw=tw,
+                )
+                await _persist_snapshot(
+                    db,
+                    account=account,
+                    post_id=id_to_post.get(tid),
+                    platform_post_id=tid,
+                    metrics=metrics,
+                    captured_at=captured_at,
+                    source="twitter_scrape",
+                    result=result,
+                    platform="twitter",
+                )
+                discovered[tid] = id_to_post.get(tid)
+            followers = scraped.get("followers")
+            # Same guard as the LinkedIn scrape — 0 means the scrape failed.
+            if followers:
+                await _record_follower_snapshot(db, account, "twitter", int(followers))
+        except Exception as exc:  # noqa: BLE001 — scrape is best-effort
+            result.errors.append(f"twitter timeline scrape: {type(exc).__name__}: {exc}")
+
     async with httpx.AsyncClient(timeout=30.0) as client:
         covered: set[str] = set()
         token_refreshed = False
@@ -1629,44 +1674,7 @@ async def sync_twitter_account(
         # browser bridge when the API refuses. Superseded by the x_web
         # fallback when that is configured (one web reader per account).
         if not discovered and not x_web_ready:
-            try:
-                scraped = await _scrape_twitter_timeline(str(account.username or ""))
-                for tw in scraped.get("posts", []):
-                    tid = tw.get("id")
-                    if not tid or tid in covered:
-                        continue
-                    try:
-                        created = datetime.fromisoformat(tw["posted"].replace("Z", "+00:00")).timestamp() if tw.get("posted") else None
-                    except (ValueError, AttributeError):
-                        created = None
-                    if created and created < since_ts:
-                        continue
-                    metrics = MetricBundle(
-                        impressions=int(tw.get("views") or 0),
-                        likes=int(tw.get("likes") or 0),
-                        comments=int(tw.get("replies") or 0),
-                        shares=int(tw.get("reposts") or 0),
-                        reach=int(tw.get("views") or 0),
-                        raw=tw,
-                    )
-                    await _persist_snapshot(
-                        db,
-                        account=account,
-                        post_id=id_to_post.get(tid),
-                        platform_post_id=tid,
-                        metrics=metrics,
-                        captured_at=captured_at,
-                        source="twitter_scrape",
-                        result=result,
-                        platform="twitter",
-                    )
-                    discovered[tid] = id_to_post.get(tid)
-                followers = scraped.get("followers")
-                # Same guard as the LinkedIn scrape — 0 means the scrape failed.
-                if followers:
-                    await _record_follower_snapshot(db, account, "twitter", int(followers))
-            except Exception as exc:  # noqa: BLE001 — scrape is best-effort
-                result.errors.append(f"twitter timeline scrape: {type(exc).__name__}: {exc}")
+            await _run_timeline_scrape()
 
         # Account-level metrics — followers/following/tweet_count via
         # users/me public_metrics (free tier). A 401 means the stored
@@ -1712,20 +1720,33 @@ async def sync_twitter_account(
 
     # Free X web fallback (tweety → twscrape) when the official API is out of
     # credits. Guarded: breaker + at most one poll per 6h across workers.
+    x_web_skip_reason: str | None = None
     if official_quota and x_web_ready:
         wanted = [tid for tid in id_to_post if tid not in discovered]
-        web, skip_reason = await x_web.fetch_x_web_analytics(
+        web, x_web_skip_reason = await x_web.fetch_x_web_analytics(
             username=str(account.username or ""),
             user_id=str(user_id) if user_id else None,
             wanted_tweet_ids=wanted,
         )
         if web is None:
-            if skip_reason:
-                result.notes = f"{result.notes} {skip_reason}".strip()
-                if "failed" in skip_reason or "tripped" in skip_reason:
-                    result.errors.append(skip_reason[:300])
+            if x_web_skip_reason:
+                result.notes = f"{result.notes} {x_web_skip_reason}".strip()
+                if "failed" in x_web_skip_reason or "tripped" in x_web_skip_reason:
+                    result.errors.append(x_web_skip_reason[:300])
         else:
             await _persist_x_web_analytics(db, account, web, id_to_post, since, captured_at, result)
+
+    # When both cookie-library readers are broken upstream, keep the older
+    # browser scrape as the tertiary read path. Do not use it for soft skips
+    # (poll interval) or breaker trips — those are deliberate anti-abuse stops.
+    if (
+        official_quota
+        and x_web_ready
+        and not discovered
+        and x_web_skip_reason
+        and x_web_skip_reason.startswith("x_web reads failed")
+    ):
+        await _run_timeline_scrape()
 
     if result.synced == 0:
         result.skipped = len(targets)
@@ -1754,6 +1775,88 @@ async def _facebook_object_metrics(client: httpx.AsyncClient, post_id: str, page
     out["shares"] = int((body.get("shares", {}) or {}).get("count", 0) or 0)
     out["likes"] = int((body.get("reactions", {}).get("summary", {}) or {}).get("total_count", 0) or 0)
     return out
+
+
+async def _fetch_facebook_video_metrics(
+    client: httpx.AsyncClient,
+    page_token: str,
+    video_id: str,
+) -> MetricBundle | None:
+    """Fetch metrics for a Facebook video/reel object via video_insights.
+
+    Reels and page videos are video objects, not Page Post objects: they have
+    no ``/insights`` edge, but ``/video_insights`` exposes lifetime plays,
+    reactions, and social actions. Returns None when the object is not a
+    video or the edge is unreadable, so callers preserve the original error.
+    """
+    resp = await client.get(
+        facebook_graph_url(f"{video_id}/video_insights"),
+        params={"access_token": page_token, "period": "lifetime"},
+    )
+    if resp.status_code != 200:
+        return None
+    data = resp.json() or {}
+    rows = data.get("data") or []
+    raw_metrics = {item.get("name"): item for item in rows if item.get("name")}
+
+    def _value(name: str) -> Any:
+        values = (raw_metrics.get(name) or {}).get("values") or []
+        return values[0].get("value") if values and isinstance(values[0], dict) else 0
+
+    def _int_metric(name: str) -> int:
+        value = _value(name)
+        return int(value) if isinstance(value, int | float) else 0
+
+    def _dict_metric(name: str) -> dict[str, int]:
+        value = _value(name)
+        if not isinstance(value, dict):
+            return {}
+        return {str(k): int(v) for k, v in value.items() if isinstance(v, int | float)}
+
+    def _case_insensitive(dct: dict[str, int], key: str) -> int:
+        return next((v for k, v in dct.items() if k.lower() == key), 0)
+
+    reactions = _dict_metric("post_video_likes_by_reaction_type")
+    social_actions = _dict_metric("post_video_social_actions")
+    likes = sum(reactions.values())
+    comments = _case_insensitive(social_actions, "comment")
+    shares = _case_insensitive(social_actions, "share")
+
+    # Video objects do not expose Post.shares/reactions fields; likes and
+    # comments are still available as edges and act as a second source for
+    # reaction types Meta keeps out of the aggregated reaction metric.
+    obj = await client.get(
+        facebook_graph_url(video_id),
+        params={
+            "access_token": page_token,
+            "fields": "length,permalink_url,comments.summary(true).limit(0),likes.summary(true).limit(0)",
+        },
+    )
+    obj_raw: dict[str, Any] = {}
+    video_like = bool(rows)
+    if obj.status_code == 200:
+        obj_raw = obj.json() or {}
+        permalink = str(obj_raw.get("permalink_url") or "")
+        video_like = video_like or isinstance(obj_raw.get("length"), int | float) or "/reel/" in permalink or "/videos/" in permalink
+        likes = max(likes, int((obj_raw.get("likes", {}).get("summary", {}) or {}).get("total_count", 0) or 0))
+        comments = max(comments, int((obj_raw.get("comments", {}).get("summary", {}) or {}).get("total_count", 0) or 0))
+    if not video_like:
+        return None
+
+    impressions = (
+        _int_metric("blue_reels_play_count")
+        or _int_metric("fb_reels_total_plays")
+        or _int_metric("total_video_views")
+        or _int_metric("total_video_impressions")
+    )
+    return MetricBundle(
+        impressions=impressions,
+        likes=likes,
+        comments=comments,
+        shares=shares,
+        reach=impressions,
+        raw={"video_insights": data, "video_object": obj_raw},
+    )
 
 
 async def _fetch_facebook_post_metrics(
@@ -1785,6 +1888,11 @@ async def _fetch_facebook_post_metrics(
         params={"access_token": page_token},
     )
     if resp.status_code != 200:
+        # Reels/videos are video objects with no /insights edge; read their
+        # native video_insights before treating the post as a collection gap.
+        video_metrics = await _fetch_facebook_video_metrics(client, page_token, post_id)
+        if video_metrics is not None:
+            return video_metrics
         # Insights can reject every metric for a post type the endpoint
         # doesn't cover — the post object still carries real engagement
         # counters, so salvage those instead of recording an all-zero row.
