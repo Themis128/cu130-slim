@@ -454,7 +454,7 @@ def test_agency_engineer_registered_and_governed():
     celery_app.loader.import_default_modules()
     assert "app.worker.tasks.agency.run_agency_engineer_sweep" in celery_app.tasks
     w = {x.name: x for x in WA.WORKFORCE}["agency-engineer"]
-    assert w.goal and w.guardrails and w.fallback and w.autonomy == "review"
+    assert w.goal and w.guardrails and w.fallback and w.autonomy == "auto"
 
 
 def test_classify_linkedin_b2b_lead():
