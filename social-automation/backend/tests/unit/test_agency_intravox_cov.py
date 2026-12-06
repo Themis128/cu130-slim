@@ -114,7 +114,7 @@ class _DB:
         self.commits = 0
 
     async def execute(self, _q):
-        return _Result(self._values.pop(0))
+        return _Result(self._values.pop(0) if self._values else [])
 
     async def get(self, _model, key):
         return self._get_map.get(key)
@@ -183,6 +183,8 @@ def test_proposal_action_url_carries_id_and_token():
 @pytest.mark.asyncio
 async def test_intravox_sync_skips_without_nextcloud_creds(monkeypatch):
     _nextcloud_settings(monkeypatch, enabled=False)
+    for var in ("NEXTCLOUD_DAV_URL", "NEXTCLOUD_USERNAME", "NEXTCLOUD_APP_PASSWORD"):
+        monkeypatch.delenv(var, raising=False)
     _FakeHTTP.last = None
     _http(monkeypatch)  # stand-in installed — must never be reached
     await P.sync_proposal_intravox(_proposal())
@@ -299,6 +301,8 @@ async def test_intravox_sync_swallows_http_errors(monkeypatch):
 @pytest.mark.asyncio
 async def test_approvals_index_skips_without_creds(monkeypatch):
     _nextcloud_settings(monkeypatch, enabled=False)
+    for var in ("NEXTCLOUD_DAV_URL", "NEXTCLOUD_USERNAME", "NEXTCLOUD_APP_PASSWORD"):
+        monkeypatch.delenv(var, raising=False)
     _FakeHTTP.last = None
     _http(monkeypatch)
     await P.refresh_approvals_index(_DB())
