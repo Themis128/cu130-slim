@@ -913,6 +913,7 @@ services:
     container_name: social-postgres
     networks:
       - db
+      - socialauto-standalone
     environment:
       - POSTGRES_DB=${SOCIAL_POSTGRES_DB}
       - POSTGRES_USER=${SOCIAL_POSTGRES_USER}
