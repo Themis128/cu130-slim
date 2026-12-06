@@ -137,6 +137,11 @@ async def generate_image(
 ) -> tuple[bytes, dict]:
     """Submit a txt2img job to ComfyUI, poll until done, return (png_bytes, meta)."""
     base = get_settings().COMFYUI_URL.rstrip("/")
+    # A slept container loses its Docker DNS alias — wake before any HTTP
+    # call or /prompt dies on getaddrinfo. keepawake alone only pins a
+    # running container; it never starts a stopped one.
+    if await stack_ops.is_asleep("comfyui"):
+        await stack_ops.wake("comfyui")
     graph = build_flux_prompt(
         prompt=prompt,
         width=width,

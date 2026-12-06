@@ -666,6 +666,11 @@ async def generate_video(
         cfg = 5.0
 
     base = get_settings().COMFYUI_URL.rstrip("/")
+    # A slept container loses its Docker DNS alias — wake before any HTTP
+    # call or upload_image and /prompt die on getaddrinfo. keepawake alone only
+    # pins a running container; it never starts a stopped one.
+    if await stack_ops.is_asleep("comfyui"):
+        await stack_ops.wake("comfyui")
     image_name: str | None = None
     if image_bytes is not None:
         async with httpx.AsyncClient(base_url=base, timeout=60.0) as up:

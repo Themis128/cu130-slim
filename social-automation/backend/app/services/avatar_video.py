@@ -22,6 +22,7 @@ from pathlib import Path
 import httpx
 
 from app.core.config import get_settings
+from app.services import stack_ops
 from app.services.comfyui_video import generate_video, upload_image
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,10 @@ def _flux_img2img_graph(*, image_name: str, prompt: str, seed: int = 7, denoise:
 async def render_avatar(*, image_bytes: bytes, style_prompt: str, seed: int = 7, denoise: float = 0.9, timeout_s: float = 600.0) -> bytes:
     """Transform a source photo into a stylized avatar via FLUX img2img."""
     base = get_settings().COMFYUI_URL.rstrip("/")
+    # A slept container loses its Docker DNS alias — wake before any HTTP
+    # call or /prompt dies on getaddrinfo.
+    if await stack_ops.is_asleep("comfyui"):
+        await stack_ops.wake("comfyui")
     # base_url is required: upload_image posts to the relative /upload/image.
     async with httpx.AsyncClient(base_url=base, timeout=60) as client:
         name = await upload_image(client, image_bytes, "avatar_src.png")
