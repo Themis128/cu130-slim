@@ -44,6 +44,7 @@ async def _collect(rows, platform_filter):
             "db_status": acc.status,
             "token_expires_at": acc.token_expires_at.isoformat() if acc.token_expires_at else None,
             "last_verified_at": md.get("last_verified_at"),
+            "retired": bool(md.get("retired_at")),
         }
         # Mirror reconcile: a past token_expires_at means expired without
         # a network probe.
@@ -107,11 +108,13 @@ async def run(platform: str | None) -> dict:
     # expected, not drift. `expired` dups are NOT remapped: they stay
     # token-refresh-eligible and can reactivate into a live dup-bind, so
     # they still surface as UNDERSTATED until reconcile flips them.
+    # Explicit retired_at tombstones are the same case — the row was
+    # deliberately retired, so a still-live stored token is not drift.
     active_keys = {(r.platform, r.account_id) for r in rows if r.status == "active"}
     for a in accounts:
         if (a["verdict"] == "UNDERSTATED"
                 and a["db_status"] == "revoked"
-                and (a["platform"], a.get("account_id")) in active_keys):
+                and ((a["platform"], a.get("account_id")) in active_keys or a.get("retired"))):
             a["verdict"] = "SUPERSEDED"
     counts: dict[str, int] = {}
     for a in accounts:
