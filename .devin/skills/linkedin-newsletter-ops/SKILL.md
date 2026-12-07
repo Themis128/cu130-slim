@@ -19,8 +19,13 @@ csrf-token). Each subscriber → name, headline, profile URL, URN.
 - **No email**: subscribers become awareness-stage Leads with
   `source: "LinkedIn newsletter"`, `title` = headline. No outreach — they
   haven't given a contact channel.
-- **Activation**: set `LINKEDIN_NEWSLETTER_SERIES_URN` in `.env`. Until
-  then the beat no-ops cleanly.
+- **Activation**: set `LINKEDIN_NEWSLETTER_SERIES_URN` in
+  `deploy/socialauto-standalone/.env` (the compose env_file, not repo root).
+  Until then the beat no-ops cleanly. `scripts/newsletter_urn_autoset.sh`
+  (cron */15, flag `~/.cache/li-urn-autoset.done`, ops-plane watcher
+  `cron-newsletter-urn-autoset-sh`) self-completes this once the sidecar
+  session heals: discovers the URN, writes the env, recreates
+  `social-worker-default`, fires the sync once.
 
 ## Scripts
 
