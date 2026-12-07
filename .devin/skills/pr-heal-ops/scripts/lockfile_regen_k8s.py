@@ -220,3 +220,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+# battle-test sentinel — pr-sweep fixture (safe to keep or drop)
