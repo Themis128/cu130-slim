@@ -22,11 +22,25 @@ Usage:
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+
+# 2026-12-07 battle-test lesson: the lane runs under pythonw (popup-free) where
+# stdout goes nowhere — mirror every print into a log file so runs are auditable.
+_LOG_PATH = os.environ.get("LI_PHONE_INVITES_LOG", os.path.expanduser("~/li_phone_invites.log"))
+
+
+def log_line(line):
+    print(line, flush=True)
+    try:
+        with open(_LOG_PATH, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
 
 PHONE = "100.84.31.85:5555"
 APP = "com.linkedin.android"
@@ -227,7 +241,7 @@ def main():
     args = ap.parse_args()
 
     if not connect_phone():
-        print(json.dumps({"error": "phone-unreachable"}))
+        log_line(json.dumps({"error": "phone-unreachable"}))
         return 1
 
     if args.slug:
@@ -242,12 +256,12 @@ def main():
         if status == "sent" and t.get("person_id"):
             reg = register(t)
         results.append({"slug": t["slug"], "status": status, "detail": detail, "registered": reg})
-        print(json.dumps(results[-1]), flush=True)
+        log_line(json.dumps(results[-1]))
         if status == "sent" and i < len(targets) - 1:
             import random
             time.sleep(random.uniform(*PACE_SECS))
     sent = sum(1 for r in results if r["status"] == "sent")
-    print(json.dumps({"done": True, "sent": sent, "total": len(results)}))
+    log_line(json.dumps({"done": True, "sent": sent, "total": len(results)}))
     return 0
 
 
