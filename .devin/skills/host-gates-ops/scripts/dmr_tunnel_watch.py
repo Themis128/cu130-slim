@@ -49,9 +49,9 @@ def omv_probe() -> bool:
         out = subprocess.run(
             ["ssh", "-i", os.path.expanduser("~/.ssh/omv_id_rsa"),
              "-o", "ConnectTimeout=8", "-o", "BatchMode=yes",
-             "omv", "curl -s -m6 -o /dev/null -w '%{http_code}' "
+             "omv", "curl -s -m15 -o /dev/null -w '%{http_code}' "
              "http://127.0.0.1:12436/engines/llama.cpp/v1/models"],
-            capture_output=True, text=True, timeout=30).stdout.strip()
+            capture_output=True, text=True, timeout=45).stdout.strip()
         return out == "200"
     except Exception:
         return False
