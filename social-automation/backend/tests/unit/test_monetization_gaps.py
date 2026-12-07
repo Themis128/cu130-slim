@@ -1167,3 +1167,16 @@ def test_on_brand_copy_ai_agents_is_strong_signal():
     # bare 'ai'/'worker'-class lone hits still need corroboration
     assert _on_brand_copy("we have ai", None) is False
     assert _on_brand_copy("the factory worker strike continues", None) is False
+
+
+def test_on_brand_copy_resource_link_tail_keeps_signal():
+    """A final 'label: <owned-domain url>' paragraph is only a CTA tail
+    when the URL points at a funnel destination — resource links keep
+    their topical terms (devin-review on #3223: 'Our Docker deployment
+    checklist: https://cloudless.gr/...' must not be stripped)."""
+    from app.services.monetization_executor import _on_brand_copy
+
+    assert _on_brand_copy(
+        "Kubernetes deployment checklist: https://cloudless.gr/resources/k8s",
+        None,
+    ) is True

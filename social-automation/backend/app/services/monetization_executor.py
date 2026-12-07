@@ -314,10 +314,13 @@ _URL_STRIP_RE = re.compile(r"https?://\S+|www\.\S+|\b(?:[a-z0-9-]+\.)*cloudless\
 _CTA_LABELS_RE = "|".join(re.escape(lbl) for lbl in sorted(set(_CTA_LINES_AUDIT) | set(_CTA_LINES_PRICING), key=len, reverse=True))
 _CTA_TAIL_RE = re.compile(
     r"(?:\A|\n\n)(?:" + _CTA_LABELS_RE + r":\s*https?://\S+"
-    # model-written funnel CTAs don't come from the pool: any final
-    # "label: <owned-domain url>" paragraph is a CTA tail, not signal.
+    # model-written funnel CTAs don't come from the pool: a final
+    # "label: <url>" paragraph whose URL points at a KNOWN FUNNEL
+    # destination (consultation/contact/pricing/links) is a CTA tail,
+    # not signal — resource links keep their topical terms.
     # \A alternative: a CTA-only post (empty body + append) strips to "".
-    r"|[^\n]{1,140}?:\s*https?://\S*cloudless\.gr\S*)\s*$"
+    r"|[^\n]{1,140}?:\s*https?://\S*cloudless\.gr\S*"
+    r"(?:consultation|contact|pricing|links)\S*)\s*$"
 )
 
 
