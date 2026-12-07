@@ -248,6 +248,58 @@ class TestResolveAudienceSources:
         assert [r.email for r in recs] == ["x@y.com"] and recs[0].name is None
 
 
+class TestAudienceJunkFilter:
+    """Test/probe/self rows must never enter a campaign audience — the
+    autosend lane makes unfiltered CRM pulls a footgun (2026-12-07 incident:
+    owner mailboxes + e2e rows reached a live survey audience)."""
+
+    @pytest.mark.asyncio
+    async def test_junk_excluded_from_espocrm_pull(self, monkeypatch):
+        monkeypatch.setattr(S.espocrm_client, "configured", lambda: True)
+
+        async def profiles():
+            return {
+                "real@realdomain.com": {"firstName": "Real", "lastName": "Human"},
+                "baltzakis.themis@gmail.com": {"firstName": "Owner"},
+                "themis.baltzakis@gmail.com": {"firstName": "Owner2"},
+                "tbaltzakis@cloudless.gr": {"firstName": "Owner3"},
+                "e2e-webhook@cloudless.gr": {"firstName": "E2E"},
+                "e2e-survey-123@example.com": {"firstName": "E2E2"},
+                "probe@test.dev": {"firstName": "Probe"},
+                "test-anything@realdomain.com": {"firstName": "Testprefix"},
+                "someone@example.com": {"firstName": "Example"},
+            }
+
+        monkeypatch.setattr(S.espocrm_client, "campaign_profiles", profiles)
+        recs = await S.resolve_audience(_DB([_Res([])]), _campaign(), include_espocrm=True)
+        assert [r.email for r in recs] == ["real@realdomain.com"]
+
+    @pytest.mark.asyncio
+    async def test_junk_excluded_from_explicit_emails(self):
+        recs = await S.resolve_audience(
+            _DB([_Res([])]),
+            _campaign(),
+            explicit_emails=[
+                {"email": "real@realdomain.com"},
+                {"email": "e2e-test@cloudless.gr"},
+                {"email": "probe@test.dev"},
+            ],
+        )
+        assert [r.email for r in recs] == ["real@realdomain.com"]
+
+    def test_classifier_edges(self):
+        assert S._is_audience_junk("baltzakis.themis@gmail.com")
+        assert S._is_audience_junk("x@example.com")
+        assert S._is_audience_junk("e2e-anything@anydomain.com")
+        assert S._is_audience_junk("probe@test.dev")
+        assert not S._is_audience_junk("kathrine.real@gmail.com")
+        assert not S._is_audience_junk("probert@realdomain.com")  # 'probe' prefix false-positive check
+        assert not S._is_audience_junk("testament@realdomain.com")
+        assert not S._is_audience_junk("testing123@realdomain.com")  # bare test prefix is fine
+        assert S._is_audience_junk("probe@realdomain.com")  # exact probe localpart
+        assert S._is_audience_junk("e2e_x@realdomain.com")
+
+
 class TestFunnelEdges:
     def test_survey_questions_filters_malformed(self):
         c = _campaign(

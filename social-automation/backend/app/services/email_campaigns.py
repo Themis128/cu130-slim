@@ -51,6 +51,33 @@ SEND_DELAY_SECONDS = 2.0
 DUP_WINDOW_DAYS = 30
 DUP_THRESHOLD = 0.48  # same detector threshold as post publishing
 
+# Audience hygiene — test/probe/self rows must never enter a campaign
+# audience. The survey autosend lane makes unfiltered CRM pulls a footgun
+# (2026-12-07: owner mailboxes + e2e rows reached a live survey audience
+# via include_espocrm and had to be cleaned by hand). Mirrors the
+# offer_survey.py junk classifier and the cloudless.gr isTestLead rule.
+_AUDIENCE_JUNK_DOMAINS = {"example.com", "example.org", "example.net", "test.dev"}
+# Separator-delimited prefixes only — bare "probe"/"test" would false-positive
+# real names (probert@, testament@). The probe@test.dev row is caught by domain.
+_AUDIENCE_JUNK_PREFIXES = ("e2e-", "e2e_", "probe-", "probe_", "test-")
+_AUDIENCE_SELF_EMAILS = {
+    "baltzakis.themis@gmail.com",
+    "themis.baltzakis@gmail.com",
+    "tbaltzakis@cloudless.gr",
+}
+
+
+def _is_audience_junk(email: str) -> bool:
+    e = (email or "").strip().lower()
+    if e in _AUDIENCE_SELF_EMAILS or "@" not in e:
+        return e in _AUDIENCE_SELF_EMAILS
+    local, _, domain = e.partition("@")
+    if domain in _AUDIENCE_JUNK_DOMAINS:
+        return True
+    if any(local.startswith(p) for p in _AUDIENCE_JUNK_PREFIXES):
+        return True
+    return local in ("probe", "test", "testuser")
+
 
 def _campaign_text(campaign: EmailCampaign) -> str:
     """Canonical comparable text: subject + authored body (no per-recipient merges)."""
@@ -219,7 +246,7 @@ async def resolve_audience(
 
     def _add(email: str, name: str | None, lead_id: uuid.UUID | None = None) -> None:
         e = (email or "").strip().lower()
-        if not is_valid_email(e) or _is_synthetic_email(e) or e in seen:
+        if not is_valid_email(e) or _is_synthetic_email(e) or _is_audience_junk(e) or e in seen:
             return
         seen.add(e)
         status = RecipientStatus.skipped_suppressed if e in suppressed else RecipientStatus.pending
