@@ -6982,3 +6982,20 @@ the tweety→twscrape→browser-scrape chain.
   rebuilt from the pristine blob before landing. Merged on green.
 - **#3200:** left alone — draft (linkedin phone-ADB invite lane).
 - **cloudless.gr / devoptimizer:** zero open PRs this pass.
+
+## 2026-12-07 ~10:15 UTC — sweep: #3208 landed, probe #3210 closed by owner
+
+- **#3208 (fix/li-scout-heal-backoff-exit):** was BLOCKED only on two
+  in-flight checks (`test`, `build-and-push comfyui`) with auto-merge
+  already armed — no fix needed; autopilot squash-merged it on green.
+  li-scout backoff holds now exit 0 so `li-scout-heal-*` CronJobs stop
+  recording routine passes as Failed; uv.lock picked up `dlinfo` +
+  `espeakng-loader` wheels for the declared `kokoro-onnx` dep.
+- **#3210 (sweep-conflict probe v2):** synthetic DIRTY fixture —
+  `git merge ort` auto-resolved the derived add/add on
+  `lockfile_regen_k8s.py`, so it surfaced MERGEABLE/CLEAN instead of
+  exercising pr_rebuild. Owner closed it as an unusable fixture (its
+  `FIXTURE-DIVERGENCE` docstring + duplicate `ArgumentParser()` must
+  never land); no rebuilt PR needed.
+- **cloudless.gr:** only draft #2598 (agents-md docs sync) — left alone.
+- **devoptimizer:** zero open PRs.
