@@ -8,7 +8,10 @@ Orchestrates the existing PR tooling in the safe order:
   2. lockfile regen /      for PRs still DIRTY: manifests+pnpm-lock.yaml
      pr_rebuild.py --close  -> k8s regen; other surfaces -> API-only
                             conflict-free rebuild onto master + supersede.
-  3. report                 re-list open PRs; anything still red with
+  3. reland_diff.py         open PR that relands a closed-unmerged one
+                            gets an advisory comment when fix lines pushed
+                            to the closed tip are absent on the reland.
+  4. report                 re-list open PRs; anything still red with
                             actionable (non-advisory) check failures is
                             printed for log review — exit 1.
 
@@ -38,6 +41,9 @@ REBUILD = os.path.join(
 )
 REGEN = os.path.join(
     HERE, "..", "..", "pr-heal-ops", "scripts", "lockfile_regen_k8s.py"
+)
+RELAND = os.path.join(
+    HERE, "..", "..", "pr-heal-ops", "scripts", "reland_diff.py"
 )
 REPO = "Themis128/cu130-slim"
 
@@ -106,7 +112,18 @@ def main() -> int:
         else:
             print("\n== phase 2: no DIRTY PRs ==")
 
-    # Phase 3 — final state + actionable failures
+    # Phase 3 — reland drift: an open PR that relands a closed-unmerged one
+    # may have dropped fix commits pushed to the closed tip (observed
+    # 2026-12-07: #3220 -> #3223 dropped all three review fixes + re-added
+    # the E402). Advisory — comments on the open PR, never auto-applies.
+    print("\n== phase 3: reland drift check ==")
+    reland_cmd = ["python3", RELAND, "--repo", args.repo]
+    if args.dry_run:
+        reland_cmd.append("--dry-run")
+    _, out = run(reland_cmd)
+    print(out)
+
+    # Phase 4 — final state + actionable failures
     print("\n== final state ==")
     rc, out = run(["python3", WATCH, "--repo", args.repo])
     print(out)
