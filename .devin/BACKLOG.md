@@ -7021,3 +7021,20 @@ the tweety→twscrape→browser-scrape chain.
   non-TextIO streams; both hardened.
 - **#2599 cloudless.gr:** threat-detection disable fleet-wide — armed,
   pending checks only.
+
+## PR sweep session note — 2026-12-07 (CI-watch pass 2)
+- **#3215 merged 08:38Z** — brand-fit guard; the stale `("copy", ...)` mock
+  fixtures in test_monetization_executor.py were fixed on-branch by a
+  parallel lane (`464e9c90e`); verified independently in a throwaway
+  social-backend-api container — 24/24 pass at PR head.
+- **#3220 closed by owner 08:46Z** — follow-up brand-guard corroboration;
+  E402 ruff fix landed on-branch via auto-fix lane (`bdb83c2af`) but the
+  PR was closed unmerged. Same edit verified green locally (ruff 0.4.3 +
+  24/24 pytest) — content survives on the branch if revived.
+- **cloudless.gr #2599 + #2600 merged** — #2600 was blocked on an
+  unresolved Sentry thread; replied (membership gate is the intended
+  security boundary, not a bug) + resolved → auto-merge fired.
+- **Note:** `/tmp/brandfit-wt` was repurposed to `fix/dmr-tunnel-probe-timeout`
+  mid-session — always re-check `git branch --show-current` in shared
+  worktrees before editing.
+- Open: #3218 (draft, ignore).
