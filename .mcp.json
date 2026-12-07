@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "infrastructure": {
+      "command": "/home/tbaltzakis/.local/share/infrastructure-mcp/infrastructure-mcp",
+      "args": ["-inventory", "/home/tbaltzakis/.local/share/infrastructure-mcp/inventory.yaml"]
+    },
+    "kubernetes": {
+      "command": "/home/tbaltzakis/.local/share/k8s-mcp/kubernetes-mcp-server",
+      "args": []
+    }
+  }
+}
