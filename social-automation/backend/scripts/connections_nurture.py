@@ -206,6 +206,16 @@ async def cmd_run(args) -> None:
                 skipped += 1
                 print(f"[{i}] {tier} {name}: sidecar 429 — stopping run")
                 break
+            if "NO_RECIPIENT" in err or e.status_code == 404:
+                # Unresolvable profile (company-page connections, deleted
+                # accounts, identity-API auth walls). Without a status flip
+                # the lead stays New forever and poisons the head of every
+                # daily batch — mark it In Process with the honest reason.
+                if not dry_run:
+                    await _touch_lead(lead, detail="Profile unresolvable via sidecar — skipped.")
+                print(f"[{i}] {tier} {name}: unresolvable profile — marked, moving on {url}")
+                done += 1
+                continue
             skipped += 1
             print(f"[{i}] {tier} {name}: sidecar {e.status_code} — {err[:160]}")
         except Exception as e:  # noqa: BLE001
