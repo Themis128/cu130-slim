@@ -299,7 +299,9 @@ def heal() -> int:
         print(f"backoff ({int(time.time()-last_attempt)}s < {BACKOFF_SECS})",
               flush=True)
         _save_state({**st, "streak": streak})
-        return 1
+        # a scheduled hold is a healthy pass, not a failure — keeps the
+        # k8s CronJob from marking routine backoff runs as Failed
+        return 0
 
     print(f"session dead ({sess.get('error') or sess.get('url','?')}) "
           f"— healing", flush=True)
