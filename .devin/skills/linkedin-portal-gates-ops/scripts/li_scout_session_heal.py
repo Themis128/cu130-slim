@@ -150,6 +150,31 @@ def _live_extract() -> dict | None:
     return live if live.get("li_at") else None
 
 
+def _sidecar_container() -> str:
+    """Resolve the sidecar container name. Compose sets container_name, but
+    the WSL recreate removal race can leave a hash-prefixed name
+    (<id>_linkedin-browser-sidecar) that breaks every `docker exec
+    linkedin-browser-sidecar` call — observed 2026-12-07 when lane 0
+    silently skipped because _load_creds couldn't find the container.
+    Fall back to the compose-service label lookup."""
+    try:
+        r = subprocess.run(
+            [_docker(), "ps", "-aq",
+             "--filter", "label=com.docker.compose.service=linkedin-browser-sidecar",
+             "--filter", "status=running"],
+            capture_output=True, text=True, timeout=15)
+        cid = r.stdout.split()[0] if r.stdout.split() else ""
+        if cid:
+            name = subprocess.run(
+                [_docker(), "inspect", "--format", "{{.Name}}", cid],
+                capture_output=True, text=True, timeout=15).stdout.strip()
+            if name:
+                return name.lstrip("/")
+    except Exception:
+        pass
+    return "linkedin-browser-sidecar"
+
+
 def _load_creds() -> tuple | None:
     """LINKEDIN_EMAIL/LINKEDIN_PASSWORD from env, else the sidecar
     container env (the compose file already injects them there)."""
@@ -157,13 +182,14 @@ def _load_creds() -> tuple | None:
     pwd = os.environ.get("LINKEDIN_PASSWORD")
     if email and pwd:
         return email, pwd
+    container = _sidecar_container()
     try:
         email = subprocess.run(
-            [_docker(), "exec", "linkedin-browser-sidecar",
+            [_docker(), "exec", container,
              "printenv", "LINKEDIN_EMAIL"],
             capture_output=True, text=True, timeout=15).stdout.strip()
         pwd = subprocess.run(
-            [_docker(), "exec", "linkedin-browser-sidecar",
+            [_docker(), "exec", container,
              "printenv", "LINKEDIN_PASSWORD"],
             capture_output=True, text=True, timeout=15).stdout.strip()
     except Exception:
