@@ -2502,3 +2502,68 @@ channels stay short enough that scrolling them is forensics, not operations.
 Channels: critical `-1004389402878`, ops `-1004429103353`, intel `-1004362141941`,
 digest `-1004363123500`. Telegram is the primary ops surface; Slack mirrors
 criticals only; ntfy carries P1 phone push.
+
+## Host runtime hardening (2026-12-07)
+
+The production fleet runs inside the OFFICE WSL2 VM (12GB cap, 8 procs) on a
+32GB Windows host. The 2026-12-07 night incident chain — 5 Docker Desktop
+engine deaths in 4 hours — produced these durable architecture facts:
+
+### CPU-cap regime (docker-compose.yml)
+
+Every service carries a `cpus:` limit because an uncapped wedged container can
+starve the whole VM into engine-probe timeouts (the death chain: CPU saturation
+→ probe timeout → watchdog rescue → mass restart churn). Values:
+
+- browser sidecars (facebook/tiktok/linkedin/engagement): **1.0** — a wedged
+  sidecar spins at 150%+ indefinitely otherwise
+- comfyui: **3** (down from 6) — GPU-bound renders unaffected; the observed
+  idle-spin at 310% was pure waste
+- workers/api: 4, n8n: 3, infra services: 1-2
+
+Caps are applied live via `docker update --cpus` for immediate effect and
+encoded in compose for durability across recreates.
+
+### Retired services must leave the compose tree
+
+`docker rm` + compose `profiles` exclusions are NOT terminal: healer lanes
+running compose with the dev profile (or naming the service explicitly)
+recreate retired containers. infisical resurrected 3 times in 12 hours before
+its service definition was deleted from the compose tree — definition removal
+is the only durable retirement.
+
+### DMR orphan failure class
+
+Docker Model Runner can leave orphaned `com.docker.llama-server` processes on
+the Windows host holding multi-GB RAM while the inference endpoint refuses
+connections (observed: 5.6GB dead weight, endpoint dead on both 12434/12435).
+Detection: `curl localhost:12434` refused + llama-server processes present.
+Healing: killing the orphans is zero-cost — DD respawns fresh servers on real
+demand. Host free RAM jumped 0.4→9.5GB in the incident.
+
+### Watchdog v3 (docker-engine-rescue.ps1)
+
+The Windows-side engine watchdog clears its debounce stamp on every healthy
+probe — a re-death after a successful rescue is a new incident, not a
+continuation (v2 suppressed rescues for 15 min after any success). Single
+canonical task: `DockerEngineRescue` (the duplicate `Docker Engine Watchdog`
+task raced it and is disabled).
+
+### Dual checkout truth — READ THIS
+
+Two repo checkouts exist on OFFICE and they serve different masters:
+
+- `/home/tbaltzakis/cu130-slim` (WSL) — the LIVE checkout, current master,
+  what watchdogs and the standalone stack use
+- `C:\Users\tbaltzakis\cu130-slim` (Windows) — historically drifted 400+
+  commits behind; agents opening it read stale config and report phantom
+  missing tooling. Synced to master 2026-12-07 (3 unique files preserved in
+  `C:\Users\tbaltzakis\cu130-win-checkout-backup-2026-12-07\`). If you are an
+  agent: verify which checkout you are reading before concluding anything
+  about repo state.
+
+### Infrastructure automation MCP layer
+
+See `docs/infrastructure-automation-mcp.md` — the audited operations surface
+(inventory-driven docker/host/k8s tools) that agents should prefer over
+improvised SSH lanes.
