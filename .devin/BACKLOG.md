@@ -6999,3 +6999,25 @@ the tweety→twscrape→browser-scrape chain.
   never land); no rebuilt PR needed.
 - **cloudless.gr:** only draft #2598 (agents-md docs sync) — left alone.
 - **devoptimizer:** zero open PRs.
+
+## Session note — 2026-12-07 ~11:30 UTC (Devin lane: regen-lane battle tests + PR sweep)
+
+- **#3211 (sweep-conflict probe v3, DIRTY fixture):** modify/modify uv.lock
+  at #3208's merge anchor finally produced a real `mergeable:false,
+  rebaseable:false` fixture — `pr_sweep_all` routed it exactly as designed:
+  lockfile_regen classified exit-3 -> `pr_rebuild` created #3214
+  `-rebuilt` + closed #3211 superseded. Rebuilt artifact closed before
+  merge (synthetic uv.lock stub). Lesson: Git ort auto-resolves add/add
+  when one side is a content superset — DIRTY fixtures need modify/modify
+  at the same hunk anchor; PR-autopilot merges CLEAN PRs in ~90s.
+- **#3215 (brand-fit guard):** 3 devin-review BUG findings fixed +
+  regression tests — appended funnel-CTA tail no longer supplies the
+  topical signal (`_CTA_TAIL_RE` strip pre-match), `_URL_STRIP_RE` also
+  strips bare `*.cloudless.gr` domains, allowlist gained X dev-voice
+  engineering terms (p95/latency/deploy/...). Threads resolved.
+- **#3216 (regen lane hardening):** serena/pyright diagnostics pass found
+  two real defects the runtime battle test missed — unguarded
+  `gh()["object"]["sha"]` ref lookup and `sys.stdout.reconfigure` on
+  non-TextIO streams; both hardened.
+- **#2599 cloudless.gr:** threat-detection disable fleet-wide — armed,
+  pending checks only.
