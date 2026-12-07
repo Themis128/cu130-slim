@@ -8,6 +8,9 @@ name: Gemini CI auto-fix
 # - workflow_run always executes the workflow definition from the DEFAULT
 #   branch, so PR code cannot modify this workflow.
 # - head_repository.full_name == github.repository excludes fork PRs.
+# - The open PR is resolved by head_branch in Preflight, NOT via
+#   workflow_run.pull_requests — that array is unreliable/empty even on
+#   pull_request-event runs, which previously skipped every auto-fix.
 # - draft PRs and gemini-ci-fix-* branches are excluded (loop guard).
 # - PR_FIX_PAT is used for checkout/pushes so fix commits retrigger CI;
 #   GITHUB_TOKEN pushes would not.
@@ -40,8 +43,8 @@ jobs:
   auto-fix:
     if: |
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.pull_requests[0] &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch != 'master' &&
       github.event.workflow_run.actor.login != 'dependabot[bot]' &&
       !startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
       !startsWith(github.event.workflow_run.head_branch, 'gemini-ci-fix-')
@@ -51,24 +54,28 @@ jobs:
       group: gemini-ci-fix-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false
     env:
-      PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
       HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
       FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
       FAILED_RUN_URL: ${{ github.event.workflow_run.html_url }}
     steps:
-      # The run can sit queued (concurrency) until after the PR merges and its
-      # head branch is deleted; checkout would then fail and turn master red.
-      - name: Preflight (PR still open, head branch exists)
+      # workflow_run.pull_requests is empirically EMPTY even for
+      # pull_request-event runs (verified 2026-12-07: both failed runs on
+      # fix/brand-fit-guard carried pr_count=0) — resolve the open PR by
+      # head_branch instead of relying on it. The run can also sit queued
+      # (concurrency) until after the PR merges and its head branch is
+      # deleted; checkout would then fail and turn master red.
+      - name: Preflight (open PR for head branch, branch exists)
         id: preflight
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          STATE=$(gh pr view "$PR_NUMBER" --repo "${{ github.repository }}" --json state -q .state || echo UNKNOWN)
-          if [ "$STATE" = "OPEN" ] && gh api "repos/${{ github.repository }}/branches/$HEAD_BRANCH" --silent 2>/dev/null; then
+          PR=$(gh pr list --repo "${{ github.repository }}" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$PR" ] && gh api "repos/${{ github.repository }}/branches/$HEAD_BRANCH" --silent 2>/dev/null; then
             echo "open=true" >> "$GITHUB_OUTPUT"
+            echo "pr=$PR" >> "$GITHUB_OUTPUT"
           else
             echo "open=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::PR #$PR_NUMBER is $STATE or branch $HEAD_BRANCH is gone; skipping auto-fix."
+            echo "::notice::No open PR for $HEAD_BRANCH or branch is gone; skipping auto-fix."
           fi
 
       - name: Checkout PR head branch
@@ -103,6 +110,7 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ secrets.PR_FIX_PAT }}
+          PR_NUMBER: ${{ steps.preflight.outputs.pr }}
 
       - name: Collect failed job names
         if: steps.guard.outputs.skip == 'false'
@@ -125,6 +133,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_CLI_TRUST_WORKSPACE: "true"
           GH_TOKEN: ${{ secrets.PR_FIX_PAT }}
+          PR_NUMBER: ${{ steps.preflight.outputs.pr }}
         run: |
           cat > /tmp/gemini-prompt.txt <<'PROMPT'
           A CI workflow failed on this pull request branch in ${{ github.repository }}.
@@ -180,6 +189,7 @@ jobs:
         if: always() && steps.guard.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ secrets.PR_FIX_PAT }}
+          PR_NUMBER: ${{ steps.preflight.outputs.pr }}
         run: |
           PUSHED="${{ steps.push.outputs.pushed }}"
           SHA="${{ steps.push.outputs.sha }}"
