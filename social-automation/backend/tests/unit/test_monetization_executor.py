@@ -213,7 +213,7 @@ async def test_schedule_full_path_creates_scheduled_post(monkeypatch):
             # existing-hash count → db.scalar returns 0 via default
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", ["#a"], 91)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", ["#a"], 91)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -243,7 +243,7 @@ async def test_schedule_drafts_when_media_fails(monkeypatch):
             _Res([acc]),
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 80)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 80)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=None))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -300,7 +300,7 @@ async def test_schedule_video_only_platform_drafts_without_media_gen(monkeypatch
         ]
     )
     media = AsyncMock(return_value=uuid.uuid4())
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 90)))
     monkeypatch.setattr(X, "_generate_media", media)
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -342,7 +342,7 @@ async def test_schedule_source_and_dedup_field_tagging(monkeypatch):
             _Res([acc]),
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", ["#a"], 91)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", ["#a"], 91)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -375,7 +375,7 @@ async def test_schedule_max_actions_param(monkeypatch):
             _Res([acc]),
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -403,7 +403,7 @@ async def test_schedule_slot_conflict_hops_and_low_compliance_drafts(monkeypatch
             _Res([acc]),
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 91)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 91)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -463,7 +463,7 @@ async def test_tiktok_daily_cap_skips_when_db_full(monkeypatch):
             2,  # _posts_toward_daily_cap scalar — day full at cap=2
         ]
     )
-    copy_gen = AsyncMock(return_value=("copy", [], 90))
+    copy_gen = AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 90))
     monkeypatch.setattr(X, "_generate_copy", copy_gen)
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -499,7 +499,7 @@ async def test_tiktok_daily_cap_counts_same_run(monkeypatch):
             0,  # action 2 cap scalar — db empty, but same_run=1 hits cap=1
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 90)))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
         AsyncMock(return_value=(None, None, "")),
@@ -536,7 +536,7 @@ async def test_tiktok_under_cap_passes(monkeypatch):
             1,  # one post toward cap of 2 — room left
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 90)))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
         AsyncMock(return_value=(None, None, "")),
@@ -561,7 +561,7 @@ async def test_uncapped_platform_not_affected(monkeypatch):
             _Res([acc]),
         ]
     )
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("copy", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("Cut hosting costs — self-host your stack", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
