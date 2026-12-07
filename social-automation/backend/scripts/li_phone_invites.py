@@ -169,10 +169,23 @@ def verify_profile(root, name):
 def send_invite(slug, name, dry=False):
     """Drive one plain invite. Returns (status, detail)."""
     open_profile(slug)
-    try:
-        root = ui_dump()
-    except Exception as e:
-        return "error", f"dump-fail {e}"
+    root = None
+    # cold app starts load profiles slowly — retry verification with backoff
+    # instead of skipping genuinely inviteable leads on a half-rendered page
+    for attempt in range(3):
+        try:
+            root = ui_dump()
+        except Exception as e:
+            if attempt == 2:
+                return "error", f"dump-fail {e}"
+            time.sleep(3)
+            continue
+        if verify_profile(root, name):
+            break
+        if attempt < 2:
+            time.sleep(4)
+    else:
+        return "skip", "no-profile-resolve"
     if not verify_profile(root, name):
         return "skip", "no-profile-resolve"
     more = find(root, "more", exact=True)
