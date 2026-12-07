@@ -426,7 +426,7 @@ async def test_generate_media_all_paths_fail_returns_none(monkeypatch):
 async def test_schedule_slot_conflict_hops(monkeypatch):
     acc = _account("linkedin")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("c", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("cut cloud costs with automation", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -478,7 +478,7 @@ async def test_schedule_copy_gen_failure_and_empty(monkeypatch):
 async def test_schedule_low_compliance_drafts(monkeypatch):
     acc = _account("linkedin")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("c", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("cut cloud costs with automation", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -503,7 +503,7 @@ async def test_schedule_low_compliance_drafts(monkeypatch):
 async def test_schedule_compliance_exception_still_schedules(monkeypatch):
     acc = _account("linkedin")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("c", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("cut cloud costs with automation", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -869,6 +869,50 @@ def test_ensure_funnel_cta_appends_plans_line():
     assert "utm_source=twitter" in out
 
 
+# ── brand-fit guard ────────────────────────────────────────────────────
+
+
+def test_on_brand_copy_accepts_topical_and_rejects_spam():
+    from app.services.monetization_executor import _on_brand_copy
+
+    assert _on_brand_copy(
+        "3 ways to cut cloud costs for small teams\n\nBook an audit: https://cloudless.gr/en/consultation",
+        {"name": "Cloudless"},
+    )
+    assert _on_brand_copy("we shipped an agentic AI workflow for a bakery", None)
+    # the @alo wardrobe-sale hallucination: CTA link present, body off-topic
+    assert not _on_brand_copy(
+        "@alo summer wardrobe sale — 50% off dresses and heels\n\n"
+        "Plans: https://social.cloudless.gr/pricing?utm_source=tiktok",
+        {"name": "Cloudless"},
+    )
+    # short/common words must not false-positive via substring
+    assert not _on_brand_copy("said again, email said", None)
+
+
+@pytest.mark.asyncio
+async def test_schedule_skips_off_brand_copy_before_media(monkeypatch):
+    acc = _account("tiktok")
+    db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
+    monkeypatch.setattr(
+        X, "_generate_copy", AsyncMock(return_value=("@alo wardrobe sale 50% off", [], 90))
+    )
+    monkeypatch.setattr(X, "_slot_taken", AsyncMock(return_value=False))
+    monkeypatch.setattr(
+        "app.services.brand_compliance.load_brand_context",
+        AsyncMock(return_value=({"name": "Cloudless"}, None, "")),
+    )
+    out = await X.schedule_report_actions(
+        db,
+        SimpleNamespace(id=uuid.uuid4(), owner_id=uuid.uuid4(), name="T"),
+        [MonetizationAction("tiktok", "video idea", "12:00", "video")],
+        "2026-10-14",
+    )
+    assert out[0]["status"] == "skipped"
+    assert "off-brand" in out[0]["reason"]
+    assert not any(isinstance(o, Post) for o in db.added)
+
+
 # ── residual arcs: _generate_media + schedule_report_actions ────────────
 
 
@@ -947,7 +991,7 @@ async def test_generate_media_qa_retry_clean_and_overlay_success(monkeypatch):
 async def test_schedule_slot_always_taken_exhausts_hops(monkeypatch):
     acc = _account("linkedin")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("c", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("cut cloud costs with automation", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(X, "_slot_taken", AsyncMock(return_value=True))
     monkeypatch.setattr(
@@ -967,7 +1011,7 @@ async def test_schedule_slot_always_taken_exhausts_hops(monkeypatch):
 async def test_schedule_video_dispatch_and_platform_specific(monkeypatch):
     acc = _account("facebook")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("c", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("cut cloud costs with automation", [], 90)))
     monkeypatch.setattr(X, "_slot_taken", AsyncMock(return_value=False))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -994,7 +1038,7 @@ async def test_schedule_video_dispatch_and_platform_specific(monkeypatch):
 async def test_schedule_instagram_story_platform_specific(monkeypatch):
     acc = _account("instagram")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("c", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("cut cloud costs with automation", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(X, "_slot_taken", AsyncMock(return_value=False))
     monkeypatch.setattr(
@@ -1016,7 +1060,7 @@ async def test_schedule_instagram_story_platform_specific(monkeypatch):
 async def test_schedule_compliance_pass_stays_scheduled(monkeypatch):
     acc = _account("linkedin")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("c", [], 90)))
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("cut cloud costs with automation", [], 90)))
     monkeypatch.setattr(X, "_generate_media", AsyncMock(return_value=uuid.uuid4()))
     monkeypatch.setattr(X, "_slot_taken", AsyncMock(return_value=False))
     monkeypatch.setattr(
@@ -1065,3 +1109,32 @@ async def test_gather_metrics_snaps_cleaned_of_spike():
     ]
     out = await M.gather_account_metrics(_Db(results=[_Rows(snaps)]), acc)
     assert out["followers"] == 510
+
+
+def test_on_brand_copy_ignores_appended_cta():
+    """The stamped funnel CTA must not supply the topical signal — an
+    off-topic body + audit CTA still fails the guard."""
+    off_topic = ("Just dropped our new wardrobe sale! 50% off all items."
+                 "\n\nBook a free audit: https://cloudless.gr/contact")
+    assert X._on_brand_copy(off_topic, None) is False
+
+
+def test_on_brand_copy_bare_domain_not_signal():
+    """A bare social.cloudless.gr/pricing link (no protocol) must not count
+    as the topical signal either."""
+    off_topic = ("Check out my winter wardrobe haul, link "
+                 "social.cloudless.gr/pricing for details")
+    assert X._on_brand_copy(off_topic, None) is False
+
+
+def test_on_brand_copy_accepts_engineering_updates():
+    """X dev-voice posts about real engineering wins carry topical terms."""
+    eng = ("Cut our session polling from 200s to 10ms — p95 latency fix "
+           "shipped via celery worker batching")
+    assert X._on_brand_copy(eng, None) is True
+
+
+def test_on_brand_copy_on_topic_with_cta_passes():
+    on_topic = ("We automate your SMB social stack — cloud hosting, CRM "
+                "sync, AI agents.\n\nBook a free audit: https://cloudless.gr/contact")
+    assert X._on_brand_copy(on_topic, None) is True

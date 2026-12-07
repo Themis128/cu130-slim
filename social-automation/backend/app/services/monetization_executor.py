@@ -226,6 +226,44 @@ def _ensure_funnel_cta(content: str, platform: str, campaign: str = "social-post
     return f"{content.rstrip()}\n\n{_cta_line(raw, content)}: {url}"
 
 
+_BRAND_TOPIC_TERMS = (
+    "cloudless", "cloud", "server", "servers", "hosting", "infra",
+    "devops", "automation", "saas", "software", "website", "webinar",
+    "seo", "marketing", "social media", "digital", "agency", "audit",
+    "consultation", "self-host", "selfhost", "costs", "startup",
+    "greece", "greek", "athens", "smb", "ecommerce", "crm", "api",
+    "llm", "ai", "agentic", "chatbot", "app", "apps",
+    "p95", "latency", "uptime", "benchmark", "deploy", "docker",
+    "kubernetes", "k8s", "github", "ci/cd", "python", "typescript",
+    "celery", "redis", "postgres", "pipeline", "worker", "queue",
+    "cache", "migration", "rollback", "hotfix", "refactor", "coverage",
+    "observability", "open source", "release", "merge", "build",
+)
+_URL_STRIP_RE = re.compile(
+    r"https?://\S+|www\.\S+|\b(?:[a-z0-9-]+\.)*cloudless\.gr\S*"
+)
+# the appended funnel CTA is "label: url" as the last paragraph — it must
+# not supply the topical signal (finding: audit CTA let off-topic through)
+_CTA_TAIL_RE = re.compile(r"\n\n[^\n]+?:\s*https?://\S+\s*$")
+
+
+def _on_brand_copy(content: str, brand_dict: dict | None) -> bool:
+    """True when the generated copy carries at least one topical signal for
+    what Cloudless actually posts about. Guards the strategy-brief lane
+    against off-brand hallucinations (2026-12-02: an @alo wardrobe-sale
+    spam post reached render dispatch and burned 8 infra retries) — the
+    appended funnel CTA alone must not count as a signal."""
+    text = _URL_STRIP_RE.sub(" ", _CTA_TAIL_RE.sub("", content)).lower()
+    terms = set(_BRAND_TOPIC_TERMS)
+    for tok in re.split(r"[^a-z0-9]+", (brand_dict or {}).get("name", "").lower()):
+        if len(tok) >= 4:
+            terms.add(tok)
+    pattern = re.compile(
+        r"\b(?:" + "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)) + r")\b"
+    )
+    return bool(pattern.search(text))
+
+
 async def _generate_copy(
     db: AsyncSession,
     team: Team,
@@ -542,6 +580,13 @@ async def schedule_report_actions(
             continue
         if not content.strip():
             entry.update(status="failed", reason="empty generated copy")
+            results.append(entry)
+            continue
+        if not _on_brand_copy(content, brand_dict):
+            entry.update(
+                status="skipped",
+                reason="off-brand generated copy — no brand/topic signal",
+            )
             results.append(entry)
             continue
 
