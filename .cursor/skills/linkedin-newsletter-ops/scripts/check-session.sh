@@ -2,7 +2,7 @@
 # Is the linkedin sidecar session alive? (feeds the subscriber sync gate)
 set -u
 cd /home/tbaltzakis/cu130-slim
-docker compose exec -T social-api python - <<'PYEOF' 2>&1 | tail -6
+docker compose -f deploy/socialauto-standalone/docker-compose.yml exec -T social-api python - <<'PYEOF' 2>&1 | tail -6
 import asyncio
 async def m():
     from app.services.linkedin_sidecar import LinkedInSidecarClient
