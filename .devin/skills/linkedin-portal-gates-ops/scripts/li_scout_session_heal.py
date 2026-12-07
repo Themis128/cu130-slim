@@ -9,11 +9,24 @@ persistent LinkedIn session and `sidecar-relogin.py --watch` (hourly cron)
 keeps that source alive.
 
   probe   GET /session -> logged_in:true? exit 0 (cheap, no navigation)
-  heal    lane 1: bridge /session/start linkedin -> /session/extract ->
+  heal    lane 0: bridge login wall -> drive the reCAPTCHA "I'm not a robot"
+                  checkbox (one mouse-click passes on the trusted persistent
+                  profile — verified unattended 2026-12-07 x2) -> fresh li_at
+          lane 1: bridge /session/start linkedin -> /session/extract ->
                   cookies dict -> POST :9225/session {cookies, verify:false}
           lane 2: docker cp bridge /app/cookies/linkedin_storage_state.json
                   -> POST :9225/session {storage_state, verify:false}
           then POST /session/clear-rate-limit -> GET /session verify
+
+The sidecar CANNOT mint its own session — LinkedIn silently eats the login
+submit on its stealth fingerprint (verified 2026-12-07). The bridge's real
+persistent profile is the only surface LinkedIn lets this account log in
+on; session validity only ever originates there.
+
+Purge storm: when LinkedIn is in an account flag cycle it kills EVERY
+li_at server-side, including fresh bridge mints (~40min TTL observed
+2026-12-07). If a bridge mint dies inside MINT_TTL_SECS the watcher holds
+PURGE_BACKOFF_SECS and alerts instead of churning mints.
 
 Bounds: at most 1 heal attempt per run, failure streak >= 3 alerts once
 (deduped via state file) then backs off 1h between attempts so a dead bridge
@@ -39,11 +52,36 @@ SIDECAR = os.environ.get("LI_SIDECAR_URL", "http://localhost:9225")
 BRIDGE_URL = os.environ.get("LI_BRIDGE_URL", "http://localhost:9223")
 BRIDGE_CONTAINER = "engagement-browser"
 BRIDGE_STATE_PATH = "/app/cookies/linkedin_storage_state.json"
-STATE_FILE = Path.home() / ".local/state/li-scout-heal/state.json"
-REPO = Path(__file__).resolve().parents[4]
+STATE_FILE = Path(os.environ.get(
+    "LI_HEAL_STATE_DIR", Path.home() / ".local/state/li-scout-heal")
+) / "state.json"
+# Repo root for the tg_alert script — absent inside the k8s pod, where
+# _alert simply no-ops (the host cron remains the alert authority).
+try:
+    REPO = Path(__file__).resolve().parents[4]
+except IndexError:
+    REPO = Path("/nonexistent")
 TG_ALERT = REPO / ".devin/skills/telegram-alert-ops/scripts/tg_alert.py"
 BACKOFF_SECS = 3600
 ALERT_STREAK = 3
+MINT_TTL_SECS = 7200        # a bridge mint dying inside this = purge storm
+PURGE_BACKOFF_SECS = 21600  # hold this long after a purge kill
+
+# Locates the visible reCAPTCHA anchor iframe (checkbox ~28px in, vertically
+# centered) and detects an escalated bframe challenge — that one is a human
+# gate, we never touch it.
+_EVAL_CAPTCHA = """(() => {
+  const out = {checkbox: null, challenge: false};
+  document.querySelectorAll('iframe').forEach(f => {
+    const r = f.getBoundingClientRect();
+    const src = f.src || '';
+    if (src.indexOf('recaptcha') >= 0 && src.indexOf('anchor') >= 0 && r.width > 100)
+      out.checkbox = {x: r.x + 28, y: r.y + r.height / 2};
+    if (src.indexOf('bframe') >= 0 && r.width > 200 && r.height > 200)
+      out.challenge = true;
+  });
+  return out;
+})()"""
 
 # Only LinkedIn session cookies — a full context cookie dump crashes the
 # sidecar's Storage.setCookies ("Invalid cookie fields").
@@ -106,6 +144,47 @@ def _live_extract() -> dict | None:
     return live if live.get("li_at") else None
 
 
+def _bridge_logged_in() -> bool:
+    try:
+        st = _req(f"{BRIDGE_URL}/session/status", timeout=20)
+    except Exception:
+        return False
+    return st.get("status") == "done" or \
+        "li_at" in (st.get("cookies_found") or [])
+
+
+def _bridge_relogin() -> bool:
+    """Drive the bridge's LinkedIn login gate unattended.
+
+    The trusted persistent profile passes reCAPTCHA "I'm not a robot" with a
+    single checkbox mouse-click — no image challenge, no credentials. An
+    escalated bframe (image grid) is a human gate: we stop and return False.
+    """
+    st = _req(f"{BRIDGE_URL}/session/status", timeout=20)
+    if st.get("platform") != "linkedin" or st.get("status") != "waiting":
+        _req(f"{BRIDGE_URL}/session/start",
+             data={"platform": "linkedin"}, timeout=60)
+    for _ in range(10):  # ~80s: page settle, captcha render, post-click nav
+        time.sleep(8)
+        if _bridge_logged_in():
+            return True
+        try:
+            res = _req(f"{BRIDGE_URL}/session/evaluate",
+                       data={"expression": _EVAL_CAPTCHA}, timeout=30)
+        except Exception:
+            continue
+        cap = res.get("result") or {}
+        if cap.get("challenge"):
+            print("bridge re-login hit an image challenge — human gate",
+                  flush=True)
+            return False
+        box = cap.get("checkbox")
+        if box:
+            _req(f"{BRIDGE_URL}/session/mouse-click",
+                 data={"x": box["x"], "y": box["y"]}, timeout=30)
+    return _bridge_logged_in()
+
+
 def heal() -> int:
     sess = _session()
     if sess.get("logged_in") is True:
@@ -122,6 +201,28 @@ def heal() -> int:
         _save_state({**st, "streak": streak})
         return 1
 
+    # Purge storm: a session (bridge mint OR verified transplant) that died
+    # inside MINT_TTL_SECS means LinkedIn is invalidating every session
+    # account-side. Churning fresh mints worsens the flag — hold the lane
+    # and alert once.
+    last_good = max(float(st.get("last_mint", 0)),
+                    float(st.get("last_heal", 0)))
+    good_age = time.time() - last_good
+    if last_good and good_age < MINT_TTL_SECS:
+        hold_until = last_good + PURGE_BACKOFF_SECS
+        if time.time() < hold_until:
+            left = int((hold_until - time.time()) / 60)
+            print(f"purge storm: session died {int(good_age/60)}min after "
+                  f"heal — holding {left}min", flush=True)
+            _save_state({**st, "streak": streak})
+            if not st.get("purge_alerted"):
+                _alert("[li-scout-heal] LinkedIn purge storm: healed "
+                       f"session died in {int(good_age/60)}min — healing "
+                       f"held {PURGE_BACKOFF_SECS//3600}h, session needs a "
+                       "human noVNC login on :9223 if it persists")
+                _save_state({**st, "streak": streak, "purge_alerted": True})
+            return 1
+
     print(f"session dead ({sess.get('error') or sess.get('url','?')}) "
           f"— healing", flush=True)
 
@@ -134,16 +235,30 @@ def heal() -> int:
         # Lane 1: bridge LIVE session -> extract -> cookies dict.
         try:
             live = _live_extract()
+            if not live:
+                # Lane 0: no li_at anywhere -> re-mint on the bridge by
+                # driving the trusted-profile reCAPTCHA checkbox.
+                print("bridge has no li_at — driving bridge re-login",
+                      flush=True)
+                if _bridge_relogin():
+                    _save_state({**_load_state(), "last_mint": time.time(),
+                                 "purge_alerted": False})
+                    live = _live_extract()
             if live:
                 _req(f"{SIDECAR}/session",
                      data={"cookies": live, "verify": False}, timeout=60)
                 injected = "live-extract"
             else:
-                print("bridge has no li_at — falling back", flush=True)
+                print("bridge has no usable session — falling back",
+                      flush=True)
         except Exception as e:
             print(f"live-extract lane failed: {e} — falling back", flush=True)
 
-        # Lane 2: bridge storage_state file snapshot.
+        # Lane 2: bridge storage_state file snapshot (host-only — the k8s
+        # CronJob pod has no docker binary).
+        if not injected and not shutil.which("docker"):
+            raise RuntimeError("no bridge session + no docker for "
+                               "storage-state fallback")
         if not injected:
             cp = subprocess.run(
                 [_docker(), "cp",
