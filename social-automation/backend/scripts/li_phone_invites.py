@@ -198,12 +198,18 @@ def cohort(limit):
 
 
 def register(target):
+    # two-part contract: _register_cohort_invite tracks the prospect for the
+    # acceptance loop, _stamp_cohort writes linkedin_invite_at — the field the
+    # cohort scan filters on; without the stamp the person resurfaces every run
     payload = json.dumps(target)
+    pid = target.get("person_id") or ""
     code = (
         "import asyncio, json\n"
-        "from app.services.linkedin_invite_outreach import _register_cohort_invite\n"
+        "from datetime import UTC, datetime\n"
+        "from app.services.linkedin_invite_outreach import _register_cohort_invite, _stamp_cohort\n"
         "async def go():\n"
         f"    await _register_cohort_invite(json.loads({json.dumps(payload)}), plain=True)\n"
+        f"    await _stamp_cohort({json.dumps(pid)}, {{'linkedin_invite_at': datetime.now(UTC).isoformat(), 'linkedin_invite_via': 'phone_adb'}}, touch=True)\n"
         "    print('ok')\n"
         "asyncio.run(go())\n"
     )
