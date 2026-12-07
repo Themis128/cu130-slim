@@ -753,7 +753,11 @@ async def rebuild(*, session_factory=None, team_id: Any = None) -> dict[str, Any
                     "is_test": stmt.excluded.is_test,
                     "is_owner": stmt.excluded.is_owner,
                     "stage_entered_at": stmt.excluded.stage_entered_at,
-                    "meta_data": stmt.excluded.meta_data,
+                    # merge, don't replace: automation lanes stamp their own keys
+                    # (linkedin_invite_at/unavailable, brain marks) into meta_data
+                    # and a wholesale replace wipes them every sync pass. Sync
+                    # keys win conflicts (right side of ||), lane keys survive.
+                    "meta_data": func.coalesce(FunnelPerson.meta_data, stmt.excluded.meta_data).op("||")(stmt.excluded.meta_data),
                     "updated_at": now,
                 },
             )
