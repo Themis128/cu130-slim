@@ -249,23 +249,16 @@
         "PATH": "/home/tbaltzakis/.local/node/v22.23.5/bin:/home/tbaltzakis/.local/bin:/home/tbaltzakis/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
       }
     },
-    "serena-wt-notion-purge": {
-      "command": "uvx",
+    "infrastructure": {
+      "command": "/home/tbaltzakis/.local/share/infrastructure-mcp/infrastructure-mcp",
       "args": [
-        "--from",
-        "git+https://github.com/oraios/serena",
-        "serena",
-        "start-mcp-server",
-        "--context",
-        "ide-assistant",
-        "--project",
-        "/home/tbaltzakis/cloudless.gr/.worktrees/notion-purge",
-        "--open-web-dashboard",
-        "false"
-      ],
-      "env": {
-        "PATH": "/home/tbaltzakis/.local/node/v22.23.5/bin:/home/tbaltzakis/.local/bin:/home/tbaltzakis/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-      }
+        "-inventory",
+        "/home/tbaltzakis/.local/share/infrastructure-mcp/inventory.yaml"
+      ]
+    },
+    "kubernetes": {
+      "command": "/home/tbaltzakis/.local/share/k8s-mcp/kubernetes-mcp-server",
+      "args": []
     }
   }
 }

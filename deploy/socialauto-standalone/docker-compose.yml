@@ -389,6 +389,7 @@ services:
     init: true
     ports:
       - "127.0.0.1:9225:9225"
+      - "192.168.1.23:9225:9225"
     environment:
       - LINKEDIN_SIDECAR_PORT=9225
       - TZ=Europe/Athens
