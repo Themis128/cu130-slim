@@ -759,48 +759,6 @@ services:
   # metabase) working; the default (socialauto-standalone_default) network
   # makes them native. Secret values live in .env (INFISICAL_*/POSTGRES_*/
   # FLOWER_* keys); INFISICAL_ENCRYPTION_KEY/AUTH_SECRET/SITE_URL matched the
-  # vault snapshot.
-  infisical:
-    image: infisical/infisical:latest-postgres
-    container_name: infisical
-    restart: unless-stopped
-    entrypoint: ["docker-entrypoint.sh"]
-    command: ["./standalone-entrypoint.sh"]
-    environment:
-      - DB_CONNECTION_URI=${INFISICAL_DB_CONNECTION_URI}
-      - REDIS_URL=${INFISICAL_REDIS_URL}
-      - ENCRYPTION_KEY=${INFISICAL_ENCRYPTION_KEY}
-      - AUTH_SECRET=${INFISICAL_AUTH_SECRET}
-      - SITE_URL=${INFISICAL_SITE_URL}
-      - POSTHOG_API_KEY=${INFISICAL_POSTHOG_API_KEY}
-      - CAPTCHA_SITE_KEY=${INFISICAL_CAPTCHA_SITE_KEY}
-      - SMTP_HOST=192.168.1.130
-      - SMTP_PORT=587
-      - SMTP_SECURE=true
-      - "SMTP_TLS_REJECT_UNAUTHORIZED=false"
-      - SMTP_FROM_NAME=Cloudless Infisical
-      - SMTP_FROM_ADDRESS=noreply@cloudless.gr
-      - SMTP_USERNAME=tbaltzakis@cloudless.gr
-      - SMTP_PASSWORD=${INFISICAL_SMTP_PASSWORD}
-      - NODE_ENV=production
-      - STANDALONE_BUILD=true
-      - STANDALONE_MODE=true
-      - NODE_OPTIONS=--max-old-space-size=1024
-      - HOST=0.0.0.0
-      - PORT=8080
-      - HTTPS_ENABLED=false
-      - TELEMETRY_ENABLED=true
-    ports:
-      - "127.0.0.1:8090:8080"
-      - "${INFISICAL_TAILNET_IP:?set INFISICAL_TAILNET_IP}:8090:8080"
-    networks: [cu130-db, default]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/status || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
-
   postgres:
     image: postgres:16-alpine
     container_name: postgres
