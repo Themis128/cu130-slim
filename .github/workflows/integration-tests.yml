@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
   changes:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     timeout-minutes: 5
     outputs:
@@ -63,13 +64,11 @@ jobs:
 
   integration-test:
     needs: changes
-    if: needs.changes.outputs.relevant == 'true'
+    if: (needs.changes.outputs.relevant == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     timeout-minutes: 45
     env:
       CI: "true"
-      DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/social_test
-      REDIS_URL: redis://localhost:6379/0
       SECRET_KEY: test-secret-key-for-testing-only
       ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
       JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only
@@ -84,7 +83,7 @@ jobs:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: social_test
         ports:
-          - 5432:5432
+          - "5432"
         options: >-
           --health-cmd="pg_isready -U test -d social_test"
           --health-interval=5s
@@ -93,7 +92,7 @@ jobs:
       redis:
         image: mirror.gcr.io/library/redis:7-alpine
         ports:
-          - 6379:6379
+          - "6379"
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=5s
@@ -102,6 +101,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      - name: Resolve CI service ports
+        run: |
+          # Dynamic host ports: production Postgres/Redis already bind
+          # 5432/6379 on this runner's shared Docker engine.
+          echo "PG_PORT=${{ job.services.postgres.ports[5432] }}" >> "$GITHUB_ENV"
+          echo "REDIS_PORT=${{ job.services.redis.ports[6379] }}" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgresql+asyncpg://test:test@localhost:${{ job.services.postgres.ports[5432] }}/social_test" >> "$GITHUB_ENV"
+          echo "REDIS_URL=redis://localhost:${{ job.services.redis.ports[6379] }}/0" >> "$GITHUB_ENV"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -139,7 +147,7 @@ jobs:
           # NOTE: pg_isready is not preinstalled on hosted runners — use a raw TCP check.
           # The Postgres service container healthcheck already ensures the DB is accepting connections.
           for i in {1..30}; do
-            if (echo > /dev/tcp/127.0.0.1/5432) > /dev/null 2>&1; then
+            if (echo > /dev/tcp/127.0.0.1/${PG_PORT}) > /dev/null 2>&1; then
               echo "PostgreSQL is ready"
               exit 0
             fi
@@ -153,7 +161,7 @@ jobs:
         run: |
           # NOTE: redis-cli is not preinstalled on hosted runners — use a raw TCP check.
           for i in {1..30}; do
-            if (echo > /dev/tcp/127.0.0.1/6379) > /dev/null 2>&1; then
+            if (echo > /dev/tcp/127.0.0.1/${REDIS_PORT}) > /dev/null 2>&1; then
               echo "Redis is ready"
               exit 0
             fi
@@ -171,10 +179,10 @@ jobs:
       - name: Start backend server
         run: |
           cd social-automation/backend
-          uvicorn app.main:app --host 0.0.0.0 --port 8083 > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
+          uvicorn app.main:app --host 0.0.0.0 --port 18083 > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/uvicorn.pid"
           for attempt in {1..60}; do
-            if curl --fail --silent http://localhost:8083/health > /dev/null; then
+            if curl --fail --silent http://localhost:18083/health > /dev/null; then
               echo "Backend is ready after ${attempt} attempt(s)"
               exit 0
             fi
@@ -191,7 +199,7 @@ jobs:
 
       - name: Test backend health endpoint
         run: |
-          curl -f http://localhost:8083/health || exit 1
+          curl -f http://localhost:18083/health || exit 1
 
       - name: Dump backend server log on failure
         if: ${{ failure() }}
@@ -203,7 +211,7 @@ jobs:
       - name: Test backend API endpoints
         run: |
           # Test auth endpoints
-          curl -X POST http://localhost:8083/api/v1/auth/register \
+          curl -X POST http://localhost:18083/api/v1/auth/register \
             -H "Content-Type: application/json" \
             -d '{"email": "test@example.com", "password": "testpass123", "name": "Test User"}' \
             -f || echo "Auth register test failed (may be expected if user exists)"

@@ -47,6 +47,7 @@ jobs:
   trivy-filesystem:
     timeout-minutes: 60
     name: Trivy Filesystem Scan
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
@@ -94,6 +95,7 @@ jobs:
   trivy-images:
     timeout-minutes: 60
     name: Trivy Image Scan
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
@@ -115,11 +117,12 @@ jobs:
 
       - name: Free up disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/pipx \
-            /opt/hostedtoolcache /usr/share/swift /usr/local/lib/node_modules \
-            /usr/local/.ghcup /opt/az /usr/lib/jvm /opt/microsoft 2>/dev/null || true
-          docker system prune -af
-
+          # Persistent self-hosted runner on the production Docker engine:
+          # never remove containers, tagged images, volumes or host
+          # toolchains. Cleanup is scoped to dangling layers + build cache.
+          docker image prune -f || true
+          docker builder prune -af || true
+          df -h / /tmp || true
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -246,6 +249,7 @@ jobs:
   trivy-sbom:
     timeout-minutes: 60
     name: Generate SBOM
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
@@ -257,11 +261,12 @@ jobs:
 
       - name: Free up disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/pipx \
-            /opt/hostedtoolcache /usr/share/swift /usr/local/lib/node_modules \
-            /usr/local/.ghcup /opt/az /usr/lib/jvm /opt/microsoft 2>/dev/null || true
-          docker system prune -af
-
+          # Persistent self-hosted runner on the production Docker engine:
+          # never remove containers, tagged images, volumes or host
+          # toolchains. Cleanup is scoped to dangling layers + build cache.
+          docker image prune -f || true
+          docker builder prune -af || true
+          df -h / /tmp || true
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -366,7 +371,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    if: github.event_name == 'pull_request'
+    if: (github.event_name == 'pull_request') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
 
     steps:
       - name: Checkout repository

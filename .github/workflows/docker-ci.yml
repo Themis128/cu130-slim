@@ -37,6 +37,7 @@ concurrency:
 jobs:
   stack-ops-test:
     timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +47,7 @@ jobs:
       - run: pip install pytest && python -m pytest stack-ops/test_stack_ops.py -v --tb=short
 
   build-and-push:
-    if: github.actor != 'dependabot[bot]'
+    if: (github.actor != 'dependabot[bot]') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 60
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     strategy:
@@ -82,11 +83,12 @@ jobs:
       - name: Free up disk space
         if: matrix.service.name == 'comfyui'
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/pipx \
-            /opt/hostedtoolcache /usr/share/swift /usr/local/lib/node_modules \
-            /usr/local/.ghcup /opt/az /usr/lib/jvm /opt/microsoft 2>/dev/null || true
-          docker system prune -af
-
+          # Persistent self-hosted runner on the production Docker engine:
+          # never remove containers, tagged images, volumes or host
+          # toolchains. Cleanup is scoped to dangling layers + build cache.
+          docker image prune -f || true
+          docker builder prune -af || true
+          df -h / /tmp || true
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -179,11 +181,14 @@ jobs:
             type=docker,dest=/tmp/image.tar,compression=zstd,compression-level=3,force-compression=true
             ${{ (github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))) && 'type=image,push=true,compression=zstd,compression-level=3' || '' }}
 
-      - name: Free disk space before vulnerability scan
+      - name: Free up disk space
         run: |
-          docker system prune -af --volumes || true
-          df -h / /tmp
-
+          # Persistent self-hosted runner on the production Docker engine:
+          # never remove containers, tagged images, volumes or host
+          # toolchains. Cleanup is scoped to dangling layers + build cache.
+          docker image prune -f || true
+          docker builder prune -af || true
+          df -h / /tmp || true
       - name: Resolve primary image tag
         id: image
         if: github.event_name == 'push'
