@@ -38,6 +38,34 @@ def omv_listening() -> bool:
         return False  # can't tell -> don't thrash
 
 
+
+
+def omv_probe() -> bool:
+    """End-to-end: does the tunnel actually forward to a live DMR?
+    The 2026-12-07 zombie-tunnel incident: sshd-session held the 12436 bind
+    but forwarded nothing — listen-only checks reported healthy while DMR
+    was unreachable from omv."""
+    try:
+        out = subprocess.run(
+            ["ssh", "-i", os.path.expanduser("~/.ssh/omv_id_rsa"),
+             "-o", "ConnectTimeout=8", "-o", "BatchMode=yes",
+             "omv", "curl -s -m6 -o /dev/null -w '%{http_code}' "
+             "http://127.0.0.1:12436/engines/llama.cpp/v1/models"],
+            capture_output=True, text=True, timeout=30).stdout.strip()
+        return out == "200"
+    except Exception:
+        return False
+
+
+def omv_kill_zombie() -> None:
+    """Kill the sshd-session holding the 12436 bind so a fresh tunnel can take it."""
+    subprocess.run(
+        ["ssh", "-i", os.path.expanduser("~/.ssh/omv_id_rsa"),
+         "-o", "ConnectTimeout=8", "-o", "BatchMode=yes",
+         "omv", "sudo ss -tlnp | grep ':12436 ' | grep -oP 'pid=\\K[0-9]+' "
+         "| sort -u | xargs -r sudo kill"],
+        capture_output=True, timeout=25)
+
 def relaunch() -> None:
     subprocess.run(
         ["powershell.exe", "-NoProfile", "-Command",
@@ -54,28 +82,45 @@ def tg(text: str) -> None:
 
 
 def main() -> int:
-    up = omv_listening()
+    listening = omv_listening()
     try:
         st = json.load(open(STATE))
     except Exception:
         st = {}
     was_up = st.get("up")
+    now = int(time.time())
 
-    if up:
+    if listening and omv_probe():
         if was_up is False:
-            tg("omv:12436 listening again — tunnel healed")
+            tg("omv:12436 tunnel forwarding again — healed")
         st["up"] = True
-        st["last_ok"] = int(time.time())
+        st["last_ok"] = now
+        up = True
+    elif listening:
+        # zombie tunnel OR wedged DMR backend — same symptom. Kill+relaunch at
+        # most once/hour; beyond that it's the backend, not the tunnel.
+        last_zkill = st.get("last_zombie_kill", 0)
+        if now - last_zkill > 3600:
+            tg("omv:12436 listening but NOT forwarding — killing zombie tunnel, relaunching; "
+               "if this repeats the DMR backend itself is wedged")
+            omv_kill_zombie()
+            time.sleep(3)
+            relaunch()
+            st["last_zombie_kill"] = now
+        st["up"] = False
+        st["last_fail"] = now
+        up = "zombie-ish"
     else:
         if was_up is not False:
             tg("omv:12436 NOT listening — relaunching dmr-tunnel VBS")
         relaunch()
         st["up"] = False
-        st["last_fail"] = int(time.time())
+        st["last_fail"] = now
+        up = False
 
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     json.dump(st, open(STATE, "w"))
-    print(f"dmr-tunnel-watch: omv_12436={'up' if up else 'down(relaunching)'}")
+    print(f"dmr-tunnel-watch: omv_12436={up if isinstance(up, str) else ('up' if up else 'down(relaunching)')}")
     return 0
 
 
