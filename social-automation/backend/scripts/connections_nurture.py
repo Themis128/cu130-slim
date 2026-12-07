@@ -37,10 +37,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import random
 import re
 import sys
-import os
 
 for path in ("/app", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))):
     if path not in sys.path and os.path.isdir(os.path.join(path, "app")):
