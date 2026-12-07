@@ -168,7 +168,17 @@ Return JSON only:
             allow_fallback=True,
             platform=platform,
         )
-    slides = spec.get("slides") or []
+    # DMR/CF structured output is shape-unstable: the model may return the
+    # slides array bare, wrapped in {"slides": [...]}, or inside an
+    # unexpected single-key envelope. Normalize all of them to a list.
+    if isinstance(spec, list):
+        slides = spec
+    elif isinstance(spec, dict):
+        slides = spec.get("slides")
+        if not isinstance(slides, list):
+            slides = next((v for v in spec.values() if isinstance(v, list)), [])
+    else:
+        slides = []
     # Spell-correct before render — pixels can't be fixed afterwards.
     from app.services.media_spellcheck import correct_text
 
