@@ -479,6 +479,15 @@ def test_badge_degree_re():
 # ── ingest _run ────────────────────────────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def _li_surface_sidecar(monkeypatch):
+    # _LISurface is bridge-first; every test here exercises the sidecar
+    # lane through httpx/function mocks. Pinning the surface keeps tests
+    # off the real bridge (CI has no browser-novnc — a resolved name
+    # returns non-JSON garbage through evaluate).
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
+
+
 def _li_http(monkeypatch, handler):
     calls: list[httpx.Request] = []
 
@@ -509,7 +518,7 @@ def _feed_handler(posts, health=None):
 async def test_ingest_skips_without_session(monkeypatch):
     _li_http(monkeypatch, _feed_handler([], health={"has_session": False}))
     out = await LI._run()
-    assert out == {"skipped": "no_session"}
+    assert out == {"skipped": "sidecar:no_session"}
 
 
 @pytest.mark.asyncio
@@ -519,7 +528,7 @@ async def test_ingest_skips_when_rate_limited(monkeypatch):
         _feed_handler([], health={"has_session": True, "rate_limited": True, "rate_limit_until": "x"}),
     )
     out = await LI._run()
-    assert out["skipped"] == "rate_limited"
+    assert out["skipped"] == "sidecar:rate_limited"
 
 
 @pytest.mark.asyncio
@@ -538,7 +547,7 @@ async def test_ingest_unreachable_and_wake_fails(monkeypatch):
 
     monkeypatch.setattr(SO, "wake", _wake)
     out = await LI._run()
-    assert out == {"skipped": "sidecar unreachable"}
+    assert out == {"skipped": "sidecar:unreachable"}
 
 
 @pytest.mark.asyncio
@@ -562,7 +571,7 @@ async def test_ingest_unreachable_wake_recovers(monkeypatch):
 
     monkeypatch.setattr(SO, "wake", _wake)
     out = await LI._run()
-    assert out == {"skipped": "no_session"}
+    assert out == {"skipped": "sidecar:no_session"}
 
 
 def _post(**kw):
@@ -779,7 +788,7 @@ async def test_scout_skips_on_dead_sidecar(monkeypatch):
         return None, "no_session"
 
     monkeypatch.setattr(LI, "_sidecar_client", _dead)
-    assert await LI._scout() == {"skipped": "no_session"}
+    assert await LI._scout() == {"skipped": "sidecar:no_session"}
 
 
 @pytest.mark.asyncio
@@ -820,7 +829,7 @@ async def test_scout_seeds_prospects(monkeypatch):
 
     monkeypatch.setattr(SE, "upsert_linkedin_prospect", _upsert)
     out = await LI._scout(count=1)
-    assert out == {"new": 1, "refreshed": 1}
+    assert out == {"new": 1, "refreshed": 1, "surface": "sidecar"}
     # percent-encoded slugs are decoded before storing
     assert upserted[0][0] == "m-a" and upserted[0][1] == "2nd"
     assert upserted[1][0] == "α"
@@ -865,7 +874,7 @@ async def test_scout_handles_error_dict_and_transport_failure(monkeypatch):
     db = _DB()
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
     out = await LI._scout(count=2)
-    assert out == {"new": 0, "refreshed": 0}
+    assert out == {"new": 0, "refreshed": 0, "surface": "sidecar"}
     assert db.commits == 1
 
 
@@ -902,7 +911,7 @@ async def test_scout_upsert_failure_skips_row(monkeypatch):
 
     monkeypatch.setattr(SE, "upsert_linkedin_prospect", _boom)
     out = await LI._scout(count=1)
-    assert out == {"new": 0, "refreshed": 0}
+    assert out == {"new": 0, "refreshed": 0, "surface": "sidecar"}
 
 
 # ── warmup task ────────────────────────────────────────────────────────
@@ -1024,7 +1033,7 @@ async def test_scout_upsert_none_skips_row(monkeypatch):
 
     monkeypatch.setattr(SE, "upsert_linkedin_prospect", _none)
     out = await LI._scout(count=1)
-    assert out == {"new": 0, "refreshed": 0}
+    assert out == {"new": 0, "refreshed": 0, "surface": "sidecar"}
 
 
 @pytest.mark.asyncio

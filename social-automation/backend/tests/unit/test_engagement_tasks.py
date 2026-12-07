@@ -87,6 +87,15 @@ def _use_db(monkeypatch, db):
     return db
 
 
+@pytest.fixture(autouse=True)
+def _li_surface_sidecar(monkeypatch):
+    # _LISurface is bridge-first; every test in this file exercises the
+    # sidecar lane through httpx mocks. Pinning the surface keeps tests
+    # off the real bridge — in CI `browser-novnc` can resolve/proxy to a
+    # live host and the bridge eval then returns non-JSON garbage.
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
+
+
 def _mock_http(monkeypatch, mod, handler):
     calls: list[httpx.Request] = []
 

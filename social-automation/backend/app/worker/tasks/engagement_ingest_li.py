@@ -328,26 +328,14 @@ class _LISurface:
         return str((probe.get("result") if isinstance(probe, dict) else probe) or "")
 
     async def _try_sidecar(self) -> str:
-        c = httpx.AsyncClient(base_url=SIDECAR, timeout=90)
-        try:
-            h = (await c.get("/health")).json()
-        except Exception:
-            from app.services import stack_ops
-
-            if not await stack_ops.wake("linkedin-browser-sidecar"):
-                await c.aclose()
-                return "unreachable"
-            try:
-                h = (await c.get("/health")).json()
-            except Exception as e:
-                await c.aclose()
-                return f"unreachable:{type(e).__name__}"
-        if h.get("rate_limited"):
-            await c.aclose()
-            return "rate_limited"
-        if not h.get("has_session"):
-            await c.aclose()
-            return "no_session"
+        # Delegates to the shared health gate — same wake/retry path, and
+        # keeps the _sidecar_client monkeypatch seam the tests use.
+        c, why = await _sidecar_client()
+        if why:
+            # Reasons arrive namespaced ("sidecar unreachable[: X]") —
+            # strip the prefix for the surface:reason join.
+            r = why[len("sidecar "):] if why.startswith("sidecar ") else why
+            return r.replace(": ", ":", 1)
         self._c = c
         return ""
 
