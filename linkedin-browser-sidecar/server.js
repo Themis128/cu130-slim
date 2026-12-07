@@ -51,6 +51,7 @@ import rateLimit from "express-rate-limit";
 import { chromium } from "patchright";
 import dns from "node:dns/promises";
 import net from "node:net";
+import os from "node:os";
 import fs from "fs";
 import path from "path";
 import {
@@ -112,6 +113,58 @@ function sanitizeStorageState(state) {
   };
 }
 
+// Chromium's Singleton{Lock,Cookie,Socket} entries in USER_DATA_DIR are
+// symlinks to "<hostname>-<pid>" naming the owning browser process. A
+// container restart or recreate orphans them and the next
+// launchPersistentContext refuses with "profile appears to be in use"
+// (2026-12-07 incident: stale lock from dead container pid 188 wedged every
+// heal lane). Clear an entry only when its recorded owner is provably
+// gone — foreign hostname (previous container incarnation) or a dead /
+// non-chrome pid. A live chrome pid means a real second instance: keep
+// the lock and let the launch fail honestly.
+function clearStaleSingletonLocks() {
+  const selfHost = os.hostname();
+  for (const name of [
+    "SingletonLock",
+    "SingletonCookie",
+    "SingletonSocket",
+  ]) {
+    const p = path.join(USER_DATA_DIR, name);
+    let target = null;
+    let stale = false;
+    try {
+      target = fs.readlinkSync(p);
+      const m = target.match(/^(.*)-(\d+)$/);
+      if (!m) continue; // unparseable — cannot prove stale, leave it
+      if (m[1] !== selfHost) {
+        stale = true; // owner lived in a previous container incarnation
+      } else {
+        const pid = Number(m[2]);
+        try {
+          process.kill(pid, 0);
+          const comm = fs
+            .readFileSync(`/proc/${pid}/comm`, "utf-8")
+            .trim()
+            .toLowerCase();
+          stale = !comm.startsWith("chrom");
+        } catch (e) {
+          stale = e.code !== "EPERM"; // ESRCH → dead owner; EPERM → alive
+        }
+      }
+    } catch (_) {
+      continue; // missing or not a symlink — nothing to clear
+    }
+    if (!stale) continue;
+    try {
+      fs.unlinkSync(p);
+      agentLog("H-LAUNCH", "clearStaleSingletonLocks", "cleared stale profile lock", {
+        name,
+        target,
+      });
+    } catch (_) {}
+  }
+}
+
 function buildLaunchOpts() {
   const proxyServer = process.env.LINKEDIN_PROXY || process.env.PROXY_URL || "";
   const opts = {
@@ -161,6 +214,7 @@ async function openContext(launchOpts = null, fresh = false) {
   };
 
   if (PERSISTENT_PROFILE) {
+    clearStaleSingletonLocks();
     // launchPersistentContext returns the context directly — cookies,
     // IndexedDB and fingerprint seeds all live in USER_DATA_DIR on the
     // /data volume and survive container restarts. li-session.json stays
