@@ -1,4 +1,3 @@
-Output from command in shell a851e9:
 """Cloudless branded slideshow video — the company-voice video pipeline.
 
 Derived from the LinkedIn Company Page media strategy (see the
@@ -627,8 +626,3 @@ async def generate_branded_video_asset(
         info["bytes"] / 1e6,
     )
     return asset
-
-
-Exit code: 0
-
-`| head -40` was parsed out (40 of 628 total lines shown).
