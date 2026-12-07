@@ -227,7 +227,9 @@ def stamp_skip(target, reason):
         "from datetime import UTC, datetime\n"
         "from app.services.linkedin_invite_outreach import _stamp_cohort\n"
         "async def go():\n"
-        f"    await _stamp_cohort({json.dumps('__PID__')}, {{'linkedin_invite_unavailable': True, 'linkedin_invite_skip_reason': {json.dumps(reason)}, 'linkedin_invite_skip_at': datetime.now(UTC).isoformat()}})\n"
+        f"    patch = {{'linkedin_invite_unavailable': True, 'linkedin_invite_skip_reason': {json.dumps(reason)},\n"
+        f"             'linkedin_invite_skip_at': datetime.now(UTC).isoformat()}}\n"
+        f"    await _stamp_cohort({json.dumps('__PID__')}, patch)\n"
         "    print('ok')\n"
         "asyncio.run(go())\n"
     ).replace("__PID__", pid)
