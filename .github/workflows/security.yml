@@ -82,6 +82,13 @@ jobs:
           name: dependency-check-report
           path: reports/
 
+      # The Dependency-Check container writes reports/ as root into the
+      # persistent self-hosted workdir; every subsequent job's checkout
+      # then dies on EACCES unlink. Remove it as root from a container.
+      - name: Clean up root-owned dependency-check reports
+        if: always()
+        run: docker run --rm -v "$PWD:/w" alpine:3 rm -rf /w/reports
+
   container-scan:
     if: (github.actor != 'dependabot[bot]') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 60
