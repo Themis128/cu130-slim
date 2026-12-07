@@ -179,10 +179,19 @@ jobs:
           cd social-automation/backend
           alembic upgrade head
 
+      # Both cu130-slim runners share this host's netns — a fixed port
+      # collides with a sibling job or a leaked backend (observed EADDRINUSE
+      # on 18083 from an orphaned uvicorn). Grab a per-job ephemeral port.
+      - name: Pick a free backend port
+        run: |
+          port=$(python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1',0)); p=s.getsockname()[1]; s.close(); print(p)")
+          echo "TEST_API_PORT=$port" >> "$GITHUB_ENV"
+          echo "API_URL=http://localhost:$port" >> "$GITHUB_ENV"
+
       - name: Start backend server
         run: |
           cd social-automation/backend
-          uvicorn app.main:app --host 0.0.0.0 --port 18083 > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
+          uvicorn app.main:app --host 0.0.0.0 --port "$TEST_API_PORT" > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/uvicorn.pid"
           for attempt in {1..60}; do
             if curl --fail --silent "${API_URL}/health" > /dev/null; then
