@@ -1726,9 +1726,9 @@ jobs:
   pre_activation:
     name: pre_activation
     if: >
-      (github.event_name != 'pull_request' && github.event_name != 'pull_request_review') ||
+      ((github.event_name != 'pull_request' && github.event_name != 'pull_request_review') ||
       github.event.pull_request.stack == null ||
-      github.event.pull_request.stack.position == github.event.pull_request.stack.size
+      github.event.pull_request.stack.position == github.event.pull_request.stack.size)
       && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux, X64, cu130-slim]
     env:
