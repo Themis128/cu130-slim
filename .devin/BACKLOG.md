@@ -6898,3 +6898,27 @@ the tweety→twscrape→browser-scrape chain.
 - **Merged this session**: cloudless.gr #2583 (auto-merge treadmill);
   cu130-slim #3178 (this docs note). Everything else queued on
   auto-merge as checks cycle.
+## 2026-12-07 ~06:00 UTC — LinkedIn session-hijack fix: scout+ingest move to the minting browser (#3189)
+
+- **Root cause of the night's purge storm (research-confirmed):** LinkedIn
+  binds `li_at` to the minting browser's identity (UA + fingerprint). A
+  bridge-minted token exercised under the sidecar's patchright fingerprint
+  reads as session hijacking → server-side revocation in <40min — kills
+  BOTH copies, and every re-mint during the storm compounds the flag
+  (escalated to edge-429 on the login page for browsers; curl stayed 200).
+- **`_LISurface`** in `app/worker/tasks/engagement_ingest_li.py` — the two
+  read-only voyager lanes (`_run` feed ingest, `_scout` people-search)
+  now evaluate on the **bridge first** (the minting browser,
+  orchestrator-locked via `BrowserSession`, contention-aware
+  `BrowserBridgeClient`), sidecar fallback. `LI_SCOUT_SURFACE` env:
+  `sidecar-first`/`sidecar`/`bridge` kill switches. `_warmup` stays on
+  the sidecar (heavy DOM profile navigation).
+- **`li_scout_session_heal.py` fully-quiet purge hold:** new `last_dead`
+  state — a session observed dead <`MINT_TTL_SECS` after a mint/heal arms
+  a `PURGE_BACKOFF_SECS` hold that suppresses ALL LinkedIn traffic
+  including the `/session` probe (itself flag traffic — the probe
+  navigates /feed). First dead probe pays once, then silence.
+- **Verified:** 79/79 `test_engagement_tasks.py` (3 updated to the new
+  `surface:reason` skip format), ruff clean, quiet hold live-verified
+  (`died 37min after heal — holding 322min (quiet)`), k8s ConfigMap
+  `li-scout-heal` synced. Workers ship via image rebuild on merge.
