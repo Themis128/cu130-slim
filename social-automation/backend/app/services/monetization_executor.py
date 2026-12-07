@@ -39,7 +39,7 @@ from app.models.social_account import SocialAccount
 from app.models.user import Team
 from app.services.content_sanitizer import sanitize_post_text
 from app.services.monetization_report import MonetizationAction
-from app.services.utm import _CTA_DEFAULT_URL, _CTA_URL_BY_PLATFORM, _cta_line
+from app.services.utm import _CTA_DEFAULT_URL, _CTA_LINES_AUDIT, _CTA_LINES_PRICING, _CTA_URL_BY_PLATFORM, _cta_line
 
 logger = logging.getLogger(__name__)
 
@@ -226,25 +226,102 @@ def _ensure_funnel_cta(content: str, platform: str, campaign: str = "social-post
     return f"{content.rstrip()}\n\n{_cta_line(raw, content)}: {url}"
 
 
-_BRAND_TOPIC_TERMS = (
-    "cloudless", "cloud", "server", "servers", "hosting", "infra",
-    "devops", "automation", "saas", "software", "website", "webinar",
-    "seo", "marketing", "social media", "digital", "agency", "audit",
-    "consultation", "self-host", "selfhost", "costs", "startup",
-    "greece", "greek", "athens", "smb", "ecommerce", "crm", "api",
-    "llm", "ai", "agentic", "chatbot", "app", "apps",
-    "p95", "latency", "uptime", "benchmark", "deploy", "docker",
-    "kubernetes", "k8s", "github", "ci/cd", "python", "typescript",
-    "celery", "redis", "postgres", "pipeline", "worker", "queue",
-    "cache", "migration", "rollback", "hotfix", "refactor", "coverage",
-    "observability", "open source", "release", "merge", "build",
+# Distinctive terms: a single hit is a legitimate topical signal.
+_BRAND_STRONG_TERMS = (
+    "cloudless",
+    "server",
+    "servers",
+    "hosting",
+    "infra",
+    "devops",
+    "automation",
+    "saas",
+    "software",
+    "website",
+    "webinar",
+    "seo",
+    "marketing",
+    "social media",
+    "agency",
+    "audit",
+    "consultation",
+    "self-host",
+    "selfhost",
+    "startup",
+    "greece",
+    "greek",
+    "athens",
+    "smb",
+    "ecommerce",
+    "crm",
+    "llm",
+    "agentic",
+    "chatbot",
+    "ai agent",
+    "ai agents",
+    "ai-agent",
+    "ai-agents",
+    "p95",
+    "latency",
+    "uptime",
+    "benchmark",
+    "deploy",
+    "docker",
+    "kubernetes",
+    "k8s",
+    "github",
+    "ci/cd",
+    "python",
+    "typescript",
+    "celery",
+    "redis",
+    "postgres",
+    "observability",
+    "open source",
 )
-_URL_STRIP_RE = re.compile(
-    r"https?://\S+|www\.\S+|\b(?:[a-z0-9-]+\.)*cloudless\.gr\S*"
+# Ambiguous terms: generic English words that only signal the brand in
+# technical context — a lone hit proves nothing ("Build your winter
+# wardrobe" is retail copy, not engineering). They count only when
+# corroborated by a second distinct signal (devin-review #3215).
+_BRAND_WEAK_TERMS = (
+    "cloud",
+    "digital",
+    "costs",
+    "api",
+    "ai",
+    "app",
+    "apps",
+    "pipeline",
+    "worker",
+    "queue",
+    "cache",
+    "migration",
+    "rollback",
+    "hotfix",
+    "refactor",
+    "coverage",
+    "release",
+    "merge",
+    "build",
 )
-# the appended funnel CTA is "label: url" as the last paragraph — it must
-# not supply the topical signal (finding: audit CTA let off-topic through)
-_CTA_TAIL_RE = re.compile(r"\n\n[^\n]+?:\s*https?://\S+\s*$")
+_BRAND_TOPIC_TERMS = _BRAND_STRONG_TERMS + _BRAND_WEAK_TERMS
+_URL_STRIP_RE = re.compile(r"https?://\S+|www\.\S+|\b(?:[a-z0-9-]+\.)*cloudless\.gr\S*")
+# the appended funnel CTA is "<pool label>: url" as the last paragraph —
+# it must not supply the topical signal (finding: audit CTA let off-topic
+# through). Match ONLY the deterministic pool labels, not arbitrary prose:
+# generated copy can legitimately close with its own "label: <link>"
+# paragraph, and stripping that drops real topical terms (devin-review #3215).
+_CTA_LABELS_RE = "|".join(re.escape(lbl) for lbl in sorted(set(_CTA_LINES_AUDIT) | set(_CTA_LINES_PRICING), key=len, reverse=True))
+_CTA_TAIL_RE = re.compile(
+    r"(?:\A|\n\n)(?:" + _CTA_LABELS_RE + r":\s*https?://\S+"
+    # model-written funnel CTAs don't come from the pool: a final
+    # "label: <url>" paragraph whose URL points at a KNOWN FUNNEL
+    # destination (consultation/contact/pricing/links) is a CTA tail,
+    # not signal — resource links keep their topical terms.
+    # \A alternative: a CTA-only post (empty body + append) strips to "".
+    r"|[^\n]{1,140}?:\s*https?://\S*cloudless\.gr\S*"
+    r"(?:consultation|contact|pricing|links)\S*)\s*$"
+)
 
 
 def _on_brand_copy(content: str, brand_dict: dict | None) -> bool:
@@ -258,10 +335,25 @@ def _on_brand_copy(content: str, brand_dict: dict | None) -> bool:
     for tok in re.split(r"[^a-z0-9]+", (brand_dict or {}).get("name", "").lower()):
         if len(tok) >= 4:
             terms.add(tok)
-    pattern = re.compile(
-        r"\b(?:" + "|".join(re.escape(t) for t in sorted(terms, key=len, reverse=True)) + r")\b"
+    # brand-name tokens (outside both lists) count as strong signals
+    strong = sorted(
+        (set(terms) & set(_BRAND_STRONG_TERMS)) | (set(terms) - set(_BRAND_TOPIC_TERMS)),
+        key=len,
+        reverse=True,
     )
-    return bool(pattern.search(text))
+    weak = sorted(set(terms) & set(_BRAND_WEAK_TERMS), key=len, reverse=True)
+    strong_hits = set()
+    weak_hits = set()
+    if strong:
+        pat = re.compile(r"\b(?:" + "|".join(re.escape(t) for t in strong) + r")\b")
+        strong_hits = set(pat.findall(text))
+    if weak:
+        patw = re.compile(r"\b(?:" + "|".join(re.escape(t) for t in weak) + r")\b")
+        weak_hits = set(patw.findall(text))
+    if strong_hits:
+        return True
+    # weak terms only count when corroborated by a second distinct signal
+    return len(weak_hits) >= 2
 
 
 async def _generate_copy(

@@ -1138,3 +1138,45 @@ def test_on_brand_copy_on_topic_with_cta_passes():
     on_topic = ("We automate your SMB social stack — cloud hosting, CRM "
                 "sync, AI agents.\n\nBook a free audit: https://cloudless.gr/contact")
     assert X._on_brand_copy(on_topic, None) is True
+
+
+def test_on_brand_copy_generated_audit_cta_not_signal():
+    """A funnel CTA the model wrote itself (non-pool label) must not leak
+    'audit'/'consultation' as the topical signal either — devin-review
+    on #3220/#3223: '_ensure_funnel_cta' stamps existing owned links in
+    place, so no pool-label tail exists to strip."""
+    from app.services.monetization_executor import _on_brand_copy
+
+    off_topic = (
+        "@alo wardrobe sale — 70% off\n\n"
+        "Book a free audit: https://cloudless.gr/contact"
+    )
+    assert _on_brand_copy(off_topic, None) is False
+
+
+def test_on_brand_copy_ai_agents_is_strong_signal():
+    """'AI agents' is an unambiguous brand topic — the planner can pick it
+    verbatim (central_brain trends) and a lone 'ai' weak hit must not
+    skip the action. devin-review on #3220/#3223."""
+    from app.services.monetization_executor import _on_brand_copy
+
+    assert _on_brand_copy(
+        "Here's how we stopped AI agents from booking the same meeting twice.",
+        None,
+    ) is True
+    # bare 'ai'/'worker'-class lone hits still need corroboration
+    assert _on_brand_copy("we have ai", None) is False
+    assert _on_brand_copy("the factory worker strike continues", None) is False
+
+
+def test_on_brand_copy_resource_link_tail_keeps_signal():
+    """A final 'label: <owned-domain url>' paragraph is only a CTA tail
+    when the URL points at a funnel destination — resource links keep
+    their topical terms (devin-review on #3223: 'Our Docker deployment
+    checklist: https://cloudless.gr/...' must not be stripped)."""
+    from app.services.monetization_executor import _on_brand_copy
+
+    assert _on_brand_copy(
+        "Kubernetes deployment checklist: https://cloudless.gr/resources/k8s",
+        None,
+    ) is True
