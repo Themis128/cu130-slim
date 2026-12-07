@@ -211,6 +211,15 @@ async def cmd_run(args) -> None:
                 print(f"[{i}] {action} {name}: already pending {url}")
                 done += 1
                 continue
+            if "NO_RECIPIENT" in err or e.status_code == 404:
+                # Unresolvable profile — same queue-poisoning fix as
+                # connections_nurture: without a status flip the lead stays
+                # New and heads every future batch forever.
+                if not dry_run:
+                    await _touch_lead(lead, detail="Profile unresolvable via sidecar — skipped.")
+                print(f"[{i}] {action} {name}: unresolvable profile — marked, moving on {url}")
+                done += 1
+                continue
             skipped += 1
             print(f"[{i}] {action} {name}: sidecar {e.status_code} — {err[:160]}")
             if "NOT_CONNECTED" in err or "NO_CONNECT" in err:
