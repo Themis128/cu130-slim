@@ -356,6 +356,7 @@ class _LISurface:
         if self.surface == "bridge":
             r = await self._bridge.evaluate(f"(async()=>{{{body}}})()")
             return r.get("result", r)
+        assert self._c is not None
         r = await self._c.post("/debug/eval", json={"expr": body}, timeout=timeout)
         p = r.json()
         return p.get("value") or p.get("result")
@@ -365,6 +366,7 @@ class _LISurface:
         if self.surface == "bridge":
             r = await self._bridge.evaluate(expr)
             return r.get("result", r)
+        assert self._c is not None
         r = await self._c.post("/debug/eval", json={"script": expr}, timeout=timeout)
         p = r.json()
         return p.get("value") or p.get("result")
