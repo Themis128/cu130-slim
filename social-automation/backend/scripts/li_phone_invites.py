@@ -35,11 +35,16 @@ _LOG_PATH = os.environ.get("LI_PHONE_INVITES_LOG", os.path.expanduser("~/li_phon
 
 
 def log_line(line):
-    print(line, flush=True)
+    # file first: under pythonw sys.stdout is None and print() raises — the
+    # file mirror is the durable record, stdout is best-effort
     try:
         with open(_LOG_PATH, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
     except OSError:
+        pass
+    try:
+        print(line, flush=True)
+    except (AttributeError, OSError):
         pass
 
 PHONE = "100.84.31.85:5555"
