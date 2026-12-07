@@ -181,7 +181,7 @@ def push_lock(repo, spec, content, no_push):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    sys.stdout.reconfigure(line_buffering=True)
+    getattr(sys.stdout, "reconfigure", lambda **_: None)(line_buffering=True)
     ap = argparse.ArgumentParser()
     ap.add_argument("prs", nargs="+", type=int)
     ap.add_argument("--repo", default=os.environ.get("GH_REPO"))
@@ -199,7 +199,10 @@ def main() -> int:
     if not repo:
         sys.exit("cannot resolve repo — set --repo or GH_REPO")
     base = args.base or (gh(f"repos/{repo}") or {}).get("default_branch", "main")
-    base_sha = gh(f"repos/{repo}/git/refs/heads/{base}")["object"]["sha"]
+    ref = gh(f"repos/{repo}/git/refs/heads/{base}") or {}
+    base_sha = (ref.get("object") or {}).get("sha")
+    if not base_sha:
+        sys.exit(f"cannot resolve base ref {base} on {repo}")
 
     specs = [s for s in (classify(repo, n, base, args.force) for n in args.prs)
              if s]
@@ -220,4 +223,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-# battle-test sentinel — pr-sweep fixture (safe to keep or drop)
