@@ -15,6 +15,8 @@ API = 'http://127.0.0.1:8083'
 BRIDGE = 'http://127.0.0.1:9223'
 SIDECAR = 'http://127.0.0.1:9225'
 NOVNC = 'http://127.0.0.1:6080/vnc.html?autoconnect=1&resize=scale'
+DOCKER_EXE = '/mnt/c/Users/tbaltzakis/AppData/Local/Programs/DockerDesktop/resources/bin/docker.exe'
+DOCKER_CLI = DOCKER_EXE if Path(DOCKER_EXE).exists() else 'docker'
 
 def emit(stage, **data):
     print(json.dumps({'stage': stage, **data}, ensure_ascii=False), flush=True)
@@ -25,9 +27,54 @@ def parsed(raw):
     except Exception:
         return {'raw': raw[:1000]}
 
+def docker_exec_http(method, url, data=None, headers=None, timeout=60):
+    """Reach local browser services when the WSL published-port path resets connections."""
+    local_services = {
+        ':9223': ('engagement-browser', '9223'),
+        ':9225': ('linkedin-browser-sidecar', '9225'),
+    }
+    match = next((item for item in local_services.items() if item[0] in url), None)
+    if not match:
+        return 0, {'error': 'no docker fallback for url'}
+    container, port = match[1]
+    path = url.split(port, 1)[1] or '/'
+    cmd = [
+        DOCKER_CLI, 'exec', '-i', container,
+        'curl', '-sS', '--max-time', str(timeout), '-X', method,
+        '-H', 'Content-Type: application/json',
+    ]
+    for key, value in (headers or {}).items():
+        cmd.extend(['-H', f'{key}: {value}'])
+    if data is not None:
+        cmd.append('--data-binary')
+        cmd.append('@-')
+    cmd.extend(['-w', '\n%{http_code}', f'http://127.0.0.1:{port}{path}'])
+    body_in = json.dumps(data).encode() if data is not None else b''
+    try:
+        out = subprocess.run(cmd, input=body_in, capture_output=True, timeout=timeout + 10)
+    except Exception as exc:
+        return 0, {'error': f'docker fallback failed: {exc}'}
+    text = out.stdout.decode(errors='replace')
+    if out.returncode != 0:
+        detail = out.stderr.decode(errors='replace')[-300:]
+        return 0, {'error': f'docker fallback curl rc={out.returncode}: {detail}'}
+    body, sep, code = text.rpartition('\n')
+    if not sep:
+        return 0, {'error': 'docker fallback missing status'}
+    try:
+        return int(code.strip()), parsed(body)
+    except Exception:
+        return 0, {'error': 'docker fallback invalid status', 'raw': text[-300:]}
+
+
 def http(method, url, data=None, headers=None, timeout=60):
-    status, raw = request_status(method, url, data=data, headers=headers, timeout=timeout)
-    return (status, parsed(raw))
+    try:
+        status, raw = request_status(method, url, data=data, headers=headers, timeout=timeout)
+    except OSError as exc:
+        status, raw = 0, str(exc)
+    if status == 0 and (':9223' in url or ':9225' in url):
+        return docker_exec_http(method, url, data=data, headers=headers, timeout=timeout)
+    return status, parsed(raw)
 
 def service_headers():
     token = load_env(ROOT / '.env').get('NEWSLETTER_SERVICE_TOKEN', '')
