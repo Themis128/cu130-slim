@@ -6935,3 +6935,11 @@ the tweety→twscrape→browser-scrape chain.
   `li-session.json` remains the human-managed backup. Kill switch:
   `LINKEDIN_PERSISTENT_PROFILE=0`. Wired in both compose defs
   (`docker-compose.yml` + `deploy/socialauto-standalone`).
+- **Heal lane reorder (same PR):** `li_scout_session_heal.py` gains
+  lane 0 — `POST :9225/login/start` mints `li_at` on the sidecar's own
+  persistent profile (the only lane immune to the foreign-fingerprint
+  transplant flag). Creds resolve from env or `docker exec ... printenv`
+  (they already live in the container env); `LI_SIDECAR_MINT=0` disables.
+  PIN/2FA or an eaten submit aborts to the bridge lanes, which are now
+  the emergency fallback. ConfigMap `li-scout-heal` re-synced; quiet
+  hold verified still active (291min left at sync time).
