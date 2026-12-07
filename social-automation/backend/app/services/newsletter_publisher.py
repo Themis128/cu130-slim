@@ -90,6 +90,13 @@ async def publish_with_fallback(
     if result is None:
         if browser == "sidecar":
             raise LinkedInSidecarError(502, sidecar_error or "sidecar failed")
+        if media:
+            # The bridge lane cannot insert issue attachments — fail loudly
+            # instead of reporting success on a media-stripped article.
+            raise LinkedInNewsletterBridgeError(
+                "newsletter media attachments need the dedicated LinkedIn sidecar "
+                f"(sidecar: {sidecar_error or 'skipped'}) — refusing to publish without them"
+            )
         bridge_html = html_body or text_to_html(text_body or "")
         try:
             result = await LinkedInNewsletterBridge().publish_issue(

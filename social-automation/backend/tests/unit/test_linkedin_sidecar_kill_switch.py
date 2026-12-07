@@ -78,3 +78,33 @@ def test_publishing_skips_sidecar_lane_when_disabled(monkeypatch):
     sidecar.assert_not_awaited()
     api_client.create_post.assert_awaited_once()
     assert result.success is True
+
+
+def test_warmup_sidecar_gate_skips_when_disabled(monkeypatch):
+    """_sidecar_client must not probe or wake the container in API-only mode."""
+    from app.core.config import get_settings
+    from app.worker._async import run_async
+    from app.worker.tasks.engagement_ingest_li import _sidecar_client
+
+    monkeypatch.setattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", False, raising=False)
+    c, why = run_async(_sidecar_client())
+    assert c is None
+    assert why == "sidecar_disabled"
+
+
+def test_newsletter_media_rejected_on_bridge_lane(monkeypatch):
+    """Attachments would be silently stripped via the bridge — fail loudly."""
+    from app.core.config import get_settings
+    from app.services.linkedin_newsletter_bridge import LinkedInNewsletterBridgeError
+    from app.services.newsletter_publisher import publish_with_fallback
+    from app.worker._async import run_async
+
+    monkeypatch.setattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", False, raising=False)
+    with pytest.raises(LinkedInNewsletterBridgeError, match="attachments"):
+        run_async(
+            publish_with_fallback(
+                title="t",
+                text_body="body",
+                media=[{"type": "image", "base64": "e30="}],
+            )
+        )
