@@ -234,8 +234,18 @@ _BRAND_TOPIC_TERMS = (
     "consultation", "self-host", "selfhost", "costs", "startup",
     "greece", "greek", "athens", "smb", "ecommerce", "crm", "api",
     "llm", "ai", "agentic", "chatbot", "app", "apps",
+    "p95", "latency", "uptime", "benchmark", "deploy", "docker",
+    "kubernetes", "k8s", "github", "ci/cd", "python", "typescript",
+    "celery", "redis", "postgres", "pipeline", "worker", "queue",
+    "cache", "migration", "rollback", "hotfix", "refactor", "coverage",
+    "observability", "open source", "release", "merge", "build",
 )
-_URL_STRIP_RE = re.compile(r"https?://\S+|www\.\S+")
+_URL_STRIP_RE = re.compile(
+    r"https?://\S+|www\.\S+|\b(?:[a-z0-9-]+\.)*cloudless\.gr\S*"
+)
+# the appended funnel CTA is "label: url" as the last paragraph — it must
+# not supply the topical signal (finding: audit CTA let off-topic through)
+_CTA_TAIL_RE = re.compile(r"\n\n[^\n]+?:\s*https?://\S+\s*$")
 
 
 def _on_brand_copy(content: str, brand_dict: dict | None) -> bool:
@@ -244,7 +254,7 @@ def _on_brand_copy(content: str, brand_dict: dict | None) -> bool:
     against off-brand hallucinations (2026-12-02: an @alo wardrobe-sale
     spam post reached render dispatch and burned 8 infra retries) — the
     appended funnel CTA alone must not count as a signal."""
-    text = _URL_STRIP_RE.sub(" ", content).lower()
+    text = _URL_STRIP_RE.sub(" ", _CTA_TAIL_RE.sub("", content)).lower()
     terms = set(_BRAND_TOPIC_TERMS)
     for tok in re.split(r"[^a-z0-9]+", (brand_dict or {}).get("name", "").lower()):
         if len(tok) >= 4:
