@@ -654,7 +654,7 @@ async def _cohort_targets(sent_set: set, limit: int) -> list[dict]:
         return []
     from datetime import UTC, datetime, timedelta
 
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
 
     from app.db.session import async_session_maker
     from app.models.funnel_state import FunnelPerson, FunnelStage
