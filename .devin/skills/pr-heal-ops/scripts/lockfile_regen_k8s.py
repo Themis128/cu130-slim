@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate a conflicted PR's pnpm lockfile in a k8s Job and push it.
+"""FIXTURE-DIVERGENCE: regenerated via probe branch.
 
   lockfile_regen_k8s.py <PR#> [<PR#>...] [--repo owner/name] [--ns socialauto-ops]
                         [--base main] [--dry-run] [--no-push] [--timeout 600]
@@ -33,6 +33,7 @@ LOCK_RE = re.compile(r"(^|/)pnpm-lock\.yaml$")
 
 POD_SH = r"""
 set -u
+mkdir -p /work
 cd /work
 corepack enable 2>/dev/null || corepack prepare pnpm@9 --activate || true
 dl() {
@@ -87,10 +88,10 @@ def kube(*a, inp=None):
     return r.returncode, (r.stdout + r.stderr).strip()
 
 
-def classify(repo, n, base):
+def classify(repo, n, base, force=False):
     """Return regen spec for PR n, or None if it isn't a lockfile-surface PR."""
     pr = gh(f"repos/{repo}/pulls/{n}")
-    if not pr or pr.get("state") != "open":
+    if not pr or (pr.get("state") != "open" and not force):
         print(f"  #{n}: not open — skip"); return None
     files = gh(f"repos/{repo}/pulls/{n}/files?per_page=300") or []
     locks = [f["filename"] for f in files if LOCK_RE.search(f["filename"])]
@@ -122,7 +123,7 @@ def run_regen(repo, base_sha, specs, ns, timeout, token):
     job = {"apiVersion": "batch/v1", "kind": "Job",
            "metadata": {"name": name, "namespace": ns,
                         "labels": {"app": "pnpm-regen"}},
-           "spec": {"backoffLimit": 0, "ttlSecondsAfterFinished": 300,
+           "spec": {"backoffLimit": 0, "ttlSecondsAfterFinished": 1800,
                     "activeDeadlineSeconds": timeout,
                     "template": {"spec": {"restartPolicy": "Never", "containers": [{
                         "name": "regen", "image": IMAGE,
@@ -135,9 +136,10 @@ def run_regen(repo, base_sha, specs, ns, timeout, token):
     try:
         deadline = time.time() + timeout + 60
         while time.time() < deadline:
-            _, cond = kube("get", "job", name, "-n", ns, "-o",
-                           "jsonpath={.status.conditions[0].type}")
-            if cond in ("Complete", "Failed", "DeadlineExceeded"):
+            rc, cond = kube("get", "job", name, "-n", ns, "-o",
+                            "jsonpath={.status.conditions[*].type}")
+            if rc != 0 or re.search(
+                    r"Complete|Failed|SuccessCriteriaMet|DeadlineExceeded", cond):
                 break
             time.sleep(10)
         _, logs = kube("logs", f"job/{name}", "-n", ns)
@@ -179,6 +181,8 @@ def push_lock(repo, spec, content, no_push):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
+    sys.stdout.reconfigure(line_buffering=True)
+    ap = argparse.ArgumentParser()
     ap.add_argument("prs", nargs="+", type=int)
     ap.add_argument("--repo", default=os.environ.get("GH_REPO"))
     ap.add_argument("--base", default="")
@@ -186,6 +190,8 @@ def main() -> int:
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--no-push", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="allow closed/merged PRs (artifact verification)")
     args = ap.parse_args()
     repo = args.repo or subprocess.run(
         ["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
@@ -195,7 +201,8 @@ def main() -> int:
     base = args.base or (gh(f"repos/{repo}") or {}).get("default_branch", "main")
     base_sha = gh(f"repos/{repo}/git/refs/heads/{base}")["object"]["sha"]
 
-    specs = [s for s in (classify(repo, n, base) for n in args.prs) if s]
+    specs = [s for s in (classify(repo, n, base, args.force) for n in args.prs)
+             if s]
     if not specs:
         return 3
     if args.dry_run:
