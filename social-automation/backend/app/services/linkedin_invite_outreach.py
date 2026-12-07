@@ -672,6 +672,7 @@ async def _cohort_targets(sent_set: set, limit: int) -> list[dict]:
                     FunnelPerson.is_owner.is_(False),
                     FunnelPerson.meta_data["linkedin_invite_at"].astext.is_(None),
                     FunnelPerson.meta_data["linkedin_url_missing"].astext.is_(None),
+                    FunnelPerson.meta_data["linkedin_invite_unavailable"].astext.is_(None),
                 )
                 .order_by(FunnelPerson.first_seen_at.asc())
                 .limit(_COHORT_SCAN)

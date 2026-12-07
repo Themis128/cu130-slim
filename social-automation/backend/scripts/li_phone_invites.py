@@ -119,17 +119,18 @@ def open_profile(slug):
 
 def verify_profile(root, name):
     """True when the dump looks like a profile page for the right person."""
-    # tight identity check: profile pages carry
-    # "Manage notifications about <Name>" — the search-fallback page never does,
-    # and matching the name inside that same label defeats search-pill false positives
+    # a real profile page always carries both exact photo descriptions;
+    # the search-fallback page never has a cover photo. The name must appear
+    # too — but NOT from a search pill, which the photo pair already excludes.
+    if not find(root, "cover photo") or not find(root, "profile photo"):
+        return False
     first = (name or "").split()[0].lower()
-    for label, _, _ in nodes(root):
-        low = label.lower()
-        if "manage notifications about" in low:
-            if first and len(first) > 2:
-                return first in low
-            return True
-    return False
+    if first and len(first) > 2:
+        for label, _, _ in nodes(root):
+            if first in label.lower():
+                return True
+        return False
+    return True
 
 
 def send_invite(slug, name, dry=False):
@@ -211,6 +212,23 @@ def cohort(limit):
     raise RuntimeError(f"cohort-pull-fail: {(out.stderr or out.stdout or '')[:200]}")
 
 
+def stamp_skip(target, reason):
+    pid = target.get("person_id") or ""
+    if not pid:
+        return False
+    code = (
+        "import asyncio\n"
+        "from datetime import UTC, datetime\n"
+        "from app.services.linkedin_invite_outreach import _stamp_cohort\n"
+        "async def go():\n"
+        f"    await _stamp_cohort({json.dumps('__PID__')}, {{'linkedin_invite_unavailable': True, 'linkedin_invite_skip_reason': {json.dumps(reason)}, 'linkedin_invite_skip_at': datetime.now(UTC).isoformat()}})\n"
+        "    print('ok')\n"
+        "asyncio.run(go())\n"
+    ).replace("__PID__", pid)
+    out = docker_py(code)
+    return "ok" in (out.stdout or "")
+
+
 def register(target):
     # two-part contract: _register_cohort_invite tracks the prospect for the
     # acceptance loop, _stamp_cohort writes linkedin_invite_at — the field the
@@ -255,6 +273,8 @@ def main():
         reg = False
         if status == "sent" and t.get("person_id"):
             reg = register(t)
+        if status == "skip" and detail == "no-invite-option":
+            stamp_skip(t, detail)
         results.append({"slug": t["slug"], "status": status, "detail": detail, "registered": reg})
         log_line(json.dumps(results[-1]))
         if status == "sent" and i < len(targets) - 1:
