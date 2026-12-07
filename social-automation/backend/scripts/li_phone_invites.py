@@ -53,7 +53,13 @@ PACE_SECS = (150, 300)  # human pacing between invites
 
 
 def sh(cmd, timeout=30):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # binary capture + explicit utf-8: native Windows python decodes text=True as
+    # cp1252, which CRASHES on unicode bytes in profile XML (smart quotes in
+    # names/bios) — the decode error silently empties stdout and the dump "fails"
+    r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    r.stdout = (r.stdout or b"").decode("utf-8", errors="replace")
+    r.stderr = (r.stderr or b"").decode("utf-8", errors="replace")
+    return r
 
 
 def adb(*args, timeout=30):
