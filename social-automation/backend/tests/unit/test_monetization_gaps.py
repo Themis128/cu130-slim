@@ -1109,3 +1109,32 @@ async def test_gather_metrics_snaps_cleaned_of_spike():
     ]
     out = await M.gather_account_metrics(_Db(results=[_Rows(snaps)]), acc)
     assert out["followers"] == 510
+
+
+def test_on_brand_copy_ignores_appended_cta():
+    """The stamped funnel CTA must not supply the topical signal — an
+    off-topic body + audit CTA still fails the guard."""
+    off_topic = ("Just dropped our new wardrobe sale! 50% off all items."
+                 "\n\nBook a free audit: https://cloudless.gr/contact")
+    assert X._on_brand_copy(off_topic, None) is False
+
+
+def test_on_brand_copy_bare_domain_not_signal():
+    """A bare social.cloudless.gr/pricing link (no protocol) must not count
+    as the topical signal either."""
+    off_topic = ("Check out my winter wardrobe haul, link "
+                 "social.cloudless.gr/pricing for details")
+    assert X._on_brand_copy(off_topic, None) is False
+
+
+def test_on_brand_copy_accepts_engineering_updates():
+    """X dev-voice posts about real engineering wins carry topical terms."""
+    eng = ("Cut our session polling from 200s to 10ms — p95 latency fix "
+           "shipped via celery worker batching")
+    assert X._on_brand_copy(eng, None) is True
+
+
+def test_on_brand_copy_on_topic_with_cta_passes():
+    on_topic = ("We automate your SMB social stack — cloud hosting, CRM "
+                "sync, AI agents.\n\nBook a free audit: https://cloudless.gr/contact")
+    assert X._on_brand_copy(on_topic, None) is True
