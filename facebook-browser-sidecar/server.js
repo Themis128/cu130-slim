@@ -477,6 +477,7 @@ async function findTextInput(opts = {}) {
  * Handle Facebook profile picker ("Continue as X" / "Use another profile").
  * Returns true if picker was found and dismissed, false otherwise.
  */
+let passkeyGateUntil = 0;  // 2026-12-07: passkey-wall cooldown - see handleProfilePicker
 async function handleProfilePicker() {
   try {
     // Picker detection: the crypted_string= URL variant AND the plain
@@ -492,6 +493,9 @@ async function handleProfilePicker() {
       .catch(() => false);
     if (!url.includes("crypted_string=") && !pickerMarker) return false;
 
+    if (Date.now() < passkeyGateUntil) {
+      return false; // passkey wall confirmed recently - suppress picker retries instead of click-looping
+    }
     console.log("Profile picker detected — attempting to select profile");
 
     // Strategy 1: Click "Continue as [name]" button for the main profile
@@ -527,6 +531,12 @@ async function handleProfilePicker() {
       if (!clicked) await continueBtn.click({ timeout: 10000 }).catch(() => {});
       await settle(10000);
       console.log("Clicked Continue as button");
+      const postClickText = await page.innerText("body").catch(() => "");
+      if (postClickText.includes("passkey") || postClickText.includes("Windows Hello") || postClickText.includes("fingerprint") || postClickText.includes("Try another way")) {
+        passkeyGateUntil = Date.now() + 30 * 60 * 1000;
+        console.log("Passkey wall detected after Continue - suppressing picker retries 30min (human gate, owner activated passkeys 2026-12-06)");
+        return false;
+      }
       // Persist updated session cookies after picker dismissal
       await saveSession();
       return true;
