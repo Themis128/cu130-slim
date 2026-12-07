@@ -13,6 +13,7 @@ Respects the sidecar's own rate-limit cooldown (checks /health first).
 
 import asyncio
 import logging
+import os
 import random
 import re
 
@@ -112,31 +113,12 @@ async def _run():
     from app.models.engagement import EngagementCandidate
     from app.worker._async import task_session
 
-    async with httpx.AsyncClient(base_url=SIDECAR, timeout=90) as c:
-        try:
-            h = (await c.get("/health")).json()
-        except Exception:
-            # The sidecar is idle-sleep managed: a dead DNS/connect is
-            # "asleep", not "gone". Wake it through stack-ops and retry
-            # once — only then is it genuinely unreachable.
-            from app.services import stack_ops
-
-            if not await stack_ops.wake("linkedin-browser-sidecar"):
-                logger.warning("[li-ingest] sidecar asleep and stack-ops wake failed")
-                return {"skipped": "sidecar unreachable"}
-            try:
-                h = (await c.get("/health")).json()
-            except Exception as e:
-                return {"skipped": f"sidecar unreachable: {type(e).__name__}"}
-        if h.get("rate_limited"):
-            return {"skipped": "rate_limited", "until": h.get("rate_limit_until")}
-        if not h.get("has_session"):
-            return {"skipped": "no_session"}
-
-        r = await c.post("/debug/eval", json={"script": FETCH_JS})
-        payload = r.json()
-        raw = payload.get("value") or payload.get("result") or "[]"
-        posts = js.loads(raw) if isinstance(raw, str) else raw
+    try:
+        async with _LISurface() as s:
+            raw = await s.eval_expr(FETCH_JS)
+        posts = js.loads(raw) if isinstance(raw, str) else (raw or [])
+    except RuntimeError as e:
+        return {"skipped": str(e)}
 
     new = 0
     seen_types = {"person": 0, "skipped": 0}
@@ -279,6 +261,123 @@ return JSON.stringify([...seen.entries()].map(([urn,text]) => ({urn,text})).slic
 _BADGE_DEGREE_RE = re.compile(r"(1st|2nd|3rd)")
 
 
+class _LISurface:
+    """Pick the healthiest LinkedIn JS-eval surface for read-only fetches.
+
+    Bridge first — browser-novnc mints its own session, so in-page voyager
+    calls run under the same fingerprint/UA that holds ``li_at``. A
+    session transplanted into the sidecar gets revoked server-side when
+    exercised under the sidecar's mismatched fingerprint (LinkedIn reads
+    one ``li_at`` under two browser identities as session hijacking — the
+    2026-12-07 purge storm, ~40min token TTL). The sidecar stays as
+    fallback for when the bridge is dead or busy on another platform.
+
+    ``LI_SCOUT_SURFACE`` — ``sidecar-first`` flips the order (rollback
+    valve); ``sidecar``/``bridge`` isolate one surface (kill switches).
+    """
+
+    def __init__(self) -> None:
+        self.surface = ""
+        self._c: httpx.AsyncClient | None = None
+        self._bs = None
+        self._bridge = None
+
+    async def __aenter__(self):
+        order = {
+            "sidecar": ["sidecar"],
+            "bridge": ["bridge"],
+            "sidecar-first": ["sidecar", "bridge"],
+        }.get(os.getenv("LI_SCOUT_SURFACE", ""), ["bridge", "sidecar"])
+        reasons = []
+        for surface in order:
+            ok = await (self._try_bridge() if surface == "bridge" else self._try_sidecar())
+            if not ok:
+                self.surface = surface
+                return self
+            reasons.append(f"{surface}:{ok}")
+        raise RuntimeError("+".join(reasons) or "no_linkedin_surface")
+
+    async def _try_bridge(self) -> str:
+        bs = None
+        try:
+            from app.core.config import get_settings
+            from app.services.browser_bridge import BrowserBridgeClient
+            from app.services.browser_orchestrator import BrowserSession
+
+            bridge = BrowserBridgeClient(get_settings().BROWSER_BRIDGE_URL, platform="linkedin")
+            bs = BrowserSession("linkedin", bridge, max_wait=20)
+            b = await bs.__aenter__()
+            url = await self._bridge_url(b)
+            if "linkedin.com" not in url:
+                await b.navigate("https://www.linkedin.com/feed/")
+                await asyncio.sleep(6)
+                url = await self._bridge_url(b)
+            if any(w in url for w in ("/login", "checkpoint", "authwall")):
+                await bs.__aexit__(None, None, None)
+                return "login_wall"
+            self._bs, self._bridge = bs, b
+            return ""
+        except Exception as e:
+            if bs:
+                await bs.__aexit__(None, None, None)
+            return type(e).__name__
+
+    @staticmethod
+    async def _bridge_url(b) -> str:
+        probe = await b.evaluate("location.href")
+        return str((probe.get("result") if isinstance(probe, dict) else probe) or "")
+
+    async def _try_sidecar(self) -> str:
+        c = httpx.AsyncClient(base_url=SIDECAR, timeout=90)
+        try:
+            h = (await c.get("/health")).json()
+        except Exception:
+            from app.services import stack_ops
+
+            if not await stack_ops.wake("linkedin-browser-sidecar"):
+                await c.aclose()
+                return "unreachable"
+            try:
+                h = (await c.get("/health")).json()
+            except Exception as e:
+                await c.aclose()
+                return f"unreachable:{type(e).__name__}"
+        if h.get("rate_limited"):
+            await c.aclose()
+            return "rate_limited"
+        if not h.get("has_session"):
+            await c.aclose()
+            return "no_session"
+        self._c = c
+        return ""
+
+    async def eval_body(self, body: str, timeout: float = 60):
+        """Run a JS function body (statements + return) in the live page."""
+        if self.surface == "bridge":
+            r = await self._bridge.evaluate(f"(async()=>{{{body}}})()")
+            return r.get("result", r)
+        assert self._c is not None
+        r = await self._c.post("/debug/eval", json={"expr": body}, timeout=timeout)
+        p = r.json()
+        return p.get("value") or p.get("result")
+
+    async def eval_expr(self, expr: str, timeout: float = 90):
+        """Run a complete JS expression (IIFE) in the live page."""
+        if self.surface == "bridge":
+            r = await self._bridge.evaluate(expr)
+            return r.get("result", r)
+        assert self._c is not None
+        r = await self._c.post("/debug/eval", json={"script": expr}, timeout=timeout)
+        p = r.json()
+        return p.get("value") or p.get("result")
+
+    async def __aexit__(self, *exc):
+        if self._c:
+            await self._c.aclose()
+        if self._bs:
+            await self._bs.__aexit__(None, None, None)
+
+
 async def _sidecar_client():
     """Health gate shared by scout/warmup — returns (client, skip_reason)."""
     c = httpx.AsyncClient(base_url=SIDECAR, timeout=90)
@@ -322,61 +421,58 @@ async def _scout(count: int = 3) -> dict:
     from app.services.linkedin_invite_outreach import SEARCH_KEYWORDS, _redis
     from app.worker._async import task_session
 
-    c, why = await _sidecar_client()
-    if c is None:
-        return {"skipped": why}
     try:
-        r = await _redis()
-        try:
-            cursor = int(await r.get(_SCOUT_CURSOR_KEY) or 0)
-        finally:
-            await r.aclose()
-        new = refreshed = 0
-        async with task_session() as db:
-            for i in range(count):
-                kw = SEARCH_KEYWORDS[(cursor + i) % len(SEARCH_KEYWORDS)]
-                expr = _SEARCH_JS.replace("SEARCH_URL_PLACEHOLDER", js.dumps(_SEARCH_URL.format(kw=quote(kw))))
-                try:
-                    res = await c.post("/debug/eval", json={"expr": expr}, timeout=60)
-                except Exception as exc:
-                    logger.info("[li-scout] eval transport error: %s", str(exc)[:120])
-                    continue
-                raw = res.json().get("value") or res.json().get("result") or "[]"
-                rows = js.loads(raw) if isinstance(raw, str) else raw
-                if isinstance(rows, dict):
-                    logger.info("[li-scout] search returned %s", str(rows)[:120])
-                    continue
-                for row in rows or []:
-                    dm = _BADGE_DEGREE_RE.search(row.get("badge") or "")
-                    degree = dm.group(1) if dm else ""
-                    # non-ASCII names arrive percent-encoded in navigationUrl
-                    slug = unquote((row.get("slug") or "")[:160])
+        async with _LISurface() as s:
+            r = await _redis()
+            try:
+                cursor = int(await r.get(_SCOUT_CURSOR_KEY) or 0)
+            finally:
+                await r.aclose()
+            new = refreshed = 0
+            async with task_session() as db:
+                for i in range(count):
+                    kw = SEARCH_KEYWORDS[(cursor + i) % len(SEARCH_KEYWORDS)]
+                    expr = _SEARCH_JS.replace("SEARCH_URL_PLACEHOLDER", js.dumps(_SEARCH_URL.format(kw=quote(kw))))
                     try:
-                        p = await upsert_linkedin_prospect(
-                            (row.get("name") or "")[:160],
-                            (row.get("headline") or "")[:400],
-                            degree,
-                            db,
-                            profile_slug=slug,
-                            geo=(row.get("location") or "")[:80],
-                            extra_signals={"source": "search", "kw": kw[:60], "geo": (row.get("location") or "")[:80]},
-                        )
-                    except Exception:
+                        raw = await s.eval_body(expr)
+                    except Exception as exc:
+                        logger.info("[li-scout] eval transport error: %s", str(exc)[:120])
                         continue
-                    if p:
-                        new += int(p["is_new"])
-                        refreshed += int(not p["is_new"])
-                await asyncio.sleep(random.uniform(2.0, 4.0))
-            await db.commit()
-        r = await _redis()
-        try:
-            await r.set(_SCOUT_CURSOR_KEY, cursor + count)
-        finally:
-            await r.aclose()
-        logger.info("[li-scout] %d new + %d refreshed prospects", new, refreshed)
-        return {"new": new, "refreshed": refreshed}
-    finally:
-        await c.aclose()
+                    rows = js.loads(raw) if isinstance(raw, str) else raw
+                    if isinstance(rows, dict):
+                        logger.info("[li-scout] search returned %s", str(rows)[:120])
+                        continue
+                    for row in rows or []:
+                        dm = _BADGE_DEGREE_RE.search(row.get("badge") or "")
+                        degree = dm.group(1) if dm else ""
+                        # non-ASCII names arrive percent-encoded in navigationUrl
+                        slug = unquote((row.get("slug") or "")[:160])
+                        try:
+                            p = await upsert_linkedin_prospect(
+                                (row.get("name") or "")[:160],
+                                (row.get("headline") or "")[:400],
+                                degree,
+                                db,
+                                profile_slug=slug,
+                                geo=(row.get("location") or "")[:80],
+                                extra_signals={"source": "search", "kw": kw[:60], "geo": (row.get("location") or "")[:80]},
+                            )
+                        except Exception:
+                            continue
+                        if p:
+                            new += int(p["is_new"])
+                            refreshed += int(not p["is_new"])
+                    await asyncio.sleep(random.uniform(2.0, 4.0))
+                await db.commit()
+            r = await _redis()
+            try:
+                await r.set(_SCOUT_CURSOR_KEY, cursor + count)
+            finally:
+                await r.aclose()
+            logger.info("[li-scout] %d new + %d refreshed prospects (%s)", new, refreshed, s.surface)
+            return {"new": new, "refreshed": refreshed, "surface": s.surface}
+    except RuntimeError as e:
+        return {"skipped": str(e)}
 
 
 @shared_task(name="app.worker.tasks.engagement_ingest_li.warm_linkedin_prospects", bind=True, max_retries=0)

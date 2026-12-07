@@ -1043,12 +1043,13 @@ async def test_ingest_li_sidecar_unreachable(monkeypatch):
         return True
 
     monkeypatch.setattr(stack_ops, "wake", fake_wake)
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
 
     def h(req):
         raise httpx.ConnectError("Name or service not known", request=req)
 
     _mock_http(monkeypatch, ING_LI, h)
-    assert await ING_LI._run() == {"skipped": "sidecar unreachable: ConnectError"}
+    assert await ING_LI._run() == {"skipped": "sidecar:unreachable:ConnectError"}
 
 
 @pytest.mark.asyncio
@@ -1059,20 +1060,22 @@ async def test_ingest_li_sidecar_wake_fails(monkeypatch):
         return False
 
     monkeypatch.setattr(stack_ops, "wake", fake_wake)
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
 
     def h(req):
         raise httpx.ConnectError("Name or service not known", request=req)
 
     _mock_http(monkeypatch, ING_LI, h)
-    assert await ING_LI._run() == {"skipped": "sidecar unreachable"}
+    assert await ING_LI._run() == {"skipped": "sidecar:unreachable"}
 
 
 @pytest.mark.asyncio
 async def test_ingest_li_rate_limited_and_no_session(monkeypatch):
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
     _mock_http(monkeypatch, ING_LI, _li({"rate_limited": True, "rate_limit_until": "soon"}, {}))
-    assert await ING_LI._run() == {"skipped": "rate_limited", "until": "soon"}
+    assert await ING_LI._run() == {"skipped": "sidecar:rate_limited"}
     _mock_http(monkeypatch, ING_LI, _li({"has_session": False}, {}))
-    assert await ING_LI._run() == {"skipped": "no_session"}
+    assert await ING_LI._run() == {"skipped": "sidecar:no_session"}
 
 
 @pytest.mark.asyncio

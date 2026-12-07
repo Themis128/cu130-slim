@@ -69,6 +69,18 @@ let page = null;
 const crashTracker = createCrashTracker();
 let storageState = null;
 
+// Persistent-profile mode: run inside a real Chrome user-data dir on the
+// /data volume instead of an ephemeral context seeded from li-session.json.
+// LinkedIn binds li_at to the minting browser's fingerprint — an ephemeral
+// context means every boot is a NEW fingerprint replaying a transplanted
+// token, which reads as session hijacking and gets the token revoked
+// (observed: 3 mints killed in one night, ~40min TTL each). A persistent
+// profile mints AND exercises sessions under one stable identity.
+// LINKEDIN_PERSISTENT_PROFILE=0 reverts to the legacy ephemeral mode.
+const PERSISTENT_PROFILE = process.env.LINKEDIN_PERSISTENT_PROFILE !== "0";
+const USER_DATA_DIR =
+  process.env.LINKEDIN_USER_DATA_DIR || "/data/chrome-profile";
+
 /** Coerce cookie values to strings; quote JSESSIONID ajax: values LinkedIn expects. */
 function sanitizeCookieValue(name, value) {
   let v = value;
@@ -100,7 +112,44 @@ function sanitizeStorageState(state) {
   };
 }
 
-async function openContext() {
+function buildLaunchOpts() {
+  const proxyServer = process.env.LINKEDIN_PROXY || process.env.PROXY_URL || "";
+  const opts = {
+    // Headed mode under Xvfb (see Dockerfile CMD). Headless Chromium is
+    // fingerprinted hard by LinkedIn — the article editor boot-looped on a
+    // skeleton page for hours while a headed-under-xvfb run booted it fine.
+    // Reference: github.com/xtea/auto-linkedin (patchright + headed Chrome).
+    headless: false,
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      // Do NOT stack --disable-* stealth flags (AutomationControlled,
+      // site-isolation off, WebGL off, images off…): the flag set itself is
+      // a fingerprint anomaly vs real Chrome and LinkedIn serves a skeleton
+      // page. Patchright handles automation stealth at the binary level.
+      "--disable-infobars",
+      "--window-size=1920,1080",
+    ],
+  };
+  if (PERSISTENT_PROFILE) {
+    // Profile-stability flags for a reused user-data dir — no stealth
+    // implications, they just suppress first-run/restore-bubble surfaces.
+    opts.args.push(
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-session-crashed-bubble",
+    );
+  }
+  if (proxyServer) {
+    opts.proxy = { server: proxyServer };
+    agentLog("H-H", "buildLaunchOpts", "launching with proxy", {
+      proxy: proxyServer.replace(/:\/\/.*/, "://***"),
+    });
+  }
+  return opts;
+}
+
+async function openContext(launchOpts = null, fresh = false) {
   const ctxOptions = {
     viewport: { width: 1920, height: 1080 },
     userAgent:
@@ -111,18 +160,49 @@ async function openContext() {
     permissions: ["notifications"],
   };
 
-  if (storageState) {
-    // Always sanitize before Playwright — cookie values must be strings.
-    ctxOptions.storageState = sanitizeStorageState(storageState);
+  if (PERSISTENT_PROFILE) {
+    // launchPersistentContext returns the context directly — cookies,
+    // IndexedDB and fingerprint seeds all live in USER_DATA_DIR on the
+    // /data volume and survive container restarts. li-session.json stays
+    // the human-managed backup, not the session store.
+    context = await chromium.launchPersistentContext(USER_DATA_DIR, {
+      ...(launchOpts || buildLaunchOpts()),
+      ...ctxOptions,
+    });
+    browser = context.browser();
+    if (storageState && (storageState.cookies || []).length) {
+      // Adopt an injected/restored storageState into the profile — the
+      // POST /session transplant lane and one-time migration both land
+      // here. Afterwards the profile itself is the session store.
+      try {
+        await context.addCookies(
+          sanitizeStorageState(storageState).cookies || [],
+        );
+      } catch (_) {}
+      storageState = null;
+    }
+    if (fresh) {
+      // handleLogin needs a cookie-free surface or a live session's li_at
+      // makes /login redirect to /feed/ and loop.
+      try {
+        await context.clearCookies();
+      } catch (_) {}
+    }
+    page = context.pages()[0] || (await context.newPage());
+  } else {
+    if (storageState) {
+      // Always sanitize before Playwright — cookie values must be strings.
+      ctxOptions.storageState = sanitizeStorageState(storageState);
+    }
+    context = await browser.newContext(ctxOptions);
+    page = await context.newPage();
   }
 
-  context = await browser.newContext(ctxOptions);
   await context.addInitScript(
     "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})",
   );
   // NOTE: no context.route() interception here — CDP Fetch interception
   // leaks to LinkedIn's bot detection (pages boot to an empty skeleton).
-  page = await context.newPage();
   wirePage(page);
   // LinkedIn opens some surfaces (article/newsletter editor links) via
   // target=_blank. Track popups so `page` always points at the newest tab.
@@ -196,7 +276,8 @@ async function ensureBrowser(fresh = false) {
     } catch (_) {}
     context = null;
     page = null;
-    await openContext();
+    if (PERSISTENT_PROFILE) browser = null; // context close stops the browser
+    await openContext(null, fresh);
     return;
   }
 
@@ -207,33 +288,12 @@ async function ensureBrowser(fresh = false) {
     await loadSavedSession();
   }
 
-  const proxyServer = process.env.LINKEDIN_PROXY || process.env.PROXY_URL || "";
-  const launchOpts = {
-    // Headed mode under Xvfb (see Dockerfile CMD). Headless Chromium is
-    // fingerprinted hard by LinkedIn — the article editor boot-looped on a
-    // skeleton page for hours while a headed-under-xvfb run booted it fine.
-    // Reference: github.com/xtea/auto-linkedin (patchright + headed Chrome).
-    headless: false,
-    args: [
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      // Do NOT stack --disable-* stealth flags (AutomationControlled,
-      // site-isolation off, WebGL off, images off…): the flag set itself is
-      // a fingerprint anomaly vs real Chrome and LinkedIn serves a skeleton
-      // page. Patchright handles automation stealth at the binary level.
-      "--disable-infobars",
-      "--window-size=1920,1080",
-    ],
-  };
-  if (proxyServer) {
-    launchOpts.proxy = { server: proxyServer };
-    agentLog("H-H", "ensureBrowser", "launching with proxy", {
-      proxy: proxyServer.replace(/:\/\/.*/, "://***"),
-    });
+  const launchOpts = buildLaunchOpts();
+  if (!PERSISTENT_PROFILE) {
+    browser = await chromium.launch(launchOpts);
   }
-  browser = await chromium.launch(launchOpts);
 
-  await openContext();
+  await openContext(launchOpts, fresh);
 }
 
 async function closeBrowser() {
