@@ -6898,7 +6898,7 @@ the tweety→twscrape→browser-scrape chain.
 - **Merged this session**: cloudless.gr #2583 (auto-merge treadmill);
   cu130-slim #3178 (this docs note). Everything else queued on
   auto-merge as checks cycle.
-## 2026-12-07 ~06:00 UTC — LinkedIn session-hijack fix: scout+ingest move to the minting browser (#3189)
+## 2026-12-07 ~06:00 UTC — LinkedIn session-hijack fix: scout+ingest move to the minting browser (#3194)
 
 - **Root cause of the night's purge storm (research-confirmed):** LinkedIn
   binds `li_at` to the minting browser's identity (UA + fingerprint). A
