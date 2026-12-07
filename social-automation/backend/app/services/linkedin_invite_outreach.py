@@ -23,6 +23,7 @@ import os
 import random
 import re
 import types
+from datetime import timedelta
 from typing import Any
 from urllib.parse import quote_plus
 
@@ -559,6 +560,7 @@ _COHORT_NOTE = "Hi {first} — thanks for subscribing to Cloudless on LinkedIn. 
 _LI_PROFILE_RE = re.compile(r"linkedin\.com/in/([^/?#\s]+)")
 _LI_URN_RE = re.compile(r"LI-URN:urn:li:in:([A-Za-z0-9_-]+)")
 _COHORT_SCAN = 30  # persons inspected per run — bounds Espo lookups
+_UNAVAIL_RECHECK = timedelta(days=7)  # cooldown re-probe window for no-invite-option skips
 
 
 def _cohort_note(name: str) -> str:
@@ -672,7 +674,14 @@ async def _cohort_targets(sent_set: set, limit: int) -> list[dict]:
                     FunnelPerson.is_owner.is_(False),
                     FunnelPerson.meta_data["linkedin_invite_at"].astext.is_(None),
                     FunnelPerson.meta_data["linkedin_url_missing"].astext.is_(None),
-                    FunnelPerson.meta_data["linkedin_invite_unavailable"].astext.is_(None),
+                    # unavailable stamps expire: a missing Connect option is
+                    # often a temporary cooldown (withdrawn/declined invite),
+                    # not a permanent state — resurface after the recheck
+                    # window so an ordinary scan re-evaluates the lead.
+                    or_(
+                        FunnelPerson.meta_data["linkedin_invite_unavailable"].astext.is_(None),
+                        FunnelPerson.meta_data["linkedin_invite_skip_at"].astext < (now - _UNAVAIL_RECHECK).isoformat(),
+                    ),
                 )
                 .order_by(FunnelPerson.first_seen_at.asc())
                 .limit(_COHORT_SCAN)
