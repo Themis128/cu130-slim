@@ -1197,32 +1197,50 @@ async function handleLogin(req, res) {
         timeout: 15000,
       });
     } catch (_) {
-      // Try alternative selectors
-      await page.waitForTimeout(3000);
+      // Remembered-profile landings render a "Sign in with email"
+      // interstitial with no username field — click through to the form.
+      const inter = page.locator(
+        'button:has-text("Sign in with email"), a:has-text("Sign in with email")',
+      );
+      if ((await inter.count()) > 0) {
+        try {
+          await inter.first().click({ timeout: 5000 });
+          await page.waitForSelector(
+            'input#username, input[name="session_key"]',
+            { timeout: 10000 },
+          );
+        } catch (_) {}
+      } else {
+        // Try alternative selectors
+        await page.waitForTimeout(3000);
+      }
     }
 
     // Fill login form — LinkedIn renders duplicate inputs (hidden + visible)
-    // The visible inputs are always the second set, so use nth(1)
-    const emailInputs = page.locator('input[type="email"]');
-    const emailCount = await emailInputs.count();
-    const emailInput =
-      emailCount >= 2 ? emailInputs.nth(1) : emailInputs.first();
-    if (emailCount === 0) {
-      return res
-        .status(404)
-        .json({ error: "Could not find email input on LinkedIn login page" });
-    }
-    await emailInput.click({ timeout: 5000 });
-    await emailInput.fill(username, { timeout: 5000 });
-
+    // The visible inputs are always the second set, so use nth(1).
+    // Remembered-profile sessions can render a password-only form: fill
+    // whatever exists and only 404 when neither field rendered.
     const passInputs = page.locator('input[type="password"]');
     const passCount = await passInputs.count();
-    const passInput = passCount >= 2 ? passInputs.nth(1) : passInputs.first();
+    const emailInputs = page.locator('input[type="email"]');
+    const emailCount = await emailInputs.count();
+    if (emailCount === 0 && passCount === 0) {
+      return res
+        .status(404)
+        .json({ error: "Could not find login inputs on LinkedIn login page" });
+    }
+    if (emailCount > 0) {
+      const emailInput =
+        emailCount >= 2 ? emailInputs.nth(1) : emailInputs.first();
+      await emailInput.click({ timeout: 5000 });
+      await emailInput.fill(username, { timeout: 5000 });
+    }
     if (passCount === 0) {
       return res.status(404).json({
         error: "Could not find password input on LinkedIn login page",
       });
     }
+    const passInput = passCount >= 2 ? passInputs.nth(1) : passInputs.first();
     await passInput.click({ timeout: 5000 });
     await passInput.fill(password, { timeout: 5000 });
 
