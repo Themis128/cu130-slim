@@ -40,6 +40,25 @@ regens, artifacts confirmed pnpm-9 format before the bot self-healed first.
 
 Verified on PR #1354 → chore/leftover-sync-v2 (13 files, zero conflicts).
 
+## Reland drift — closed-unmerged PR relanded on a new branch
+`scripts/reland_diff.py` catches fix commits lost in a reland: a lane closes
+a PR unmerged and re-opens the same work on a fresh branch, but commits
+pushed to the CLOSED tip (review fixes, CI heals, regression tests) do not
+carry forward. Observed 2026-12-07: #3220 → #3223 dropped all three review
+fixes and re-introduced the E402 the closed tip had healed.
+
+1. Matches each open PR against recently-closed-unmerged PRs (same author
+   or normalized branch name + title-token overlap + shared changed files).
+2. Per shared file: `dropped = lines(closed_tip) - lines(closed_base)
+   - lines(new_head)`, then suppresses pure reformats via an alphanumeric
+   blob-substring check (one-term-per-line rewraps don't flag).
+3. ≥3 dropped lines → deduped advisory comment `<!-- reland-diff -->` on the
+   open PR listing the closed tail commits + per-file drop counts. Never
+   auto-applies — a reland may legitimately rewrite.
+
+`--days N` (default 7) lookback, `--dry-run`, `--no-comment`, `--verbose`.
+Wired as phase 3 of `pr_sweep_all.py`; exits 0 always (advisory).
+
 ## Never
 - Never `git push` to master (GH006) or `git reset --hard` (policy-blocked).
 - Don't rebuild a DIRTY PR whose author is mid-review — comment instead.
