@@ -7038,3 +7038,17 @@ the tweety→twscrape→browser-scrape chain.
   mid-session — always re-check `git branch --show-current` in shared
   worktrees before editing.
 - Open: #3218 (draft, ignore).
+
+## 2026-12-07 — LinkedIn newsletter draft-to-publish automation
+
+- [x] Created `linkedin-newsletter-ops/scripts/newsletter_pipeline.py`:
+  Serena-authored orchestrator for optimizer audit, media upload caching,
+  idempotent SocialAuto enqueue, LinkedIn sidecar/bridge auth check, optional
+  dry-run, dispatch, and article-url watch. Validated against
+  `pipeline-assets/newsletter-java-gap`; audit score 93, 12 pass / 2 warn / 0
+  fail, and repeat enqueue returned the existing issue with `created:false`.
+- [ ] human: LinkedIn sidecar still redirects to `/login`; complete the one
+  manual noVNC login/CAPTCHA pass, then run
+  `python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py auth --wait-minutes 5`.
+  After auth is ready, dispatch/watch issue
+  `d709ff35-39ab-411d-a526-71b8c242a037` (`java-security-gap-2026-12-07`).
