@@ -220,7 +220,10 @@ def _bridge_relogin() -> bool:
     if st.get("platform") != "linkedin" or st.get("status") != "waiting":
         _req(f"{BRIDGE_URL}/session/start",
              data={"platform": "linkedin"}, timeout=60)
-    for _ in range(10):  # ~80s: page settle, captcha render, post-click nav
+    # ~145s: page settle, captcha render, post-click nav — a just-restarted
+    # bridge browser needs well over the old 80s window to reach the gate
+    # (observed 2026-12-07: fresh bridge boot -> "no usable session" at ~80s)
+    for _ in range(18):
         time.sleep(8)
         if _bridge_logged_in():
             return True
