@@ -39,7 +39,7 @@ from app.models.social_account import SocialAccount
 from app.models.user import Team
 from app.services.content_sanitizer import sanitize_post_text
 from app.services.monetization_report import MonetizationAction
-from app.services.utm import _CTA_DEFAULT_URL, _CTA_URL_BY_PLATFORM, _cta_line
+from app.services.utm import _CTA_DEFAULT_URL, _CTA_LINES_AUDIT, _CTA_LINES_PRICING, _CTA_URL_BY_PLATFORM, _cta_line
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +257,10 @@ _BRAND_STRONG_TERMS = (
     "llm",
     "agentic",
     "chatbot",
+    "ai agent",
+    "ai agents",
+    "ai-agent",
+    "ai-agents",
     "p95",
     "latency",
     "uptime",
@@ -307,10 +311,14 @@ _URL_STRIP_RE = re.compile(r"https?://\S+|www\.\S+|\b(?:[a-z0-9-]+\.)*cloudless\
 # through). Match ONLY the deterministic pool labels, not arbitrary prose:
 # generated copy can legitimately close with its own "label: <link>"
 # paragraph, and stripping that drops real topical terms (devin-review #3215).
-from app.services.utm import _CTA_LINES_AUDIT, _CTA_LINES_PRICING
-
 _CTA_LABELS_RE = "|".join(re.escape(lbl) for lbl in sorted(set(_CTA_LINES_AUDIT) | set(_CTA_LINES_PRICING), key=len, reverse=True))
-_CTA_TAIL_RE = re.compile(r"\n\n(?:" + _CTA_LABELS_RE + r"):\s*https?://\S+\s*$")
+_CTA_TAIL_RE = re.compile(
+    r"(?:\A|\n\n)(?:" + _CTA_LABELS_RE + r":\s*https?://\S+"
+    # model-written funnel CTAs don't come from the pool: any final
+    # "label: <owned-domain url>" paragraph is a CTA tail, not signal.
+    # \A alternative: a CTA-only post (empty body + append) strips to "".
+    r"|[^\n]{1,140}?:\s*https?://\S*cloudless\.gr\S*)\s*$"
+)
 
 
 def _on_brand_copy(content: str, brand_dict: dict | None) -> bool:
