@@ -174,23 +174,25 @@ class TestMergeTags:
 class TestAudience:
     @pytest.mark.asyncio
     async def test_dedupe_synthetic_and_suppression(self):
-        db = _DB([_Res(["old@example.com"])])  # first execute = suppression emails
+        db = _DB([_Res(["old@client.gr"])])  # first execute = suppression emails
         campaign = _campaign()
         recs = await S.resolve_audience(
             db,
             campaign,
             explicit_emails=[
-                {"email": "new@example.com", "name": "N"},
-                {"email": "NEW@example.com"},  # dup, case-insensitive
+                {"email": "new@client.gr", "name": "N"},
+                {"email": "NEW@client.gr"},  # dup, case-insensitive
                 {"email": "psid.abc@messenger.local"},  # synthetic — dropped
-                {"email": "old@example.com"},  # suppressed — queued skipped
+                {"email": "old@client.gr"},  # suppressed — queued skipped
                 {"email": "not-an-email"},  # invalid shape — dropped
+            {"email": "probe-run9@client.gr"},  # e2e/probe prefix — dropped by junk gate
+            {"email": "qa@example.com"},  # placeholder domain — dropped by junk gate
             ],
         )
         by_email = {r.email: r for r in recs}
-        assert set(by_email) == {"new@example.com", "old@example.com"}
-        assert by_email["new@example.com"].status == RecipientStatus.pending
-        assert by_email["old@example.com"].status == RecipientStatus.skipped_suppressed
+        assert set(by_email) == {"new@client.gr", "old@client.gr"}
+        assert by_email["new@client.gr"].status == RecipientStatus.pending
+        assert by_email["old@client.gr"].status == RecipientStatus.skipped_suppressed
         assert all(r.token for r in recs)
 
     @pytest.mark.asyncio
@@ -199,20 +201,20 @@ class TestAudience:
         db = _DB(
             [
                 _Res([]),  # suppression list
-                _Res([(lead_id, "known@example.com")]),  # lead lookup by email
+                _Res([(lead_id, "known@client.gr")]),  # lead lookup by email
             ]
         )
         recs = await S.resolve_audience(
             db,
             _campaign(),
             explicit_emails=[
-                {"email": "known@example.com", "name": "K"},
-                {"email": "stranger@example.com"},
+                {"email": "known@client.gr", "name": "K"},
+                {"email": "stranger@client.gr"},
             ],
         )
         by_email = {r.email: r for r in recs}
-        assert by_email["known@example.com"].lead_id == lead_id
-        assert by_email["stranger@example.com"].lead_id is None
+        assert by_email["known@client.gr"].lead_id == lead_id
+        assert by_email["stranger@client.gr"].lead_id is None
 
 
 class TestSurveyValidation:
