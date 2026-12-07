@@ -101,6 +101,9 @@ def ui_dump(retries=3):
     last = None
     for attempt in range(retries):
         try:
+            # freshness: remove any prior capture first — a failed dump must
+            # never leave the previous profile's XML to be read as current
+            adb_shell("rm -f /sdcard/_li_ui.xml")
             adb_shell("uiautomator dump /sdcard/_li_ui.xml >/dev/null 2>&1")
             out = adb_shell("cat /sdcard/_li_ui.xml", timeout=15)
             txt = out.stdout or ""
@@ -154,13 +157,18 @@ def verify_profile(root, name):
     # too — but NOT from a search pill, which the photo pair already excludes.
     if not find(root, "cover photo") or not find(root, "profile photo"):
         return False
-    first = (name or "").split()[0].lower()
-    if first and len(first) > 2:
-        for label, _, _ in nodes(root):
-            if first in label.lower():
-                return True
+    tokens = [t for t in (name or "").lower().split() if len(t) > 1]
+    if not tokens:
         return False
-    return True
+    # first AND last token must both appear somewhere in the dump — a
+    # first-name-only match can be a different person (same first name).
+    # Fail closed: a false negative costs a skip, a false positive sends
+    # an invite to the wrong person.
+    probes = {tokens[0], tokens[-1]} if len(tokens) > 1 else set()
+    if not probes:
+        return False
+    blob = " ".join(label.lower() for label, _, _ in nodes(root))
+    return all(t in blob for t in probes)
 
 
 def send_invite(slug, name, dry=False):
@@ -205,9 +213,11 @@ def send_invite(slug, name, dry=False):
         adb_shell("input keyevent 4")
         return "skip", "no-invite-option"
     # final wrong-person guard: the invite row itself names the target —
-    # never tap unless it carries the target's first name
-    first = (name or "").split()[0].lower()
-    if first and len(first) > 2 and first not in invite[0].lower():
+    # require first AND last name tokens; fail closed on any mismatch
+    tokens = [t for t in (name or "").lower().split() if len(t) > 1]
+    probes = {tokens[0], tokens[-1]} if len(tokens) > 1 else set()
+    row = invite[0].lower()
+    if not probes or not all(t in row for t in probes):
         adb_shell("input keyevent 4")
         return "skip", "invite-name-mismatch"
     tap(invite[1], invite[2])
