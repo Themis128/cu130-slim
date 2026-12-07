@@ -62,8 +62,20 @@ def sh(cmd, timeout=30):
     return r
 
 
+def _adb_bin():
+    # scheduled-task environments miss user PATH entries — prefer the absolute
+    # SDK/scrcpy locations observed on the host, fall back to bare resolution
+    for cand in (
+        os.path.expanduser(r"~\Android\Sdk\platform-tools\adb.exe"),
+        r"C:\Users\tbaltzakis\Android\Sdk\platform-tools\adb.exe",
+    ):
+        if os.path.isfile(cand):
+            return cand
+    return "adb"
+
+
 def adb(*args, timeout=30):
-    return sh(["adb", "-s", PHONE] + list(args), timeout=timeout)
+    return sh([_adb_bin(), "-s", PHONE] + list(args), timeout=timeout)
 
 
 def adb_shell(cmd, timeout=30):
@@ -300,4 +312,11 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # never die silent — the logfile is the only audit lane
+        import traceback
+
+        log_line(json.dumps({"error": "crash", "detail": f"{type(e).__name__}: {e}"}))
+        log_line(traceback.format_exc()[-500:])
+        sys.exit(1)
