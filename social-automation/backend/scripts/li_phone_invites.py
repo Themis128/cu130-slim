@@ -83,9 +83,18 @@ def adb_shell(cmd, timeout=30):
 
 
 def connect_phone():
-    sh(["adb", "connect", PHONE], timeout=10)
-    out = adb_shell("echo ok", timeout=10)
-    return "ok" in (out.stdout or "")
+    # cold wireless-adb handshakes over tailscale take 30-50s even when the
+    # device is already paired — 10s timeouts false-negative the whole lane
+    for _ in range(3):
+        try:
+            sh([_adb_bin(), "connect", PHONE], timeout=50)
+            out = adb_shell("echo ok", timeout=20)
+            if "ok" in (out.stdout or ""):
+                return True
+        except Exception:
+            pass
+        time.sleep(3)
+    return False
 
 
 def ui_dump(retries=3):
