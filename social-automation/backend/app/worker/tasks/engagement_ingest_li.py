@@ -334,7 +334,7 @@ class _LISurface:
         if why:
             # Reasons arrive namespaced ("sidecar unreachable[: X]") —
             # strip the prefix for the surface:reason join.
-            r = why[len("sidecar "):] if why.startswith("sidecar ") else why
+            r = why[len("sidecar ") :] if why.startswith("sidecar ") else why
             return r.replace(": ", ":", 1)
         self._c = c
         return ""

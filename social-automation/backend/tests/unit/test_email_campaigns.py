@@ -185,8 +185,8 @@ class TestAudience:
                 {"email": "psid.abc@messenger.local"},  # synthetic — dropped
                 {"email": "old@client.gr"},  # suppressed — queued skipped
                 {"email": "not-an-email"},  # invalid shape — dropped
-            {"email": "probe-run9@client.gr"},  # e2e/probe prefix — dropped by junk gate
-            {"email": "qa@example.com"},  # placeholder domain — dropped by junk gate
+                {"email": "probe-run9@client.gr"},  # e2e/probe prefix — dropped by junk gate
+                {"email": "qa@example.com"},  # placeholder domain — dropped by junk gate
             ],
         )
         by_email = {r.email: r for r in recs}

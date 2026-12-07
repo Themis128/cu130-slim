@@ -299,25 +299,20 @@ def _due_quiet_step(lead: Lead) -> dict[str, Any] | None:
     return None
 
 
-
 async def _crm_profiles_once(cache: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """One EspoCRM profile pull per sweep — lazily filled on first send."""
     if "profiles" not in cache:
         try:
             from app.services import espocrm_client
 
-            cache["profiles"] = (
-                await espocrm_client.campaign_profiles() if espocrm_client.configured() else {}
-            )
+            cache["profiles"] = await espocrm_client.campaign_profiles() if espocrm_client.configured() else {}
         except Exception:  # noqa: BLE001 — CRM outage must not break the sweep
             logger.warning("nurture CRM profile pull failed")
             cache["profiles"] = {}
     return cache["profiles"]
 
 
-async def _note_email_touch(
-    email: str | None, note: str, cache: dict[str, Any]
-) -> None:
+async def _note_email_touch(email: str | None, note: str, cache: dict[str, Any]) -> None:
     """Write the email touch as an EspoCRM note when the address resolves
     to a CRM Lead/Contact — the comms-log visibility lane. Failure-isolated:
     visibility must never break the sweep."""
@@ -329,9 +324,7 @@ async def _note_email_touch(
         profiles = await _crm_profiles_once(cache)
         prof = profiles.get(email.strip().lower())
         if prof and prof.get("id"):
-            await espocrm_client.add_lead_note(
-                str(prof["id"]), note, entity=str(prof.get("entity") or "Lead")
-            )
+            await espocrm_client.add_lead_note(str(prof["id"]), note, entity=str(prof.get("entity") or "Lead"))
     except Exception:  # noqa: BLE001
         logger.warning("email-touch note failed for %s", email)
 

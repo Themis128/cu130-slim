@@ -206,7 +206,6 @@ async def _slot_taken(db: AsyncSession, team_id: uuid.UUID, account_id: uuid.UUI
     )
 
 
-
 def _stamp_utm(url: str, platform: str, campaign: str = "social-post") -> str:
     if "utm_source=" in url:
         return url

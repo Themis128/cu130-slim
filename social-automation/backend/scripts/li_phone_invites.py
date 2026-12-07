@@ -96,10 +96,7 @@ def tap(x, y):
 
 
 def open_profile(slug):
-    adb_shell(
-        f'am start -a android.intent.action.VIEW '
-        f'-d "https://www.linkedin.com/in/{slug}" {APP} >/dev/null 2>&1'
-    )
+    adb_shell(f'am start -a android.intent.action.VIEW -d "https://www.linkedin.com/in/{slug}" {APP} >/dev/null 2>&1')
     time.sleep(7)
 
 
@@ -245,6 +242,7 @@ def main():
         print(json.dumps(results[-1]), flush=True)
         if status == "sent" and i < len(targets) - 1:
             import random
+
             time.sleep(random.uniform(*PACE_SECS))
     sent = sum(1 for r in results if r["status"] == "sent")
     print(json.dumps({"done": True, "sent": sent, "total": len(results)}))
