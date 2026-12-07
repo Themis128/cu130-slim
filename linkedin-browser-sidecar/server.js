@@ -1689,6 +1689,20 @@ async function handleLoginStart(req, res) {
 
     // Final classification for the caller.
     const url = page.url();
+    // Checkpoint/captcha walls aren't credential failures — report them as
+    // their own stage so heal lanes log a human gate instead of a generic
+    // "login failed" (observed 2026-12-07: stage=failed masked the wall).
+    if (/\/checkpoint|\/captcha|authwall/i.test(url)) {
+      pendingLogin = false;
+      await closeBrowser().catch(() => {});
+      return res.json({
+        status: "ok",
+        stage: "checkpoint",
+        logged_in: false,
+        message: "LinkedIn checkpoint/captcha wall — human gate",
+        url,
+      });
+    }
     if (await loginPagePinVisible()) {
       pendingLogin = true;
       return res.json({
