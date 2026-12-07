@@ -351,7 +351,7 @@ services:
     # generation job could push the 20GB WSL VM into OOM-killing siblings.
     mem_limit: 8g
     memswap_limit: 12g
-    cpus: '6'
+    cpus: '3'  # 2026-12-07: was 6/8 cores - an idle-spinning comfyui burned 310% and starved the VM into engine-probe timeouts (the death chain behind tonights 5 DD crashes). 3 keeps GPU-bound renders fast.
   n8n:
     profiles: ["dev"]
     image: n8nio/n8n:2.47.0
@@ -2052,6 +2052,7 @@ services:
   # Instagram no longer kills the Facebook session (and vice versa). Own
   # profile/cookie volumes — engagement_profile is IG's.
   facebook-engagement-browser:
+    cpus: 1.0  # 2026-12-07: browser sidecars spin at 150%+ CPU when wedged - cap so they cant starve the VM (engine-death chain)
     image: cu130-slim-browser-novnc:latest
     build:
       context: ./browser-novnc
@@ -2096,6 +2097,7 @@ services:
   # Captcha-gated writes (bio, avatar, nickname) are NOT supported.
   # Session cookie is injected at runtime via the /session endpoint.
   tiktok-browser-sidecar:
+    cpus: 1.0  # 2026-12-07: browser sidecars spin at 150%+ CPU when wedged - cap so they cant starve the VM (engine-death chain)
     build:
       context: ./tiktok-browser-sidecar
       dockerfile: Dockerfile
@@ -2137,6 +2139,7 @@ services:
   # and Company Page management (about, logo, cover, specialties).
   # Browser session is injected via POST /session with storage_state.
   linkedin-browser-sidecar:
+    cpus: 1.0  # 2026-12-07: browser sidecars spin at 150%+ CPU when wedged - cap so they cant starve the VM (engine-death chain)
     profiles: ["dev"]
     build:
       context: ./linkedin-browser-sidecar
@@ -2320,6 +2323,7 @@ services:
   # and website.  Also supports Page-mode posting via /page/* endpoints.
   # Browser session is injected via POST /session with storage_state.
   facebook-browser-sidecar:
+    cpus: 1.0  # 2026-12-07: browser sidecars spin at 150%+ CPU when wedged - cap so they cant starve the VM (engine-death chain)
     profiles: ["dev"]
     build:
       context: ./facebook-browser-sidecar
@@ -2957,52 +2961,6 @@ services:
       timeout: 10s
       retries: 3
 
-  infisical:
-    profiles: ["dev"]
-    image: infisical/infisical:latest-postgres
-    container_name: infisical
-    restart: unless-stopped
-    environment:
-      - ENCRYPTION_KEY=${INFISICAL_ENCRYPTION_KEY}
-      - AUTH_SECRET=${INFISICAL_AUTH_SECRET}
-      - DB_CONNECTION_URI=${INFISICAL_DB_URI}
-      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
-      - SITE_URL=${INFISICAL_SITE_URL:-http://localhost:8090}
-      # Node c-ares bypasses /etc/hosts, so the mail.cloudless.gr extra_hosts
-      # pin used by the Python services can't help here — and public DNS still
-      # points at the dead WAN IP. Connect straight to the omv-ha LAN IP;
-      # SMTP_TLS_REJECT_UNAUTHORIZED=false already covers the cert-name gap.
-      - SMTP_HOST=${INFISICAL_SMTP_HOST:-${MAIL_HOST_LAN_IP:-192.168.1.130}}
-      - SMTP_PORT=${SMTP_PORT}
-      - SMTP_USERNAME=${SMTP_USER}
-      - SMTP_PASSWORD=${SMTP_PASSWORD}
-      - SMTP_SECURE=${SMTP_USE_TLS}
-      # postfix on omv-ha presents a cert for mail.cloudless.gr, not the
-      # LAN IP; Node's c-ares resolver bypasses /etc/hosts so the hostname
-      # trick can't work — skip cert verification on this trusted LAN hop.
-      - SMTP_TLS_REJECT_UNAUTHORIZED=${INFISICAL_SMTP_TLS_REJECT_UNAUTHORIZED:-false}
-      - SMTP_FROM_ADDRESS=${SMTP_FROM}
-      - SMTP_FROM_NAME=Cloudless Infisical
-    networks:
-      - db
-    ports:
-      - "127.0.0.1:8090:8080"
-      # Tailnet-only API bind for omv/GitHub-runner access. The host's
-      # Tailscale IP changes on node re-registration — override via
-      # INFISICAL_TAILNET_IP in .env when it does.
-      - "${INFISICAL_TAILNET_IP:-100.83.120.93}:8090:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    mem_limit: 768m
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/status || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
 
   # ── Matrix lane (mautrix-meta durable Messenger bridge) ────────────────
   # Bridge-only homeserver: no federation, no host ports — only the bridge
