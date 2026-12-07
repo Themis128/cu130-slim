@@ -8,6 +8,7 @@ SocialAuto API, and make authenticated JSON requests — stdlib only.
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import sys
 import urllib.error
@@ -161,9 +162,10 @@ def upload(
         parts.append(
             f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
         )
+    content_type = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
     parts.append(
         f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{p.name}"\r\n'
-        f"Content-Type: application/octet-stream\r\n\r\n".encode()
+        f"Content-Type: {content_type}\r\n\r\n".encode()
         + p.read_bytes()
         + f"\r\n--{boundary}--\r\n".encode()
     )

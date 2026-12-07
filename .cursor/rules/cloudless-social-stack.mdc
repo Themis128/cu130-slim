@@ -78,3 +78,13 @@ Platform API ops skills — `meta-graph-ops`, `linkedin-graph-ops`,
 - Going through the platform means: `posts`/`publish_queue` rows created via `/api/v1/content/*` (or a skill's documented pipeline), media via the media library (`media_assets`), captions through the publish-path quality gate (spellcheck + gibberish + publish gate). Direct platform calls bypass dedup, quality gates, audit trail, and metrics — they are not allowed.
 - Exception: phone-ADB engagement *acts* (likes/comments/follows — actions the APIs can't perform) are governed by the `*-engagement` skills and are not posts. Posting content itself is never an exception.
 - If a post genuinely can't go through the pipeline (platform has no API path and no sidecar), stop and flag it to the user instead of improvising a direct publish.
+
+## LinkedIn newsletter editorial policy
+
+- Every LinkedIn newsletter issue must be audited with `.devin/skills/linkedin-newsletter-optimizer/scripts/newsletter_optimizer.py` before enqueueing. Do not treat prompt review as sufficient.
+- Visible newsletter body and post commentary must not use em dashes, en dashes, figure dashes, horizontal bars, minus signs, or dash bullets. Minimize hyphenated compounds where natural language allows it. Canonical technical identifiers may remain linked even when the visible text is simplified.
+- Security, AI, quantum, statistics, and expert claims must carry numbered citations and a source list. Prefer primary sources such as CISA, NIST, OpenJDK, Oracle, Python, PHP, GAO, vendor research, and peer reviewed work.
+- Newsletter infographics must use Cloudless brand elements: dark navy `#0b1220`, teal `#22d3e6`, Work Sans when available, the Cloudless wordmark text, `cloudless.gr`, and the approved tagline where it fits.
+- Newsletter CTAs must use `cloudless.gr` only and carry UTM parameters that match the campaign slug.
+- AI era, quantum readiness, and legacy language risk must be framed with evidence and practical defensive advice. No fear-only content and no unsupported exploitation claims.
+- Publication must use the SocialAuto newsletter queue (`POST /api/v1/newsletter/issues`) and the documented LinkedIn newsletter pipeline. Verify the issue state before retrying because timeouts do not prove failure.
