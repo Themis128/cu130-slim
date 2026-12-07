@@ -1,6 +1,6 @@
 """LINKEDIN_SIDECAR_ENABLED=0 kill switch — API-only mode gates."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -26,8 +26,8 @@ def test_client_raises_when_disabled(monkeypatch):
 
 def test_session_check_skips_when_disabled(monkeypatch):
     from app.core.config import get_settings
-    from app.worker.tasks.linkedin_session_check import _run_check
     from app.worker._async import run_async
+    from app.worker.tasks.linkedin_session_check import _run_check
 
     monkeypatch.setattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", False, raising=False)
     result = run_async(_run_check())
@@ -37,8 +37,8 @@ def test_session_check_skips_when_disabled(monkeypatch):
 
 def test_messenger_skips_when_disabled(monkeypatch):
     from app.core.config import get_settings
-    from app.worker.tasks.linkedin_messenger import _poll_linkedin_messenger_async
     from app.worker._async import run_async
+    from app.worker.tasks.linkedin_messenger import _poll_linkedin_messenger_async
 
     monkeypatch.setattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", False, raising=False)
     result = run_async(_poll_linkedin_messenger_async())
@@ -65,9 +65,7 @@ def test_publishing_skips_sidecar_lane_when_disabled(monkeypatch):
     monkeypatch.setattr(pub, "_publish_linkedin_via_sidecar", sidecar)
     monkeypatch.setattr(pub, "_linkedin_author_urn", lambda account, client: "urn:x")
     api_client = MagicMock()
-    api_client.create_post = AsyncMock(
-        return_value=pub.PublishResult(success=True, platform_post_id="urn:x")
-    )
+    api_client.create_post = AsyncMock(return_value=pub.PublishResult(success=True, platform_post_id="urn:x"))
     monkeypatch.setattr(pub, "LinkedInAPIClient", lambda **kw: api_client)
 
     account = MagicMock()
@@ -76,9 +74,7 @@ def test_publishing_skips_sidecar_lane_when_disabled(monkeypatch):
     post.content_text = "hello"
     post.link_preview_override = {}
     post.link_url = None
-    result = __import__("asyncio").run(
-        pub._publish_linkedin("tok", "hello", account, post, [])
-    )
+    result = __import__("asyncio").run(pub._publish_linkedin("tok", "hello", account, post, []))
     sidecar.assert_not_awaited()
     api_client.create_post.assert_awaited_once()
     assert result.success is True
