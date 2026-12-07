@@ -102,7 +102,7 @@ def decrypt_file(path):
 # Ordered tap-path from the profile ☰ menu to the backup-codes screen.
 PATH = [
     (r"accounts center|meta account", "Accounts Center entry"),
-    (r"password and security", "Password and security"),
+    (r"(password and security|login and security)", "Password and security"),
     (r"two-factor authentication|two factor", "Two-factor authentication"),
     (r"cloudless\.gr", "cloudless.gr account row"),
     (r"additional methods|more methods|backup codes", "Backup codes area"),
