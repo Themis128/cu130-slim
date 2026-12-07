@@ -6922,3 +6922,16 @@ the tweety→twscrape→browser-scrape chain.
   `surface:reason` skip format), ruff clean, quiet hold live-verified
   (`died 37min after heal — holding 322min (quiet)`), k8s ConfigMap
   `li-scout-heal` synced. Workers ship via image rebuild on merge.
+- **Persistent-profile LinkedIn sidecar (same PR):**
+  `linkedin-browser-sidecar/server.js` now launches with
+  `chromium.launchPersistentContext(LINKEDIN_USER_DATA_DIR)` (default
+  `/data/chrome-profile` on the `linkedin-browser-data` volume) instead
+  of ephemeral `launch` + `newContext(storageState)`. Cookies,
+  IndexedDB and fingerprint seeds persist across restarts, so sessions
+  are minted and exercised under one stable browser identity — the
+  hijack-signal replay that purged 3 mints in one night is gone by
+  construction. `POST /session` transplant still works (cookies merged
+  via `context.addCookies`), `fresh` login clears profile cookies,
+  `li-session.json` remains the human-managed backup. Kill switch:
+  `LINKEDIN_PERSISTENT_PROFILE=0`. Wired in both compose defs
+  (`docker-compose.yml` + `deploy/socialauto-standalone`).
