@@ -433,9 +433,7 @@ class TestSendCampaignCrmNotes:
         )
         send_env["use_db"](db)
         send_env["configured"] = True
-        send_env["crm"] = {
-            "ok@x.com": {"id": "lead-1", "entity": "Lead", "firstName": "Olga"}
-        }
+        send_env["crm"] = {"ok@x.com": {"id": "lead-1", "entity": "Lead", "firstName": "Olga"}}
 
         out = await S.send_campaign(camp.id)
 
@@ -447,9 +445,7 @@ class TestSendCampaignCrmNotes:
         assert "quick question" in note
 
     @pytest.mark.asyncio
-    async def test_no_note_for_unknown_recipient_and_note_failure_tolerated(
-        self, send_env, monkeypatch
-    ):
+    async def test_no_note_for_unknown_recipient_and_note_failure_tolerated(self, send_env, monkeypatch):
         """Recipients absent from the CRM get no note; a failing note write
         must not affect the send outcome."""
 

@@ -150,11 +150,7 @@ async def _touch_lead(lead: dict, *, detail: str = "") -> str:
 
 async def cmd_run(args) -> None:
     members = await _list_connection_leads()
-    pending = [
-        m
-        for m in members
-        if (m.get("status") or "") == "New" and _profile_url(m.get("description"))
-    ]
+    pending = [m for m in members if (m.get("status") or "") == "New" and _profile_url(m.get("description"))]
     # Hot first, then warm, then untagged — the tier is the prioritization.
     pending.sort(key=lambda m: TIER_ORDER.get(_tier(m.get("description")), 9))
     print(f"pending: {len(pending)} — processing up to {args.limit} (hot first)")

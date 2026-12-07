@@ -176,9 +176,7 @@ Return JSON only:
         slides = spec
     elif isinstance(spec, dict):
         cand = spec.get("slides")
-        slides = cand if isinstance(cand, list) else next(
-            (v for v in spec.values() if isinstance(v, list)), []
-        )
+        slides = cand if isinstance(cand, list) else next((v for v in spec.values() if isinstance(v, list)), [])
     # Spell-correct before render — pixels can't be fixed afterwards.
     from app.services.media_spellcheck import correct_text
 
