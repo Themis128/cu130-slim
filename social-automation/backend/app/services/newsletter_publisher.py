@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.core.config import get_settings
 from app.services.browser_bridge import BrowserBridgeError
 from app.services.linkedin_newsletter_bridge import (
     LinkedInNewsletterBridge,
@@ -56,7 +57,11 @@ async def publish_with_fallback(
     """
     result: dict[str, Any] | None = None
     sidecar_error: str | None = None
-    if browser != "bridge":
+    if not get_settings().LINKEDIN_SIDECAR_ENABLED:
+        # API-only mode — no dedicated Chromium. Newsletter issues still get
+        # the browser surface via the shared browser-novnc bridge lane.
+        sidecar_error = "sidecar disabled (LINKEDIN_SIDECAR_ENABLED=0)"
+    elif browser != "bridge":
         client = LinkedInSidecarClient()
         await _ensure_sidecar_ready(client)
         try:

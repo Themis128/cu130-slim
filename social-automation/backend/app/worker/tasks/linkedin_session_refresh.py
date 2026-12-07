@@ -80,6 +80,10 @@ async def _refresh_linkedin_sessions_async() -> dict:
         "rate_limits_cleared": 0,
         "errors": 0,
     }
+    from app.core.config import get_settings
+    if not getattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", True):
+        stats["skipped"] = "sidecar_disabled"
+        return stats
 
     async with _worker_db() as db:
         result = await db.execute(
