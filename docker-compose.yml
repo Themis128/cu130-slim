@@ -2088,7 +2088,6 @@ services:
     restart: unless-stopped
     mem_limit: 1536m
     memswap_limit: 4096m
-    cpus: '2'
 
   # ── TikTok Browser Automation sidecar (Playwright) ───────────────────────
   # RESTful HTTP wrapper around Playwright for TikTok profile settings that
@@ -2128,7 +2127,6 @@ services:
     mem_limit: 1024m
     memswap_limit: 3072m
     # CPU cap — automation browsers burst to a full core on page renders.
-    cpus: '2'
     restart: unless-stopped
     <<: *public-dns
 
@@ -2179,7 +2177,6 @@ services:
     memswap_limit: 8192m
     # CPU cap — heaviest renderer in the stack (Ember app); observed 71% of
     # a core, so 3 gives burst headroom without letting it starve siblings.
-    cpus: '3'
     restart: unless-stopped
     <<: *public-dns
 
@@ -2347,7 +2344,6 @@ services:
     mem_limit: 1024m
     memswap_limit: 3072m
     # CPU cap — automation browsers burst to a full core on page renders.
-    cpus: '2'
     restart: unless-stopped
     <<: *public-dns
 
