@@ -374,6 +374,11 @@ class Settings(BaseSettings):
     # website, location, experience, education, skills, and Company Page
     # management (about, logo, cover, specialties, website).
     LINKEDIN_BROWSER_SIDECAR_URL: str = "http://linkedin-browser-sidecar:9225"
+    # Kill switch for the dedicated LinkedIn Chromium sidecar. Set
+    # LINKEDIN_SIDECAR_ENABLED=0 to run LinkedIn publishing API-only
+    # (text/image/link/document/video all covered by the official API);
+    # the newsletter surface falls back to the shared browser-novnc bridge.
+    LINKEDIN_SIDECAR_ENABLED: bool = True
     # Emergency throttle for LinkedIn profile-data lanes (feed ingest,
     # DM polling, page invites, newsletter-subscriber pull). Set true in
     # .env while the account is restricted or under review — those beat

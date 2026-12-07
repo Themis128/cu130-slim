@@ -2546,7 +2546,7 @@ async def _publish_linkedin(
 ) -> PublishResult:
     # If we have a browser session, try the sidecar first (supports personal + company)
     sidecar_res: PublishResult | None = None
-    if _has_linkedin_browser_session(account):
+    if _has_linkedin_browser_session(account) and _settings.LINKEDIN_SIDECAR_ENABLED:
         try:
             sidecar_res = await _publish_linkedin_via_sidecar(account, text, post, media_paths)
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout) as exc:
