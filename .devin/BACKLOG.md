@@ -6943,3 +6943,28 @@ the tweety→twscrape→browser-scrape chain.
   PIN/2FA or an eaten submit aborts to the bridge lanes, which are now
   the emergency fallback. ConfigMap `li-scout-heal` re-synced; quiet
   hold verified still active (291min left at sync time).
+## 2026-12-07 ~08:00 UTC — cloudless.gr sweep tail: k8s pnpm-regen lane + verdict-resolution pattern
+
+- **New lane for dependabot lockfile conflicts (k8s):** when sibling
+  dependabot merges leave `pnpm-lock.yaml` conflicted and
+  `rebaseable: false`, run a scratch pod in `socialauto-ops`
+  (`node:24-alpine`, `resources_create_or_update` — `pods_run` drops
+  `command`). Inside: pull codeload tarballs (public repo, no auth),
+  overlay ONLY the PR's changed `package.json` files onto fresh main,
+  `corepack pnpm install --lockfile-only` (packageManager pins
+  pnpm@9.15.0). Extract via `pods_exec cat .b64` (big outputs land in
+  the caller's overflow files intact), push the rebuilt manifests +
+  lockfile via contents API. Semantic `@dependabot recreate` without
+  git surgery or comment lanes.
+- **Verdict-resolution pattern for sentry threads that can't be fixed
+  in-band:** agentic-workflow `.md` edits are cosmetic unless followed
+  by `gh aw compile` (the lock file is the runtime; `check-lock-file`
+  flags stale). When compile isn't available and the finding is a
+  bounded design trade-off, reply with verdict + evidence + remediation
+  and resolve — same lane used on #2585, #2590, #2596.
+- **This session:** cloudless.gr reached ZERO open PRs — #2576, #2588,
+  #2589, #2591 merged via treadmill/dependabot self-heal; #2596 landed
+  after resolving its detection-disable thread (bounded-risk verdict —
+  detection cancels all safe outputs, run 47766662138); dependabot
+  closed #2587 itself (group superseded — recreate lands on next
+  schedule). cu130-slim: only draft #3200 remains.
