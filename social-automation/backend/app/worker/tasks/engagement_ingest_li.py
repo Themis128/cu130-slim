@@ -368,6 +368,10 @@ class _LISurface:
 
 async def _sidecar_client():
     """Health gate shared by scout/warmup — returns (client, skip_reason)."""
+    from app.core.config import get_settings
+
+    if not getattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", True):
+        return None, "sidecar_disabled"
     c = httpx.AsyncClient(base_url=SIDECAR, timeout=90)
     try:
         h = (await c.get("/health")).json()
