@@ -70,20 +70,21 @@ def connect_phone():
     return "ok" in (out.stdout or "")
 
 
-def ui_dump():
-    adb_shell("uiautomator dump /sdcard/_li_ui.xml >/dev/null 2>&1")
-    out = adb_shell("cat /sdcard/_li_ui.xml", timeout=15)
-    txt = out.stdout or ""
-    if txt.lstrip().startswith("<?xml") is False:
-        # adb shell cat may include trailing noise; cut at xml end
-        end = txt.rfind("</hierarchy>")
-        if end == -1:
-            raise RuntimeError("no ui dump")
-        txt = txt[: end + len("</hierarchy>")]
-    else:
-        end = txt.rfind("</hierarchy>")
-        txt = txt[: end + len("</hierarchy>")]
-    return ET.fromstring(txt)
+def ui_dump(retries=3):
+    last = None
+    for attempt in range(retries):
+        try:
+            adb_shell("uiautomator dump /sdcard/_li_ui.xml >/dev/null 2>&1")
+            out = adb_shell("cat /sdcard/_li_ui.xml", timeout=15)
+            txt = out.stdout or ""
+            end = txt.rfind("</hierarchy>")
+            if end == -1:
+                raise RuntimeError("no ui dump")
+            return ET.fromstring(txt[: end + len("</hierarchy>")])
+        except Exception as e:  # transient: screen transition / dump race
+            last = e
+            time.sleep(1.5)
+    raise RuntimeError(f"no ui dump after {retries} tries: {last}")
 
 
 def nodes(root):
