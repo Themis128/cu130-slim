@@ -59,6 +59,26 @@ fixes and re-introduced the E402 the closed tip had healed.
 `--days N` (default 7) lookback, `--dry-run`, `--no-comment`, `--verbose`.
 Wired as phase 3 of `pr_sweep_all.py`; exits 0 always (advisory).
 
+## k8s ops gotchas (learned 2026-12-07)
+- `resources_create_or_update` (kubernetes MCP) is a Server-Side Apply of
+  the FULL manifest — a partial object or placeholder `data` WIPES the live
+  resource. Fetch via `resources_get`, edit, re-apply the complete object.
+- `infrastructure` MCP: `check_inventory_health` re-reads inventory.yaml
+  per call but the target resolver uses the startup-loaded copy — after
+  editing `/home/tbaltzakis/.local/share/infrastructure-mcp/inventory.yaml`,
+  kill the `infrastructure-mcp` process (client respawns on next call).
+  Use absolute kubeconfig paths (`~` does not expand).
+- ConfigMap `li-scout-heal` (ns socialauto-ops) = canonical heal.py for the
+  */30 CronJob; keep it synced to master's `li_scout_session_heal.py`
+  (`kubectl apply`, which also refreshes `last-applied-configuration`).
+  The `li-scout-creds` Secret must match the sidecar container env —
+  verify by sha256 of `printenv X` (trailing newline included), never
+  print values.
+- The k8s pod's `_alert` no-ops (no repo mount) — the host cron is the
+  alert authority; k8s and host streaks are tracked in separate state
+  files (PVC vs ~/.local/state), so consecutive failures can alert
+  later than expected.
+
 ## Never
 - Never `git push` to master (GH006) or `git reset --hard` (policy-blocked).
 - Don't rebuild a DIRTY PR whose author is mid-review — comment instead.
