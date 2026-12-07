@@ -45,7 +45,25 @@ DOCKER_CMD_TIMEOUT = int(os.environ.get("STACK_OPS_DOCKER_TIMEOUT", "30"))
 # against --project-directory and the daemon reads them on the host fs.
 COMPOSE_HOST_DIR = os.environ.get("STACK_OPS_HOST_DIR", "")
 
-CONF = json.loads((Path(__file__).parent / "services.json").read_text())
+def _load_conf() -> dict:
+    """Prefer the bind-mounted services.json; fall back to the copy baked
+    into the image when the mount materializes empty/poisoned (Docker
+    Desktop fsbridge flap after an engine restart — 2026-12-07)."""
+    here = Path(__file__).parent
+    for fname in ("services.json", "services.default.json"):
+        try:
+            conf = json.loads((here / fname).read_text())
+        except Exception as exc:
+            log.warning("service config %s unreadable (%s) — trying next", fname, exc)
+            continue
+        if conf.get("services") and conf.get("listeners"):
+            log.info("loaded service config from %s", fname)
+            return conf
+        log.warning("service config %s missing services/listeners — trying next", fname)
+    raise RuntimeError("no readable service config (services.json or services.default.json)")
+
+
+CONF = _load_conf()
 # name -> {"target": host:port, "idle_min": int, "wait_page": bool, "group": [names]}
 SERVICES: dict[str, dict] = CONF["services"]
 LISTENERS: dict[int, str] = CONF["listeners"]  # local_port -> service name
