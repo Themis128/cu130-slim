@@ -86,6 +86,9 @@ async def _run_check() -> dict:
     settings = get_settings()
     sidecar_url = settings.LINKEDIN_BROWSER_SIDECAR_URL
     summary = {"sidecar_up": False, "session_alive": False, "cookies_refreshed": False, "accounts_marked": 0, "accounts_restored": 0, "inconclusive": False}
+    if not getattr(settings, "LINKEDIN_SIDECAR_ENABLED", True):
+        summary["skipped"] = "sidecar_disabled"
+        return summary
 
     client = LinkedInSidecarClient(base_url=sidecar_url)
 

@@ -7052,3 +7052,45 @@ the tweety→twscrape→browser-scrape chain.
   `python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py auth --wait-minutes 5`.
   After auth is ready, dispatch/watch issue
   `d709ff35-39ab-411d-a526-71b8c242a037` (`java-security-gap-2026-12-07`).
+
+## PR sweep session note — 2026-12-07 (self-hosted runner PR #3237)
+
+One open non-draft PR swept: #3237 (`ci/self-hosted-runners`, auto-merge
+armed). Pushed four fixes to unblock it: (1) `ws` override `^8.23.1` in
+`cloudless-email-worker` for GHSA-37g9-w4hg-h9qr (DoS via
+wrangler→miniflare) which was failing Mail Worker CI's
+`npm audit --audit-level=high`; (2) postgres/redis CI `services:` in the
+integration + backend workflows switched to container-only ports with
+`DATABASE_URL`/`REDIS_URL` resolved from `job.services.*.ports` through
+`$GITHUB_ENV`, ending the collision with production's bound 5432/6379 on
+the shared engine (CI uvicorn also moved off prod's 8083 to 18083); (3)
+all six "Free up disk space" steps reduced to `docker image prune -f` +
+`docker builder prune -af` — `sudo rm -rf` + `docker system prune -af` was
+deleting stopped production containers/writable layers that idle-sleep
+needs; (4) every self-hosted job gated with a same-repo fork-PR guard,
+multi-line `if:` scalars folded and parenthesized so `||` can't bypass it.
+All three Devin Review threads resolved. Merge is queued behind green
+required checks on the single WSL runner (35-job backlog, runner is
+serializing them).
+
+## PR sweep session note — 2026-12-07 (evening pass: #3240 merge + review fixes)
+
+- PR #3240 (LINKEDIN_SIDECAR_ENABLED=0 kill switch) **merged** as 9be02e04 —
+  but on its recorded head a9822e11: the head branch ref had been deleted
+  mid-review, so the recreated ref carrying the two Devin-review fixes never
+  synced into the PR before auto-merge fired.
+- Pushed those fixes to a fresh branch off master and opened follow-up
+  PR #3242 (auto-merge armed): `_sidecar_client()` now honors the flag
+  (stops the 4h warm-up and the scout surface from waking the killed
+  sidecar container), and `publish_with_fallback()` raises when newsletter
+  media would be silently stripped on the bridge lane. Both threads
+  resolved with regression tests in test_linkedin_sidecar_kill_switch.py.
+- PR #3237 (self-hosted runners): two more review findings confirmed real
+  and fixed in e51292af — the integration job now exports
+  `API_URL=http://localhost:18083` (pytest had defaulted to :8083, the
+  live production API; the in-flight run was cancelled and the prod DB
+  shows no new test users — historical cf-e2e/cal-e2e users from Nov 7-8
+  still exist and may warrant a cleanup pass), and secret-scan now runs on
+  ubuntu-24.04 for fork PRs instead of skipping a required check. CI is
+  re-queued on the single WSL runner; merge is queued behind green checks.
+- All four Devin Review threads replied and resolved.

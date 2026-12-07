@@ -54,6 +54,9 @@ SIDECAR_HEALTH_URL = os.getenv("LINKEDIN_BROWSER_SIDECAR_URL", "http://linkedin-
 def _warmup_factor() -> float:
     """1.0 normally; ramps 0.3→1.0 across WARMUP_DAYS after a cooldown ends."""
     try:
+        from app.core.config import get_settings
+        if not getattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", True):
+            return 1.0  # API-only mode — no sidecar cooldown state exists
         import httpx
 
         health = httpx.get(f"{SIDECAR_HEALTH_URL}/health", timeout=5).json()

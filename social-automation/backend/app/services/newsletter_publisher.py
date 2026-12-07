@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from app.core.config import get_settings
 from app.services.browser_bridge import BrowserBridgeError
 from app.services.linkedin_newsletter_bridge import (
     LinkedInNewsletterBridge,
@@ -56,7 +57,11 @@ async def publish_with_fallback(
     """
     result: dict[str, Any] | None = None
     sidecar_error: str | None = None
-    if browser != "bridge":
+    if not get_settings().LINKEDIN_SIDECAR_ENABLED:
+        # API-only mode — no dedicated Chromium. Newsletter issues still get
+        # the browser surface via the shared browser-novnc bridge lane.
+        sidecar_error = "sidecar disabled (LINKEDIN_SIDECAR_ENABLED=0)"
+    elif browser != "bridge":
         client = LinkedInSidecarClient()
         await _ensure_sidecar_ready(client)
         try:
@@ -85,6 +90,13 @@ async def publish_with_fallback(
     if result is None:
         if browser == "sidecar":
             raise LinkedInSidecarError(502, sidecar_error or "sidecar failed")
+        if media:
+            # The bridge lane cannot insert issue attachments — fail loudly
+            # instead of reporting success on a media-stripped article.
+            raise LinkedInNewsletterBridgeError(
+                "newsletter media attachments need the dedicated LinkedIn sidecar "
+                f"(sidecar: {sidecar_error or 'skipped'}) — refusing to publish without them"
+            )
         bridge_html = html_body or text_to_html(text_body or "")
         try:
             result = await LinkedInNewsletterBridge().publish_issue(
