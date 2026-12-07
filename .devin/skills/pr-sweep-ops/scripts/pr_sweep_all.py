@@ -5,7 +5,8 @@ Orchestrates the existing PR tooling in the safe order:
 
   1. pr_watch.py --fix      approve action_required runs, update-branch on
                             BEHIND, arm squash auto-merge on everything open.
-  2. pr_rebuild.py --close  for PRs still DIRTY (real conflicts): API-only
+  2. lockfile regen /      for PRs still DIRTY: manifests+pnpm-lock.yaml
+     pr_rebuild.py --close  -> k8s regen; other surfaces -> API-only
                             conflict-free rebuild onto master + supersede.
   3. report                 re-list open PRs; anything still red with
                             actionable (non-advisory) check failures is
@@ -35,6 +36,9 @@ WATCH = os.path.join(HERE, "..", "..", "pr-watch-ops", "scripts", "pr_watch.py")
 REBUILD = os.path.join(
     HERE, "..", "..", "pr-heal-ops", "scripts", "pr_rebuild.py"
 )
+REGEN = os.path.join(
+    HERE, "..", "..", "pr-heal-ops", "scripts", "lockfile_regen_k8s.py"
+)
 REPO = "Themis128/cu130-slim"
 
 
@@ -63,6 +67,7 @@ def main() -> int:
     ap.add_argument("--no-rebuild", action="store_true", help="skip DIRTY rebuilds")
     ap.add_argument("--repo", default=REPO)
     args = ap.parse_args()
+    os.environ["GH_REPO"] = args.repo  # children (rebuild/regen) target this repo
 
     prs = open_prs(args.repo)
     if not prs:
@@ -89,8 +94,15 @@ def main() -> int:
             for p in dirty:
                 n = p["number"]
                 print(f"  rebuilding #{n} {p['title'][:50]}")
-                rc, out = run(["python3", REBUILD, str(n), "--close"], check=True)
-                print(f"    {out.splitlines()[-1] if out else '(no output)'}")
+                # lockfile-only conflicts (dependabot): regen in k8s first —
+                # exit 3 means non-lockfile surface, fall back to rebuild.
+                rc, out = run(["python3", REGEN, str(n)])
+                if out:
+                    print(f"    {out.splitlines()[-1]}")
+                if rc == 3:
+                    rc, out = run(["python3", REBUILD, str(n), "--close"],
+                                  check=True)
+                    print(f"    {out.splitlines()[-1] if out else '(no output)'}")
         else:
             print("\n== phase 2: no DIRTY PRs ==")
 
