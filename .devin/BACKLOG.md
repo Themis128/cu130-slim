@@ -6868,3 +6868,25 @@ the tweety→twscrape→browser-scrape chain.
   retired. If TikTok ever becomes a real lane: re-auth `ab439e1e`
   (or bind a fresh OAuth) requesting `user.info.stats` + `video.list`;
   geo-block still makes Creator Rewards unreachable regardless.
+
+## 2026-12-07 early UTC — cloudless.gr PR sweep: server-side merge + test fix
+
+- **PR sweep across Themis128 repos** (cu130-slim #3177; cloudless.gr
+  #2569, #2576, #2578, #2580-#2584; devoptimizer: none open). Every open
+  non-draft PR was already auto-merge-armed; two needed real work.
+- **cloudless.gr #2576** (`claude/appflowy-cms-write`, DIRTY): resolved
+  entirely server-side via the git data API — merge commit `c57f2c9`
+  (parents = PR head + main head), tree = main's tree + all 17 PR files
+  overlaid. Hand-merged 5 overlap files: `ssm-config.ts` +
+  `.env.example` (main's NOTION_* removal + PR's `APPFLOWY_USER_UUID`),
+  `appflowy.ts` (PR's JWT/userUuid mint lane + main's
+  `stripMigrationFooters`), `appflowy-client-tail.test.ts` (PR tests +
+  main's `""` expectation), and `publish-and-send-newsletter.ts`
+  (main's `Cms*` renames + PR's item-route `/page-view/{id}` PATCH —
+  main's collection-route PATCH 405s on this AppFlowy build).
+- **cloudless.gr #2580** failing Unit Tests: the PR's own new test
+  expected PATCH → 404 on a `null` `writes.update()` result, but its
+  own `AppFlowyAdminWrites` contract returns `{ notFound: true }` for
+  missing pages (`null` = infra failure → 502). Fixed the test to the
+  contract — split into `notFound`→404 and `null`→502 cases — commit
+  `a1c9855` on `fix/client-reports-persistence`.
