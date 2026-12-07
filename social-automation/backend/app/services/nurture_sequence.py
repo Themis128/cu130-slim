@@ -299,11 +299,49 @@ def _due_quiet_step(lead: Lead) -> dict[str, Any] | None:
     return None
 
 
+
+async def _crm_profiles_once(cache: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """One EspoCRM profile pull per sweep — lazily filled on first send."""
+    if "profiles" not in cache:
+        try:
+            from app.services import espocrm_client
+
+            cache["profiles"] = (
+                await espocrm_client.campaign_profiles() if espocrm_client.configured() else {}
+            )
+        except Exception:  # noqa: BLE001 — CRM outage must not break the sweep
+            logger.warning("nurture CRM profile pull failed")
+            cache["profiles"] = {}
+    return cache["profiles"]
+
+
+async def _note_email_touch(
+    email: str | None, note: str, cache: dict[str, Any]
+) -> None:
+    """Write the email touch as an EspoCRM note when the address resolves
+    to a CRM Lead/Contact — the comms-log visibility lane. Failure-isolated:
+    visibility must never break the sweep."""
+    if not email:
+        return
+    try:
+        from app.services import espocrm_client
+
+        profiles = await _crm_profiles_once(cache)
+        prof = profiles.get(email.strip().lower())
+        if prof and prof.get("id"):
+            await espocrm_client.add_lead_note(
+                str(prof["id"]), note, entity=str(prof.get("entity") or "Lead")
+            )
+    except Exception:  # noqa: BLE001
+        logger.warning("email-touch note failed for %s", email)
+
+
 async def nurture_sweep(db: AsyncSession, team_id: uuid.UUID) -> dict[str, int]:
     """Advance all public-captured leads one step. Returns stats."""
     from app.services.email_digest import send_email
 
     stats = {"scanned": 0, "sent": 0, "skipped": 0, "rolled": 0}
+    crm_cache: dict[str, Any] = {}
     leads = (await db.execute(select(Lead).where(Lead.team_id == team_id, Lead.email.isnot(None)))).scalars().all()
 
     for lead in leads:
@@ -370,6 +408,10 @@ async def nurture_sweep(db: AsyncSession, team_id: uuid.UUID) -> dict[str, int]:
                 f"{stamp}_at": _now().isoformat(),
             }
             stats["sent"] += 1
+            # CRM touch visibility — note per touch so the comms log sees
+            # email-lane activity. Lazy one-shot profile pull per sweep;
+            # failure-isolated (add_lead_note never raises).
+            await _note_email_touch(lead.email, f"Email nurture sent: {step.get('key') or step['step']} — subject: {subject}", crm_cache)
             await _cf_shadow_call(
                 "FUNNEL_EVENTS_URL",
                 "FUNNEL_EVENTS_TOKEN",

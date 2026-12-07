@@ -71,3 +71,54 @@ async def test_sweep_no_email_leads(monkeypatch):
 
     out = await M.nurture_sweep(_db([]), MagicMock())
     assert out == {"scanned": 0, "sent": 0, "skipped": 0, "rolled": 0}
+
+
+@pytest.mark.asyncio
+async def test_sweep_writes_crm_note_per_touch(monkeypatch):
+    """Email-nurture touches write an EspoCRM note with the classifier
+    signature — the comms-log visibility lane."""
+    from app.services import nurture_sequence as M
+
+    lead = _lead({"form": "newsletter"})
+    import app.services.email_digest as ed
+
+    monkeypatch.setattr(ed, "send_email", AsyncMock())
+    monkeypatch.setattr(M, "_due_step", lambda lead: {"step": 2, "key": "leak_lesson", "subject": "s", "body": "hi {name}"})
+
+    notes = []
+
+    async def fake_note(lead_id, note, *, entity="Lead"):
+        notes.append((lead_id, note, entity))
+        return True
+
+    import app.services.espocrm_client as ec
+
+    monkeypatch.setattr(ec, "configured", lambda: True)
+    monkeypatch.setattr(ec, "campaign_profiles", AsyncMock(return_value={"a@x.co": {"id": "L1", "entity": "Lead"}}))
+    monkeypatch.setattr(ec, "add_lead_note", fake_note)
+
+    out = await M.nurture_sweep(_db([lead]), MagicMock())
+    assert out["sent"] == 1
+    assert len(notes) == 1
+    assert notes[0][0] == "L1"
+    assert notes[0][1].startswith("Email nurture sent: leak_lesson")
+
+
+@pytest.mark.asyncio
+async def test_sweep_note_crm_outage_never_breaks_send(monkeypatch):
+    """CRM outage during the profile pull — the send still lands, no note."""
+    from app.services import nurture_sequence as M
+
+    lead = _lead({"form": "newsletter"})
+    import app.services.email_digest as ed
+
+    monkeypatch.setattr(ed, "send_email", AsyncMock())
+    monkeypatch.setattr(M, "_due_step", lambda lead: {"step": 2, "subject": "s", "body": "hi {name}"})
+
+    import app.services.espocrm_client as ec
+
+    monkeypatch.setattr(ec, "configured", lambda: True)
+    monkeypatch.setattr(ec, "campaign_profiles", AsyncMock(side_effect=RuntimeError("crm down")))
+
+    out = await M.nurture_sweep(_db([lead]), MagicMock())
+    assert out["sent"] == 1

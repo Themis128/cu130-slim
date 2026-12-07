@@ -424,6 +424,16 @@ async def send_campaign(campaign_id: uuid.UUID) -> dict[str, int]:
                 rec.sent_at = datetime.now(UTC)
                 stats["sent"] += 1
                 budget -= 1
+                # CRM touch visibility — the comms log reads EspoCRM notes,
+                # so every send leaves one. Failure-isolated: add_lead_note
+                # returns False on a CRM outage, mail is never blocked.
+                prof = crm_profiles.get(rec.email.strip().lower())
+                if prof and prof.get("id"):
+                    await espocrm_client.add_lead_note(
+                        str(prof["id"]),
+                        f'Email campaign sent: "{campaign.name}" — subject: {campaign.subject}',
+                        entity=str(prof.get("entity") or "Lead"),
+                    )
             except Exception as exc:  # noqa: BLE001 — per-recipient isolation
                 rec.status = RecipientStatus.failed
                 rec.error = str(exc)[:2000]
