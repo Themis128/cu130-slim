@@ -87,6 +87,15 @@ def _use_db(monkeypatch, db):
     return db
 
 
+@pytest.fixture(autouse=True)
+def _li_surface_sidecar(monkeypatch):
+    # _LISurface is bridge-first; every test in this file exercises the
+    # sidecar lane through httpx mocks. Pinning the surface keeps tests
+    # off the real bridge — in CI `browser-novnc` can resolve/proxy to a
+    # live host and the bridge eval then returns non-JSON garbage.
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
+
+
 def _mock_http(monkeypatch, mod, handler):
     calls: list[httpx.Request] = []
 
@@ -1043,12 +1052,13 @@ async def test_ingest_li_sidecar_unreachable(monkeypatch):
         return True
 
     monkeypatch.setattr(stack_ops, "wake", fake_wake)
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
 
     def h(req):
         raise httpx.ConnectError("Name or service not known", request=req)
 
     _mock_http(monkeypatch, ING_LI, h)
-    assert await ING_LI._run() == {"skipped": "sidecar unreachable: ConnectError"}
+    assert await ING_LI._run() == {"skipped": "sidecar:unreachable:ConnectError"}
 
 
 @pytest.mark.asyncio
@@ -1059,20 +1069,22 @@ async def test_ingest_li_sidecar_wake_fails(monkeypatch):
         return False
 
     monkeypatch.setattr(stack_ops, "wake", fake_wake)
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
 
     def h(req):
         raise httpx.ConnectError("Name or service not known", request=req)
 
     _mock_http(monkeypatch, ING_LI, h)
-    assert await ING_LI._run() == {"skipped": "sidecar unreachable"}
+    assert await ING_LI._run() == {"skipped": "sidecar:unreachable"}
 
 
 @pytest.mark.asyncio
 async def test_ingest_li_rate_limited_and_no_session(monkeypatch):
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
     _mock_http(monkeypatch, ING_LI, _li({"rate_limited": True, "rate_limit_until": "soon"}, {}))
-    assert await ING_LI._run() == {"skipped": "rate_limited", "until": "soon"}
+    assert await ING_LI._run() == {"skipped": "sidecar:rate_limited"}
     _mock_http(monkeypatch, ING_LI, _li({"has_session": False}, {}))
-    assert await ING_LI._run() == {"skipped": "no_session"}
+    assert await ING_LI._run() == {"skipped": "sidecar:no_session"}
 
 
 @pytest.mark.asyncio
@@ -1161,6 +1173,103 @@ async def test_ingest_li_result_list_payload(monkeypatch):
     assert await ING_LI._run() == {"new_candidates": 1, "person": 1, "skipped": 0}
     cands = [r for r in db.added if getattr(r, "post_id", None)]
     assert cands[0].post_id == "urn:li:share:9"
+
+
+# ── _LISurface bridge lane ──────────────────────────────────────────────
+
+
+class _FakeBridge:
+    """Stand-in for the bridge client _LISurface drives — queued
+    location.href probes, one canned eval payload, records navs/evals."""
+
+    def __init__(self, urls, payload):
+        self._urls = list(urls)
+        self._payload = payload
+        self.evals: list[str] = []
+        self.navs: list[str] = []
+
+    async def evaluate(self, expr, **_kw):
+        self.evals.append(expr)
+        if "location.href" in expr:
+            return {"result": self._urls.pop(0) if self._urls else "https://www.linkedin.com/feed/"}
+        return {"result": self._payload}
+
+    async def navigate(self, url):
+        self.navs.append(url)
+
+
+class _FakeBrowserSession:
+    """Stand-in for BrowserSession — async CM yielding the fake bridge
+    (or raising on acquire to model contention/outage)."""
+
+    def __init__(self, bridge=None, exc=None):
+        self._bridge = bridge
+        self._exc = exc
+        self.exited = False
+
+    async def __aenter__(self):
+        if self._exc:
+            raise self._exc
+        return self._bridge
+
+    async def __aexit__(self, *_a):
+        self.exited = True
+
+
+def _pin_bridge(monkeypatch, session):
+    """Point _try_bridge's lazy imports at the fakes."""
+    monkeypatch.setattr(
+        "app.services.browser_orchestrator.BrowserSession",
+        lambda *a, **kw: session,
+    )
+    monkeypatch.setattr(
+        "app.services.browser_bridge.BrowserBridgeClient",
+        lambda *a, **kw: object(),
+    )
+    monkeypatch.setattr(
+        "app.core.config.get_settings",
+        lambda: SimpleNamespace(BROWSER_BRIDGE_URL="http://bridge"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_ingest_li_bridge_lane(monkeypatch):
+    """Default bridge-first order: feed ingest evaluates on the minting
+    browser, navigating to /feed when the page isn't on LinkedIn."""
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "bridge")
+    monkeypatch.setattr(ING_LI.asyncio, "sleep", _nosleep)
+    bridge = _FakeBridge(
+        ["about:blank", "https://www.linkedin.com/feed/"],
+        [{"share": "urn:li:share:9", "who": "Zed • 2nd", "nav": "View Zed's profile", "age": "5m •  ", "text": "x" * 40}],
+    )
+    bs = _FakeBrowserSession(bridge)
+    _pin_bridge(monkeypatch, bs)
+    _use_db(monkeypatch, _DB([[]]))
+    assert await ING_LI._run() == {"new_candidates": 1, "person": 1, "skipped": 0}
+    assert bridge.navs == ["https://www.linkedin.com/feed/"]
+    assert "updatesV2" in bridge.evals[-1]
+    assert bs.exited is True
+
+
+@pytest.mark.asyncio
+async def test_ingest_li_bridge_fail_falls_back(monkeypatch):
+    """Bridge acquire failure drops to the sidecar surface."""
+    monkeypatch.delenv("LI_SCOUT_SURFACE", raising=False)
+    _pin_bridge(monkeypatch, _FakeBrowserSession(exc=ConnectionError("busy")))
+    posts_payload = {"result": [{"share": "urn:li:share:9", "who": "Zed • 2nd", "nav": "View Zed's profile", "age": "5m •  ", "text": "x" * 40}]}
+    _mock_http(monkeypatch, ING_LI, _li({"has_session": True}, posts_payload))
+    _use_db(monkeypatch, _DB([[]]))
+    assert await ING_LI._run() == {"new_candidates": 1, "person": 1, "skipped": 0}
+
+
+@pytest.mark.asyncio
+async def test_ingest_li_bridge_login_wall_and_dead_sidecar(monkeypatch):
+    """Login wall on the bridge + dead sidecar surfaces both reasons."""
+    monkeypatch.delenv("LI_SCOUT_SURFACE", raising=False)
+    wall = _FakeBridge(["https://www.linkedin.com/login?session_redirect=x"], None)
+    _pin_bridge(monkeypatch, _FakeBrowserSession(wall))
+    _mock_http(monkeypatch, ING_LI, _li({"has_session": False}, {}))
+    assert await ING_LI._run() == {"skipped": "bridge:login_wall+sidecar:no_session"}
 
 
 # ── TikTok tag ingest ──────────────────────────────────────────────────

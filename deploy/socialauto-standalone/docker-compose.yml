@@ -398,6 +398,11 @@ services:
       - LINKEDIN_PROXY=${LINKEDIN_PROXY:-}
       - LINKEDIN_RATE_LIMIT_COOLDOWN_MS=${LINKEDIN_RATE_LIMIT_COOLDOWN_MS:-21600000}
       - LINKEDIN_DEBUG_CONSOLE=${LINKEDIN_DEBUG_CONSOLE:-0}
+      # Persistent Chrome profile on the /data volume — the sidecar mints
+      # and exercises li_at under ONE stable browser identity. Set =0 to
+      # revert to ephemeral storageState contexts (transplant-poisoned).
+      - LINKEDIN_PERSISTENT_PROFILE=${LINKEDIN_PERSISTENT_PROFILE:-1}
+      - LINKEDIN_USER_DATA_DIR=${LINKEDIN_USER_DATA_DIR:-/data/chrome-profile}
     volumes:
       - linkedin-browser-data:/data
     restart: unless-stopped

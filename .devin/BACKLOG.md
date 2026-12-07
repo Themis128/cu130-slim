@@ -6898,41 +6898,48 @@ the tweety→twscrape→browser-scrape chain.
 - **Merged this session**: cloudless.gr #2583 (auto-merge treadmill);
   cu130-slim #3178 (this docs note). Everything else queued on
   auto-merge as checks cycle.
+## 2026-12-07 ~06:00 UTC — LinkedIn session-hijack fix: scout+ingest move to the minting browser (#3194)
 
-## 2026-12-07 — PR sweep: sentry-thread triage + test/mypy fixes
-
-- **Sweep across Themis128 repos** (cu130-slim #3181, #3184-draft,
-  #3189; cloudless.gr #2576, #2582, #2585; devoptimizer: none open).
-- **cu130-slim #3189** (`feat/li-scout-bridge-surface`): mypy
-  `union-attr` on `AsyncClient | None` at engagement_ingest_li.py
-  :359,368 — fixed with the repo-idiomatic `assert self._c is not None`
-  (precedent: instagram_messenger.py), commit `28a7f57`.
-- **cu130-slim #3181** (`feat/email-touch-crm-notes`): 2 real
-  `TestAudience` failures — the PR's new `_is_audience_junk` gate drops
-  `example.com`/`test-` addresses the tests used. Fixtures moved to
-  non-junk domains + gate coverage added, commit `ed1481a`.
-- **cloudless.gr #2585** (`feat/pr-thread-sweeper`, gh-aw workflow):
-  3 open sentry threads — all real-but-bounded advisories (in-agent
-  `ls-remote` can't see staged safe-output pushes; detection compiles to
-  Copilot regardless of `engine` frontmatter; 25-min agent step bounded
-  by the ~8min/PR design). Replied with remedies + resolved. Editing the
-  `.md` would stale-flag the compiled `.lock.yml`
-  (`check_workflow_timestamp_api.cjs`), so durable fixes need a
-  `gh aw compile` cycle. **Merged.**
-- **cloudless.gr #2582** (`feat/funnel-segments`): 9 sentry threads —
-  8 real bugs fixed on the branch (dead leads excluded from nurture
-  coverage; Post-only note filter; note-fetch errors surface;
-  touchCount/kinds from unsliced list; NaN-safe limit + offset paging;
-  EspoCRM space-dates via `espoDateToMs`; seq-guarded `load()` incl.
-  catch/finally; truncation indicator) + 1 resolved as intentional
-  (status-lens vs activity-lens "untouched"). Sentry opened 2 follow-up
-  threads on the fix commits — `espoDateToMs` extracted to client-safe
-  `src/lib/espo-date.ts` and stale-request `catch`/`finally` guarded.
-  All threads replied + resolved.
-- **cloudless.gr #2576** (`claude/appflowy-cms-write`, CONFLICTING,
-  claude-authored): comment-only — stale-conflict left to its author
-  lane.
-- **Lane note**: `gh api -X PUT contents` was the push lane this
-  session (local git surgery unavailable); sentry opens fresh threads
-  on every fix push — thread treadmill needs a re-check after each
-  batch.
+- **Root cause of the night's purge storm (research-confirmed):** LinkedIn
+  binds `li_at` to the minting browser's identity (UA + fingerprint). A
+  bridge-minted token exercised under the sidecar's patchright fingerprint
+  reads as session hijacking → server-side revocation in <40min — kills
+  BOTH copies, and every re-mint during the storm compounds the flag
+  (escalated to edge-429 on the login page for browsers; curl stayed 200).
+- **`_LISurface`** in `app/worker/tasks/engagement_ingest_li.py` — the two
+  read-only voyager lanes (`_run` feed ingest, `_scout` people-search)
+  now evaluate on the **bridge first** (the minting browser,
+  orchestrator-locked via `BrowserSession`, contention-aware
+  `BrowserBridgeClient`), sidecar fallback. `LI_SCOUT_SURFACE` env:
+  `sidecar-first`/`sidecar`/`bridge` kill switches. `_warmup` stays on
+  the sidecar (heavy DOM profile navigation).
+- **`li_scout_session_heal.py` fully-quiet purge hold:** new `last_dead`
+  state — a session observed dead <`MINT_TTL_SECS` after a mint/heal arms
+  a `PURGE_BACKOFF_SECS` hold that suppresses ALL LinkedIn traffic
+  including the `/session` probe (itself flag traffic — the probe
+  navigates /feed). First dead probe pays once, then silence.
+- **Verified:** 79/79 `test_engagement_tasks.py` (3 updated to the new
+  `surface:reason` skip format), ruff clean, quiet hold live-verified
+  (`died 37min after heal — holding 322min (quiet)`), k8s ConfigMap
+  `li-scout-heal` synced. Workers ship via image rebuild on merge.
+- **Persistent-profile LinkedIn sidecar (same PR):**
+  `linkedin-browser-sidecar/server.js` now launches with
+  `chromium.launchPersistentContext(LINKEDIN_USER_DATA_DIR)` (default
+  `/data/chrome-profile` on the `linkedin-browser-data` volume) instead
+  of ephemeral `launch` + `newContext(storageState)`. Cookies,
+  IndexedDB and fingerprint seeds persist across restarts, so sessions
+  are minted and exercised under one stable browser identity — the
+  hijack-signal replay that purged 3 mints in one night is gone by
+  construction. `POST /session` transplant still works (cookies merged
+  via `context.addCookies`), `fresh` login clears profile cookies,
+  `li-session.json` remains the human-managed backup. Kill switch:
+  `LINKEDIN_PERSISTENT_PROFILE=0`. Wired in both compose defs
+  (`docker-compose.yml` + `deploy/socialauto-standalone`).
+- **Heal lane reorder (same PR):** `li_scout_session_heal.py` gains
+  lane 0 — `POST :9225/login/start` mints `li_at` on the sidecar's own
+  persistent profile (the only lane immune to the foreign-fingerprint
+  transplant flag). Creds resolve from env or `docker exec ... printenv`
+  (they already live in the container env); `LI_SIDECAR_MINT=0` disables.
+  PIN/2FA or an eaten submit aborts to the bridge lanes, which are now
+  the emergency fallback. ConfigMap `li-scout-heal` re-synced; quiet
+  hold verified still active (291min left at sync time).

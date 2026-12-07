@@ -479,6 +479,15 @@ def test_badge_degree_re():
 # ── ingest _run ────────────────────────────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def _li_surface_sidecar(monkeypatch):
+    # _LISurface is bridge-first; every test here exercises the sidecar
+    # lane through httpx/function mocks. Pinning the surface keeps tests
+    # off the real bridge (CI has no browser-novnc — a resolved name
+    # returns non-JSON garbage through evaluate).
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
+
+
 def _li_http(monkeypatch, handler):
     calls: list[httpx.Request] = []
 
@@ -509,7 +518,7 @@ def _feed_handler(posts, health=None):
 async def test_ingest_skips_without_session(monkeypatch):
     _li_http(monkeypatch, _feed_handler([], health={"has_session": False}))
     out = await LI._run()
-    assert out == {"skipped": "no_session"}
+    assert out == {"skipped": "sidecar:no_session"}
 
 
 @pytest.mark.asyncio
@@ -519,7 +528,7 @@ async def test_ingest_skips_when_rate_limited(monkeypatch):
         _feed_handler([], health={"has_session": True, "rate_limited": True, "rate_limit_until": "x"}),
     )
     out = await LI._run()
-    assert out["skipped"] == "rate_limited"
+    assert out["skipped"] == "sidecar:rate_limited"
 
 
 @pytest.mark.asyncio
@@ -538,7 +547,7 @@ async def test_ingest_unreachable_and_wake_fails(monkeypatch):
 
     monkeypatch.setattr(SO, "wake", _wake)
     out = await LI._run()
-    assert out == {"skipped": "sidecar unreachable"}
+    assert out == {"skipped": "sidecar:unreachable"}
 
 
 @pytest.mark.asyncio
@@ -562,7 +571,7 @@ async def test_ingest_unreachable_wake_recovers(monkeypatch):
 
     monkeypatch.setattr(SO, "wake", _wake)
     out = await LI._run()
-    assert out == {"skipped": "no_session"}
+    assert out == {"skipped": "sidecar:no_session"}
 
 
 def _post(**kw):
@@ -779,7 +788,7 @@ async def test_scout_skips_on_dead_sidecar(monkeypatch):
         return None, "no_session"
 
     monkeypatch.setattr(LI, "_sidecar_client", _dead)
-    assert await LI._scout() == {"skipped": "no_session"}
+    assert await LI._scout() == {"skipped": "sidecar:no_session"}
 
 
 @pytest.mark.asyncio
@@ -820,12 +829,77 @@ async def test_scout_seeds_prospects(monkeypatch):
 
     monkeypatch.setattr(SE, "upsert_linkedin_prospect", _upsert)
     out = await LI._scout(count=1)
-    assert out == {"new": 1, "refreshed": 1}
+    assert out == {"new": 1, "refreshed": 1, "surface": "sidecar"}
     # percent-encoded slugs are decoded before storing
     assert upserted[0][0] == "m-a" and upserted[0][1] == "2nd"
     assert upserted[1][0] == "α"
     assert upserted[0][2]["source"] == "search"
     assert client.closed is True
+
+
+@pytest.mark.asyncio
+async def test_scout_bridge_lane(monkeypatch):
+    """_LISurface bridge surface: the voyager search evaluates on the
+    minting browser — eval_body goes through bridge.evaluate."""
+    monkeypatch.setenv("LI_SCOUT_SURFACE", "bridge")
+    monkeypatch.setattr(LI.asyncio, "sleep", _nosleep)
+    monkeypatch.setattr(LI.random, "uniform", lambda a, b: 0.0)
+    rows = [{"name": "M A", "headline": "CEO", "badge": "2nd", "slug": "m-a", "location": "GR"}]
+
+    class _Bridge:
+        def __init__(self):
+            self.evals = []
+
+        async def evaluate(self, expr, **_kw):
+            self.evals.append(expr)
+            if "location.href" in expr:
+                return {"result": "https://www.linkedin.com/search/results/people/"}
+            return {"result": json.dumps(rows)}
+
+        async def navigate(self, _u):
+            return None
+
+    bridge = _Bridge()
+
+    class _BS:
+        async def __aenter__(self):
+            return bridge
+
+        async def __aexit__(self, *_a):
+            return None
+
+    bs = _BS()
+    monkeypatch.setattr("app.services.browser_orchestrator.BrowserSession", lambda *a, **kw: bs)
+    monkeypatch.setattr("app.services.browser_bridge.BrowserBridgeClient", lambda *a, **kw: object())
+    monkeypatch.setattr("app.core.config.get_settings", lambda: SimpleNamespace(BROWSER_BRIDGE_URL="http://bridge"))
+
+    class _R:
+        async def get(self, k):
+            return "0"
+
+        async def set(self, k, v):
+            self.v = v
+
+        async def aclose(self):
+            return None
+
+    async def _redis_factory():
+        return _R()
+
+    monkeypatch.setattr(SIO, "_redis", _redis_factory)
+    monkeypatch.setattr(WA, "task_session", lambda: _ACM(_DB()))
+    upserted = []
+
+    async def _upsert(name, headline, degree, db, profile_slug="", geo="", extra_signals=None):
+        upserted.append((profile_slug, degree))
+        return {"handle": "x", "icp_score": 4.0, "degree": degree, "is_new": True}
+
+    monkeypatch.setattr(SE, "upsert_linkedin_prospect", _upsert)
+    out = await LI._scout(count=1)
+    assert out == {"new": 1, "refreshed": 0, "surface": "bridge"}
+    assert upserted[0][0] == "m-a"
+    # the search body went through bridge.evaluate, not the sidecar /debug/eval
+    assert len(bridge.evals) == 2
 
 
 @pytest.mark.asyncio
@@ -865,7 +939,7 @@ async def test_scout_handles_error_dict_and_transport_failure(monkeypatch):
     db = _DB()
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
     out = await LI._scout(count=2)
-    assert out == {"new": 0, "refreshed": 0}
+    assert out == {"new": 0, "refreshed": 0, "surface": "sidecar"}
     assert db.commits == 1
 
 
@@ -902,7 +976,7 @@ async def test_scout_upsert_failure_skips_row(monkeypatch):
 
     monkeypatch.setattr(SE, "upsert_linkedin_prospect", _boom)
     out = await LI._scout(count=1)
-    assert out == {"new": 0, "refreshed": 0}
+    assert out == {"new": 0, "refreshed": 0, "surface": "sidecar"}
 
 
 # ── warmup task ────────────────────────────────────────────────────────
@@ -1024,7 +1098,7 @@ async def test_scout_upsert_none_skips_row(monkeypatch):
 
     monkeypatch.setattr(SE, "upsert_linkedin_prospect", _none)
     out = await LI._scout(count=1)
-    assert out == {"new": 0, "refreshed": 0}
+    assert out == {"new": 0, "refreshed": 0, "surface": "sidecar"}
 
 
 @pytest.mark.asyncio

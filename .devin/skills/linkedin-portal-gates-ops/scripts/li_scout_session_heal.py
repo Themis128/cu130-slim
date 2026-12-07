@@ -9,19 +9,25 @@ persistent LinkedIn session and `sidecar-relogin.py --watch` (hourly cron)
 keeps that source alive.
 
   probe   GET /session -> logged_in:true? exit 0 (cheap, no navigation)
-  heal    lane 0: bridge login wall -> drive the reCAPTCHA "I'm not a robot"
-                  checkbox (one mouse-click passes on the trusted persistent
-                  profile — verified unattended 2026-12-07 x2) -> fresh li_at
+  heal    lane 0: POST :9225/login/start on the sidecar's persistent
+                  profile — mints li_at under the sidecar's OWN stable
+                  fingerprint (no foreign-token replay). PIN/2FA or an
+                  eaten submit aborts the lane. Creds come from env or
+                  the sidecar container env; LI_SIDECAR_MINT=0 disables.
           lane 1: bridge /session/start linkedin -> /session/extract ->
                   cookies dict -> POST :9225/session {cookies, verify:false}
+                  (if the bridge has no li_at, drive its reCAPTCHA "I'm
+                  not a robot" checkbox first — verified unattended
+                  2026-12-07 x2 on the trusted bridge profile)
           lane 2: docker cp bridge /app/cookies/linkedin_storage_state.json
                   -> POST :9225/session {storage_state, verify:false}
           then POST /session/clear-rate-limit -> GET /session verify
 
-The sidecar CANNOT mint its own session — LinkedIn silently eats the login
-submit on its stealth fingerprint (verified 2026-12-07). The bridge's real
-persistent profile is the only surface LinkedIn lets this account log in
-on; session validity only ever originates there.
+Lane order rationale: transplanting a bridge-minted li_at exercises it
+under the sidecar's fingerprint — LinkedIn reads that as session hijack
+and revokes the token (3 mints died in ~40min each on 2026-12-07). The
+persistent-profile sidecar (LINKEDIN_PERSISTENT_PROFILE=1) can mint its
+own session, so lanes 1-2 are the emergency fallback, not the primary.
 
 Purge storm: when LinkedIn is in an account flag cycle it kills EVERY
 li_at server-side, including fresh bridge mints (~40min TTL observed
@@ -144,6 +150,56 @@ def _live_extract() -> dict | None:
     return live if live.get("li_at") else None
 
 
+def _load_creds() -> tuple | None:
+    """LINKEDIN_EMAIL/LINKEDIN_PASSWORD from env, else the sidecar
+    container env (the compose file already injects them there)."""
+    email = os.environ.get("LINKEDIN_EMAIL")
+    pwd = os.environ.get("LINKEDIN_PASSWORD")
+    if email and pwd:
+        return email, pwd
+    try:
+        email = subprocess.run(
+            [_docker(), "exec", "linkedin-browser-sidecar",
+             "printenv", "LINKEDIN_EMAIL"],
+            capture_output=True, text=True, timeout=15).stdout.strip()
+        pwd = subprocess.run(
+            [_docker(), "exec", "linkedin-browser-sidecar",
+             "printenv", "LINKEDIN_PASSWORD"],
+            capture_output=True, text=True, timeout=15).stdout.strip()
+    except Exception:
+        return None
+    return (email, pwd) if email and pwd else None
+
+
+def _sidecar_relogin(creds: tuple) -> bool:
+    """Mint li_at on the sidecar's own persistent profile via /login/start.
+
+    The credential submit was silently eaten on the ephemeral context
+    (2026-12-07); the persistent profile keeps one fingerprint across
+    boots so a native mint is worth one bounded try before the bridge
+    transplant fallback. A PIN/method stage is a human gate — abort.
+    """
+    email, pwd = creds
+    try:
+        r = _req(f"{SIDECAR}/login/start",
+                 data={"username": email, "password": pwd}, timeout=300)
+    except Exception as e:
+        print(f"sidecar mint failed: {str(e)[:160]}", flush=True)
+        return False
+    if r.get("logged_in") is True:
+        return True
+    stage = r.get("stage")
+    if r.get("two_factor_required") or stage in ("enter_code",
+                                                 "select_method"):
+        print(f"sidecar mint hit {stage or '2fa'} — human gate",
+              flush=True)
+    else:
+        print(f"sidecar mint rejected (stage={stage or '?'}: "
+              f"{str(r.get('error') or r.get('message') or '')[:120]})",
+              flush=True)
+    return False
+
+
 def _bridge_logged_in() -> bool:
     try:
         st = _req(f"{BRIDGE_URL}/session/status", timeout=20)
@@ -186,13 +242,57 @@ def _bridge_relogin() -> bool:
 
 
 def heal() -> int:
+    st = _load_state()
+
+    # Fully-quiet purge hold: the previous pass OBSERVED the session dead
+    # inside MINT_TTL_SECS of a heal/mint — LinkedIn is invalidating every
+    # session account-side. During the storm every request (including the
+    # /session probe's /feed navigation) is itself flag traffic, so the
+    # hold suppresses probing entirely until it lapses.
+    last_good = max(float(st.get("last_mint", 0)),
+                    float(st.get("last_heal", 0)))
+    last_dead = float(st.get("last_dead", 0))
+    young_death = (last_good and last_dead >= last_good
+                   and last_dead - last_good < MINT_TTL_SECS)
+    if young_death and time.time() < last_good + PURGE_BACKOFF_SECS:
+        left = int((last_good + PURGE_BACKOFF_SECS - time.time()) / 60)
+        print(f"purge storm: session died {int((last_dead-last_good)/60)}"
+              f"min after heal — holding {left}min (quiet)", flush=True)
+        if not st.get("purge_alerted"):
+            _alert("[li-scout-heal] LinkedIn purge storm: healed session "
+                   f"died in {int((last_dead-last_good)/60)}min — lane "
+                   f"quiet {PURGE_BACKOFF_SECS//3600}h, then auto re-mint "
+                   "resumes; human noVNC login on :9223 only if mints "
+                   "keep dying")
+            _save_state({**st, "purge_alerted": True})
+        return 1
+
     sess = _session()
     if sess.get("logged_in") is True:
-        _save_state({"streak": 0, "last_ok": time.time()})
+        _save_state({**st, "streak": 0, "last_ok": time.time()})
         print("session ok", flush=True)
         return 0
 
-    st = _load_state()
+    st = {**st, "last_dead": time.time()}
+
+    # First observation of a young death — arm the quiet hold now (this
+    # pass already paid the probe; subsequent passes stay silent).
+    if young_death or (last_good and time.time() - last_good < MINT_TTL_SECS):
+        hold_until = last_good + PURGE_BACKOFF_SECS
+        left = int((hold_until - time.time()) / 60)
+        print(f"purge storm: session died {int((time.time()-last_good)/60)}"
+              f"min after heal — holding {left}min (quiet)", flush=True)
+        _save_state({**st, "streak": int(st.get("streak", 0)) + 1})
+        if not st.get("purge_alerted"):
+            _alert("[li-scout-heal] LinkedIn purge storm: healed session "
+                   f"died in {int((time.time()-last_good)/60)}min — lane "
+                   f"quiet {PURGE_BACKOFF_SECS//3600}h, then auto re-mint "
+                   "resumes; human noVNC login on :9223 only if mints "
+                   "keep dying")
+            _save_state({**st, "streak": int(st.get("streak", 0)) + 1,
+                         "purge_alerted": True})
+        return 1
+
     streak = int(st.get("streak", 0)) + 1
     last_attempt = float(st.get("last_attempt", 0))
     if time.time() - last_attempt < BACKOFF_SECS:
@@ -200,28 +300,6 @@ def heal() -> int:
               flush=True)
         _save_state({**st, "streak": streak})
         return 1
-
-    # Purge storm: a session (bridge mint OR verified transplant) that died
-    # inside MINT_TTL_SECS means LinkedIn is invalidating every session
-    # account-side. Churning fresh mints worsens the flag — hold the lane
-    # and alert once.
-    last_good = max(float(st.get("last_mint", 0)),
-                    float(st.get("last_heal", 0)))
-    good_age = time.time() - last_good
-    if last_good and good_age < MINT_TTL_SECS:
-        hold_until = last_good + PURGE_BACKOFF_SECS
-        if time.time() < hold_until:
-            left = int((hold_until - time.time()) / 60)
-            print(f"purge storm: session died {int(good_age/60)}min after "
-                  f"heal — holding {left}min", flush=True)
-            _save_state({**st, "streak": streak})
-            if not st.get("purge_alerted"):
-                _alert("[li-scout-heal] LinkedIn purge storm: healed "
-                       f"session died in {int(good_age/60)}min — healing "
-                       f"held {PURGE_BACKOFF_SECS//3600}h, session needs a "
-                       "human noVNC login on :9223 if it persists")
-                _save_state({**st, "streak": streak, "purge_alerted": True})
-            return 1
 
     print(f"session dead ({sess.get('error') or sess.get('url','?')}) "
           f"— healing", flush=True)
@@ -232,27 +310,43 @@ def heal() -> int:
     try:
         injected = None
 
+        # Lane 0: mint on the sidecar's own persistent profile — the only
+        # lane producing a session LinkedIn cannot flag as a foreign-
+        # fingerprint transplant. Skipped without resolvable creds or when
+        # LI_SIDECAR_MINT=0; a failure falls through to the bridge lanes.
+        creds = None
+        if os.environ.get("LI_SIDECAR_MINT", "1") != "0":
+            creds = _load_creds()
+        if creds and _sidecar_relogin(creds):
+            _save_state({**_load_state(), "last_mint": time.time(),
+                         "purge_alerted": False})
+            injected = "sidecar-native"
+
         # Lane 1: bridge LIVE session -> extract -> cookies dict.
-        try:
-            live = _live_extract()
-            if not live:
-                # Lane 0: no li_at anywhere -> re-mint on the bridge by
-                # driving the trusted-profile reCAPTCHA checkbox.
-                print("bridge has no li_at — driving bridge re-login",
+        if not injected:
+            try:
+                live = _live_extract()
+                if not live:
+                    # No li_at anywhere -> re-mint on the bridge by driving
+                    # the trusted-profile reCAPTCHA checkbox.
+                    print("bridge has no li_at — driving bridge re-login",
+                          flush=True)
+                    if _bridge_relogin():
+                        _save_state({**_load_state(),
+                                     "last_mint": time.time(),
+                                     "purge_alerted": False})
+                        live = _live_extract()
+                if live:
+                    _req(f"{SIDECAR}/session",
+                         data={"cookies": live, "verify": False},
+                         timeout=60)
+                    injected = "live-extract"
+                else:
+                    print("bridge has no usable session — falling back",
+                          flush=True)
+            except Exception as e:
+                print(f"live-extract lane failed: {e} — falling back",
                       flush=True)
-                if _bridge_relogin():
-                    _save_state({**_load_state(), "last_mint": time.time(),
-                                 "purge_alerted": False})
-                    live = _live_extract()
-            if live:
-                _req(f"{SIDECAR}/session",
-                     data={"cookies": live, "verify": False}, timeout=60)
-                injected = "live-extract"
-            else:
-                print("bridge has no usable session — falling back",
-                      flush=True)
-        except Exception as e:
-            print(f"live-extract lane failed: {e} — falling back", flush=True)
 
         # Lane 2: bridge storage_state file snapshot (host-only — the k8s
         # CronJob pod has no docker binary).
