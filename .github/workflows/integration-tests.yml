@@ -69,6 +69,9 @@ jobs:
     timeout-minutes: 45
     env:
       CI: "true"
+      # Loopback target shared by the smoke curls and the pytest step — the
+      # suite's API_URL default (:8083) is the live API port on this runner.
+      API_URL: "http://localhost:18083"
       SECRET_KEY: test-secret-key-for-testing-only
       ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
       JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only
@@ -182,7 +185,7 @@ jobs:
           uvicorn app.main:app --host 0.0.0.0 --port 18083 > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/uvicorn.pid"
           for attempt in {1..60}; do
-            if curl --fail --silent http://localhost:18083/health > /dev/null; then
+            if curl --fail --silent "${API_URL}/health" > /dev/null; then
               echo "Backend is ready after ${attempt} attempt(s)"
               exit 0
             fi
@@ -199,7 +202,7 @@ jobs:
 
       - name: Test backend health endpoint
         run: |
-          curl -f http://localhost:18083/health || exit 1
+          curl -f "${API_URL}/health" || exit 1
 
       - name: Dump backend server log on failure
         if: ${{ failure() }}
@@ -211,7 +214,7 @@ jobs:
       - name: Test backend API endpoints
         run: |
           # Test auth endpoints
-          curl -X POST http://localhost:18083/api/v1/auth/register \
+          curl -X POST "${API_URL}/api/v1/auth/register" \
             -H "Content-Type: application/json" \
             -d '{"email": "test@example.com", "password": "testpass123", "name": "Test User"}' \
             -f || echo "Auth register test failed (may be expected if user exists)"
