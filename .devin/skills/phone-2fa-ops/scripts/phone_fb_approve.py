@@ -296,9 +296,11 @@ def approve_via_fb_tab(aid):
         dev = m.group(1) if m else ""
     if DENY_HINT_RE.search(dev):
         return "deny-hint", dev
-    # No device string -> cannot verify it's our infra -> refuse. The
-    # deep-link dialog lane remains the primary verified path.
-    if not dev or not ALLOW_RE.search(dev):
+    if not dev:
+        # No device string -> cannot verify it's our infra. Transient
+        # retry (card may still be rendering) — never approve blind.
+        return "no-device", dev
+    if not ALLOW_RE.search(dev):
         return "not-allowlisted", dev
     # Find the positive control; never tap deny-ish labels.
     xy = None
