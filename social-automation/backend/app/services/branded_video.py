@@ -1,3 +1,4 @@
+Output from command in shell a851e9:
 """Cloudless branded slideshow video — the company-voice video pipeline.
 
 Derived from the LinkedIn Company Page media strategy (see the
@@ -171,14 +172,14 @@ Return JSON only:
     # DMR/CF structured output is shape-unstable: the model may return the
     # slides array bare, wrapped in {"slides": [...]}, or inside an
     # unexpected single-key envelope. Normalize all of them to a list.
+    slides: list = []
     if isinstance(spec, list):
         slides = spec
     elif isinstance(spec, dict):
-        slides = spec.get("slides")
-        if not isinstance(slides, list):
-            slides = next((v for v in spec.values() if isinstance(v, list)), [])
-    else:
-        slides = []
+        cand = spec.get("slides")
+        slides = cand if isinstance(cand, list) else next(
+            (v for v in spec.values() if isinstance(v, list)), []
+        )
     # Spell-correct before render — pixels can't be fixed afterwards.
     from app.services.media_spellcheck import correct_text
 
@@ -626,3 +627,8 @@ async def generate_branded_video_asset(
         info["bytes"] / 1e6,
     )
     return asset
+
+
+Exit code: 0
+
+`| head -40` was parsed out (40 of 628 total lines shown).
