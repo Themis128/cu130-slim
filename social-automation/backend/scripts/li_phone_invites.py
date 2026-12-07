@@ -22,11 +22,30 @@ Usage:
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+
+# 2026-12-07 battle-test lesson: the lane runs under pythonw (popup-free) where
+# stdout goes nowhere — mirror every print into a log file so runs are auditable.
+_LOG_PATH = os.environ.get("LI_PHONE_INVITES_LOG", os.path.expanduser("~/li_phone_invites.log"))
+
+
+def log_line(line):
+    # file first: under pythonw sys.stdout is None and print() raises — the
+    # file mirror is the durable record, stdout is best-effort
+    try:
+        with open(_LOG_PATH, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
+    try:
+        print(line, flush=True)
+    except (AttributeError, OSError):
+        pass
 
 PHONE = "100.84.31.85:5555"
 APP = "com.linkedin.android"
@@ -34,11 +53,29 @@ PACE_SECS = (150, 300)  # human pacing between invites
 
 
 def sh(cmd, timeout=30):
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # binary capture + explicit utf-8: native Windows python decodes text=True as
+    # cp1252, which CRASHES on unicode bytes in profile XML (smart quotes in
+    # names/bios) — the decode error silently empties stdout and the dump "fails"
+    r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    r.stdout = (r.stdout or b"").decode("utf-8", errors="replace")
+    r.stderr = (r.stderr or b"").decode("utf-8", errors="replace")
+    return r
+
+
+def _adb_bin():
+    # scheduled-task environments miss user PATH entries — prefer the absolute
+    # SDK/scrcpy locations observed on the host, fall back to bare resolution
+    for cand in (
+        os.path.expanduser(r"~\Android\Sdk\platform-tools\adb.exe"),
+        r"C:\Users\tbaltzakis\Android\Sdk\platform-tools\adb.exe",
+    ):
+        if os.path.isfile(cand):
+            return cand
+    return "adb"
 
 
 def adb(*args, timeout=30):
-    return sh(["adb", "-s", PHONE] + list(args), timeout=timeout)
+    return sh([_adb_bin(), "-s", PHONE] + list(args), timeout=timeout)
 
 
 def adb_shell(cmd, timeout=30):
@@ -46,25 +83,35 @@ def adb_shell(cmd, timeout=30):
 
 
 def connect_phone():
-    sh(["adb", "connect", PHONE], timeout=10)
-    out = adb_shell("echo ok", timeout=10)
-    return "ok" in (out.stdout or "")
+    # cold wireless-adb handshakes over tailscale take 30-50s even when the
+    # device is already paired — 10s timeouts false-negative the whole lane
+    for _ in range(3):
+        try:
+            sh([_adb_bin(), "connect", PHONE], timeout=50)
+            out = adb_shell("echo ok", timeout=20)
+            if "ok" in (out.stdout or ""):
+                return True
+        except Exception:
+            pass
+        time.sleep(3)
+    return False
 
 
-def ui_dump():
-    adb_shell("uiautomator dump /sdcard/_li_ui.xml >/dev/null 2>&1")
-    out = adb_shell("cat /sdcard/_li_ui.xml", timeout=15)
-    txt = out.stdout or ""
-    if txt.lstrip().startswith("<?xml") is False:
-        # adb shell cat may include trailing noise; cut at xml end
-        end = txt.rfind("</hierarchy>")
-        if end == -1:
-            raise RuntimeError("no ui dump")
-        txt = txt[: end + len("</hierarchy>")]
-    else:
-        end = txt.rfind("</hierarchy>")
-        txt = txt[: end + len("</hierarchy>")]
-    return ET.fromstring(txt)
+def ui_dump(retries=3):
+    last = None
+    for attempt in range(retries):
+        try:
+            adb_shell("uiautomator dump /sdcard/_li_ui.xml >/dev/null 2>&1")
+            out = adb_shell("cat /sdcard/_li_ui.xml", timeout=15)
+            txt = out.stdout or ""
+            end = txt.rfind("</hierarchy>")
+            if end == -1:
+                raise RuntimeError("no ui dump")
+            return ET.fromstring(txt[: end + len("</hierarchy>")])
+        except Exception as e:  # transient: screen transition / dump race
+            last = e
+            time.sleep(1.5)
+    raise RuntimeError(f"no ui dump after {retries} tries: {last}")
 
 
 def nodes(root):
@@ -102,26 +149,40 @@ def open_profile(slug):
 
 def verify_profile(root, name):
     """True when the dump looks like a profile page for the right person."""
-    # tight identity check: profile pages carry
-    # "Manage notifications about <Name>" — the search-fallback page never does,
-    # and matching the name inside that same label defeats search-pill false positives
+    # a real profile page always carries both exact photo descriptions;
+    # the search-fallback page never has a cover photo. The name must appear
+    # too — but NOT from a search pill, which the photo pair already excludes.
+    if not find(root, "cover photo") or not find(root, "profile photo"):
+        return False
     first = (name or "").split()[0].lower()
-    for label, _, _ in nodes(root):
-        low = label.lower()
-        if "manage notifications about" in low:
-            if first and len(first) > 2:
-                return first in low
-            return True
-    return False
+    if first and len(first) > 2:
+        for label, _, _ in nodes(root):
+            if first in label.lower():
+                return True
+        return False
+    return True
 
 
 def send_invite(slug, name, dry=False):
     """Drive one plain invite. Returns (status, detail)."""
     open_profile(slug)
-    try:
-        root = ui_dump()
-    except Exception as e:
-        return "error", f"dump-fail {e}"
+    root = None
+    # cold app starts load profiles slowly — retry verification with backoff
+    # instead of skipping genuinely inviteable leads on a half-rendered page
+    for attempt in range(3):
+        try:
+            root = ui_dump()
+        except Exception as e:
+            if attempt == 2:
+                return "error", f"dump-fail {e}"
+            time.sleep(3)
+            continue
+        if verify_profile(root, name):
+            break
+        if attempt < 2:
+            time.sleep(4)
+    else:
+        return "skip", "no-profile-resolve"
     if not verify_profile(root, name):
         return "skip", "no-profile-resolve"
     more = find(root, "more", exact=True)
@@ -194,6 +255,25 @@ def cohort(limit):
     raise RuntimeError(f"cohort-pull-fail: {(out.stderr or out.stdout or '')[:200]}")
 
 
+def stamp_skip(target, reason):
+    pid = target.get("person_id") or ""
+    if not pid:
+        return False
+    code = (
+        "import asyncio\n"
+        "from datetime import UTC, datetime\n"
+        "from app.services.linkedin_invite_outreach import _stamp_cohort\n"
+        "async def go():\n"
+        f"    patch = {{'linkedin_invite_unavailable': True, 'linkedin_invite_skip_reason': {json.dumps(reason)},\n"
+        f"             'linkedin_invite_skip_at': datetime.now(UTC).isoformat()}}\n"
+        f"    await _stamp_cohort({json.dumps('__PID__')}, patch)\n"
+        "    print('ok')\n"
+        "asyncio.run(go())\n"
+    ).replace("__PID__", pid)
+    out = docker_py(code)
+    return "ok" in (out.stdout or "")
+
+
 def register(target):
     # two-part contract: _register_cohort_invite tracks the prospect for the
     # acceptance loop, _stamp_cohort writes linkedin_invite_at — the field the
@@ -224,7 +304,7 @@ def main():
     args = ap.parse_args()
 
     if not connect_phone():
-        print(json.dumps({"error": "phone-unreachable"}))
+        log_line(json.dumps({"error": "phone-unreachable"}))
         return 1
 
     if args.slug:
@@ -238,16 +318,25 @@ def main():
         reg = False
         if status == "sent" and t.get("person_id"):
             reg = register(t)
+        if status == "skip" and detail == "no-invite-option":
+            stamp_skip(t, detail)
         results.append({"slug": t["slug"], "status": status, "detail": detail, "registered": reg})
-        print(json.dumps(results[-1]), flush=True)
+        log_line(json.dumps(results[-1]))
         if status == "sent" and i < len(targets) - 1:
             import random
 
             time.sleep(random.uniform(*PACE_SECS))
     sent = sum(1 for r in results if r["status"] == "sent")
-    print(json.dumps({"done": True, "sent": sent, "total": len(results)}))
+    log_line(json.dumps({"done": True, "sent": sent, "total": len(results)}))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:  # never die silent — the logfile is the only audit lane
+        import traceback
+
+        log_line(json.dumps({"error": "crash", "detail": f"{type(e).__name__}: {e}"}))
+        log_line(traceback.format_exc()[-500:])
+        sys.exit(1)
