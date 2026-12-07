@@ -186,13 +186,57 @@ def _bridge_relogin() -> bool:
 
 
 def heal() -> int:
+    st = _load_state()
+
+    # Fully-quiet purge hold: the previous pass OBSERVED the session dead
+    # inside MINT_TTL_SECS of a heal/mint — LinkedIn is invalidating every
+    # session account-side. During the storm every request (including the
+    # /session probe's /feed navigation) is itself flag traffic, so the
+    # hold suppresses probing entirely until it lapses.
+    last_good = max(float(st.get("last_mint", 0)),
+                    float(st.get("last_heal", 0)))
+    last_dead = float(st.get("last_dead", 0))
+    young_death = (last_good and last_dead >= last_good
+                   and last_dead - last_good < MINT_TTL_SECS)
+    if young_death and time.time() < last_good + PURGE_BACKOFF_SECS:
+        left = int((last_good + PURGE_BACKOFF_SECS - time.time()) / 60)
+        print(f"purge storm: session died {int((last_dead-last_good)/60)}"
+              f"min after heal — holding {left}min (quiet)", flush=True)
+        if not st.get("purge_alerted"):
+            _alert("[li-scout-heal] LinkedIn purge storm: healed session "
+                   f"died in {int((last_dead-last_good)/60)}min — lane "
+                   f"quiet {PURGE_BACKOFF_SECS//3600}h, then auto re-mint "
+                   "resumes; human noVNC login on :9223 only if mints "
+                   "keep dying")
+            _save_state({**st, "purge_alerted": True})
+        return 1
+
     sess = _session()
     if sess.get("logged_in") is True:
-        _save_state({"streak": 0, "last_ok": time.time()})
+        _save_state({**st, "streak": 0, "last_ok": time.time()})
         print("session ok", flush=True)
         return 0
 
-    st = _load_state()
+    st = {**st, "last_dead": time.time()}
+
+    # First observation of a young death — arm the quiet hold now (this
+    # pass already paid the probe; subsequent passes stay silent).
+    if young_death or (last_good and time.time() - last_good < MINT_TTL_SECS):
+        hold_until = last_good + PURGE_BACKOFF_SECS
+        left = int((hold_until - time.time()) / 60)
+        print(f"purge storm: session died {int((time.time()-last_good)/60)}"
+              f"min after heal — holding {left}min (quiet)", flush=True)
+        _save_state({**st, "streak": int(st.get("streak", 0)) + 1})
+        if not st.get("purge_alerted"):
+            _alert("[li-scout-heal] LinkedIn purge storm: healed session "
+                   f"died in {int((time.time()-last_good)/60)}min — lane "
+                   f"quiet {PURGE_BACKOFF_SECS//3600}h, then auto re-mint "
+                   "resumes; human noVNC login on :9223 only if mints "
+                   "keep dying")
+            _save_state({**st, "streak": int(st.get("streak", 0)) + 1,
+                         "purge_alerted": True})
+        return 1
+
     streak = int(st.get("streak", 0)) + 1
     last_attempt = float(st.get("last_attempt", 0))
     if time.time() - last_attempt < BACKOFF_SECS:
@@ -200,28 +244,6 @@ def heal() -> int:
               flush=True)
         _save_state({**st, "streak": streak})
         return 1
-
-    # Purge storm: a session (bridge mint OR verified transplant) that died
-    # inside MINT_TTL_SECS means LinkedIn is invalidating every session
-    # account-side. Churning fresh mints worsens the flag — hold the lane
-    # and alert once.
-    last_good = max(float(st.get("last_mint", 0)),
-                    float(st.get("last_heal", 0)))
-    good_age = time.time() - last_good
-    if last_good and good_age < MINT_TTL_SECS:
-        hold_until = last_good + PURGE_BACKOFF_SECS
-        if time.time() < hold_until:
-            left = int((hold_until - time.time()) / 60)
-            print(f"purge storm: session died {int(good_age/60)}min after "
-                  f"heal — holding {left}min", flush=True)
-            _save_state({**st, "streak": streak})
-            if not st.get("purge_alerted"):
-                _alert("[li-scout-heal] LinkedIn purge storm: healed "
-                       f"session died in {int(good_age/60)}min — healing "
-                       f"held {PURGE_BACKOFF_SECS//3600}h, session needs a "
-                       "human noVNC login on :9223 if it persists")
-                _save_state({**st, "streak": streak, "purge_alerted": True})
-            return 1
 
     print(f"session dead ({sess.get('error') or sess.get('url','?')}) "
           f"— healing", flush=True)
