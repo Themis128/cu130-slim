@@ -35,8 +35,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-SIDECAR = "http://localhost:9225"
-BRIDGE_URL = "http://localhost:9223"
+SIDECAR = os.environ.get("LI_SIDECAR_URL", "http://localhost:9225")
+BRIDGE_URL = os.environ.get("LI_BRIDGE_URL", "http://localhost:9223")
 BRIDGE_CONTAINER = "engagement-browser"
 BRIDGE_STATE_PATH = "/app/cookies/linkedin_storage_state.json"
 STATE_FILE = Path.home() / ".local/state/li-scout-heal/state.json"
