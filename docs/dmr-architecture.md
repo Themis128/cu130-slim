@@ -359,3 +359,12 @@ pull, inspect, configure, generate_image. Skill:
   `host.docker.internal`.
 - No prompts or responses leave the machine (privacy-preserving); only the
   Cloudflare fallback path sends data off-box.
+
+## Failure class: orphaned inference servers (2026-12-07)
+
+`com.docker.llama-server` processes can survive on the Windows host holding
+multi-GB RAM after the serving endpoint dies (both 12434/12435 refused) —
+observed 5.6GB orphaned during the host starvation crisis. They are safe to
+kill: Docker Desktop respawns fresh inference servers on real demand. A
+`cron-dmr-ram-guard` watcher exists in the fleet; verify it actually covers
+the orphan case before relying on it.
