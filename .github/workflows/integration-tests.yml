@@ -33,7 +33,7 @@ concurrency:
 
 jobs:
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     timeout-minutes: 5
     outputs:
       relevant: ${{ steps.filter.outputs.relevant }}
@@ -64,7 +64,7 @@ jobs:
   integration-test:
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     timeout-minutes: 45
     env:
       CI: "true"

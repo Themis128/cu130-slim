@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   merge:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     steps:
       - name: Merge PRs whose required checks are green
         env:

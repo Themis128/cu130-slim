@@ -27,7 +27,7 @@ concurrency:
 jobs:
   detect:
     name: Detect affected services
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     outputs:
       services: ${{ steps.s.outputs.services }}
       comfyui: ${{ steps.s.outputs.comfyui }}
@@ -102,7 +102,7 @@ jobs:
     # An empty service set (e.g. a docs- or root-scripts-only merge) must be
     # a clean skip — an empty matrix errors the whole workflow at eval time.
     if: needs.detect.outputs.services != '[]'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     timeout-minutes: 180
     env:
       # Authenticated docker.io pulls (login-action below) — mirror.gcr.io
@@ -228,7 +228,7 @@ jobs:
     name: Build and push ComfyUI
     needs: detect
     if: needs.detect.outputs.comfyui == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     timeout-minutes: 240
     continue-on-error: true
     steps:

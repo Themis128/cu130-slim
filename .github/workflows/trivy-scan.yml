@@ -47,7 +47,7 @@ jobs:
   trivy-filesystem:
     timeout-minutes: 60
     name: Trivy Filesystem Scan
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
       security-events: write
@@ -94,7 +94,7 @@ jobs:
   trivy-images:
     timeout-minutes: 60
     name: Trivy Image Scan
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
       security-events: write
@@ -246,7 +246,7 @@ jobs:
   trivy-sbom:
     timeout-minutes: 60
     name: Generate SBOM
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
       packages: read
@@ -362,7 +362,7 @@ jobs:
   dependency-review:
     timeout-minutes: 60
     name: Dependency Review
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
       pull-requests: write

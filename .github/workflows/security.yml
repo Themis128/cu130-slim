@@ -53,7 +53,7 @@ jobs:
   # branch-protection check and must run on every PR regardless of paths.
   dependency-scan:
     timeout-minutes: 60
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     steps:
       - uses: actions/checkout@v7
 
@@ -84,7 +84,7 @@ jobs:
   container-scan:
     if: github.actor != 'dependabot[bot]'
     timeout-minutes: 60
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
       security-events: write
@@ -222,7 +222,7 @@ jobs:
 
   sast-scan:
     timeout-minutes: 60
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     permissions:
       contents: read
       security-events: write
@@ -278,7 +278,7 @@ jobs:
   python-dependency-audit:
     timeout-minutes: 60
     name: Python dependency audit
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     steps:
       - uses: actions/checkout@v7
 
@@ -345,7 +345,7 @@ jobs:
   node-dependency-audit:
     timeout-minutes: 60
     name: Node.js dependency audit
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     steps:
       - uses: actions/checkout@v7
 

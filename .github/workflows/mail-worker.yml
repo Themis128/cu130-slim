@@ -24,7 +24,7 @@ concurrency:
 jobs:
   test:
     timeout-minutes: 30
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     defaults:
       run:
         working-directory: cloudless-email-worker

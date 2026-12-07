@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   pilot:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     steps:
       - name: Arm auto-merge on newly opened PR
         if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository

@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
@@ -65,7 +65,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     timeout-minutes: 30
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, Linux, X64, cu130-slim]
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:16-alpine
