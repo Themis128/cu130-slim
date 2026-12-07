@@ -110,6 +110,8 @@ python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py run
 
 The orchestrator never bypasses LinkedIn security. Missing `li_at`, login redirects, CAPTCHA, or checkpoint surfaces produce a `human_gate` JSON event with the noVNC URL. A human completes that lane once, then `auth` can transplant the session into the sidecar. Media upload is idempotent per package because content hashes are cached; issue enqueue is idempotent because `slug` is the database dedup key.
 
+When WSL published-port forwarding resets connections to `:9223` or `:9225`, the orchestrator automatically falls back to `docker exec` + `curl` inside `engagement-browser` or `linkedin-browser-sidecar`, using the pinned Docker Desktop CLI when available. That fallback is only a transport to the SocialAuto-owned browser services; publishing still goes through the SocialAuto newsletter queue.
+
 ### Direct-sidecar bypass (engine-bounce survival)
 
 `scripts/newsletter_publish_direct.sh` assembles the payload inside
