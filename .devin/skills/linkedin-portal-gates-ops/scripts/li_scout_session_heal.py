@@ -189,13 +189,15 @@ def _sidecar_relogin(creds: tuple) -> bool:
     if r.get("logged_in") is True:
         return True
     stage = r.get("stage")
-    if r.get("two_factor_required") or stage in ("enter_code",
-                                                 "select_method"):
-        print(f"sidecar mint hit {stage or '2fa'} — human gate",
+    if (r.get("two_factor_required")
+            or stage in ("enter_code", "select_method", "checkpoint")):
+        print(f"sidecar mint hit {stage or '2fa'} — human gate "
+              f"({str(r.get('message') or '')[:100]} url={r.get('url', '')})",
               flush=True)
     else:
         print(f"sidecar mint rejected (stage={stage or '?'}: "
-              f"{str(r.get('error') or r.get('message') or '')[:120]})",
+              f"{str(r.get('error') or r.get('message') or '')[:120]} "
+              f"url={r.get('url', '')})",
               flush=True)
     return False
 
