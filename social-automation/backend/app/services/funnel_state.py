@@ -679,7 +679,14 @@ def _finalize(p: _Person, team_id: Any) -> dict[str, Any]:
         "score_tier": _score_tier(p, stage, is_owner=is_owner).value,
         "is_test": p.is_test,
         "is_owner": is_owner,
-        "meta_data": {k: (sorted(v) if isinstance(v, set) else v) for k, v in p.meta.items()},
+        # lanes is always written (even empty): the sync upsert merges
+        # meta_data (existing || excluded), so a key the sync omits would
+        # survive stale forever — e.g. after a draft deletion removes the
+        # last recipient. Writing lanes: [] lets the sync retract its own key.
+        "meta_data": {
+            **{k: (sorted(v) if isinstance(v, set) else v) for k, v in p.meta.items()},
+            "lanes": sorted(lanes),
+        },
     }
 
 
