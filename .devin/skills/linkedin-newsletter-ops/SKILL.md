@@ -76,6 +76,40 @@ logged out independently of the sidecar's).
   social-api, fires at `:9225` from host — survives api restarts;
   `--publish` for real).
 
+### Draft-to-published orchestrator (2026-12-07)
+
+`scripts/newsletter_pipeline.py` is the reusable Serena-authored control plane for newsletter packages. It chains the automatable steps and stops cleanly at human security gates:
+
+1. audit the package with `linkedin-newsletter-optimizer`
+2. upload media to the SocialAuto media library, cached by SHA256 in `.newsletter-pipeline-state.json`
+3. enqueue idempotently through `POST /api/v1/newsletter/issues`
+4. verify the LinkedIn sidecar session or transplant `li_at` from the controlled browser bridge
+5. optionally run the media dry-run lane
+6. dispatch and watch for `article_url`
+
+Commands:
+
+```bash
+# Audit, upload missing media, and enqueue without duplicate slugs
+python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py enqueue \
+  --package pipeline-assets/newsletter-java-gap --hold-hours 2
+
+# Check or restore browser auth; exit 2 means human LinkedIn login is required
+python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py auth --wait-minutes 30
+
+# Build and fire the media payload in dry-run mode; it may create a LinkedIn draft but skips publish
+python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py dryrun --issue ISSUE_ID
+
+# Dispatch and watch through the SocialAuto queue
+python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py dispatch --issue ISSUE_ID --watch-minutes 25
+
+# Full chain; add --dry-run-first for a preflight editor pass
+python3 .devin/skills/linkedin-newsletter-ops/scripts/newsletter_pipeline.py run \
+  --package pipeline-assets/newsletter-java-gap --dispatch-now --dry-run-first
+```
+
+The orchestrator never bypasses LinkedIn security. Missing `li_at`, login redirects, CAPTCHA, or checkpoint surfaces produce a `human_gate` JSON event with the noVNC URL. A human completes that lane once, then `auth` can transplant the session into the sidecar. Media upload is idempotent per package because content hashes are cached; issue enqueue is idempotent because `slug` is the database dedup key.
+
 ### Direct-sidecar bypass (engine-bounce survival)
 
 `scripts/newsletter_publish_direct.sh` assembles the payload inside
