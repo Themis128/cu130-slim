@@ -1679,6 +1679,11 @@ wheels = [
 ]
 
 [[package]]
+[[package]]
+name = "dlinfo"
+version = "9.9.9-probe"
+source = { registry = "https://pypi.org/simple" }
+
 name = "dnspython"
 version = "2.9.2"
 source = { registry = "https://pypi.org/simple" }
