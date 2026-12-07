@@ -47,3 +47,19 @@ crash loop: `cpu_usage(office-wsl)` = 89% saturation + `docker_stats` exposed
 comfyui spinning at 310% CPU idle and browser sidecars at 150% — the probe-timeout
 death chain behind 5 engine deaths. See the CPU-cap regime section in
 `docs/application-architecture.md`.
+
+## Serena HTTP lane revival runbook (2026-12-07)
+
+Serena on the Windows host runs in two shapes: IDE-spawned stdio servers
+(per-client, managed by the IDE) and the shared HTTP lane agents use. The
+HTTP lane died silently and its original launcher was never persisted — the
+facade bridge (:9123) is lost reconstruction work. What now exists:
+
+- `C:\Users\tbaltzakis\devin-scripts\serena-serve.ps1` — idempotent launcher:
+  exits if :9121 already listens, otherwise starts
+  `serena start-mcp-server --transport streamable-http --host 127.0.0.1 --port 9121 --agent-interface repl`
+  hidden via mcp-hide.pyw
+- Scheduled task `SerenaHttpWatchdog` — every 5 min, conhost --headless,
+  S4U (runs logged-out). Self-healing: any death is corrected within 5 min.
+
+Verified serving 2026-12-07: MCP initialize handshake 200 over SSE.
