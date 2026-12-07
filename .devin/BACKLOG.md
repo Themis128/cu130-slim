@@ -6875,7 +6875,7 @@ the tweety→twscrape→browser-scrape chain.
   #2569, #2576, #2578, #2580-#2584; devoptimizer: none open). Every open
   non-draft PR was already auto-merge-armed; two needed real work.
 - **cloudless.gr #2576** (`claude/appflowy-cms-write`, DIRTY): resolved
-  entirely server-side via the git data API — merge commit `c57f2c9`
+  entirely server-side via the git data API — merge commit `7b5b0be`
   (parents = PR head + main head), tree = main's tree + all 17 PR files
   overlaid. Hand-merged 5 overlap files: `ssm-config.ts` +
   `.env.example` (main's NOTION_* removal + PR's `APPFLOWY_USER_UUID`),
@@ -6890,3 +6890,11 @@ the tweety→twscrape→browser-scrape chain.
   missing pages (`null` = infra failure → 502). Fixed the test to the
   contract — split into `notFound`→404 and `null`→502 cases — commit
   `a1c9855` on `fix/client-reports-persistence`.
+- **cloudless.gr #2581** (`fix/email-subscribers-leadsource`, went DIRTY
+  when #2583 merged): same server-side lane — merge commit `2a3644d`.
+  Trivial resolution: #2583's `"Email"` leadSource fix is a strict
+  subset of the branch's changes in both overlapping files, so the
+  merge tree = main's tree + all 4 PR blobs overlaid.
+- **Merged this session**: cloudless.gr #2583 (auto-merge treadmill);
+  cu130-slim #3178 (this docs note). Everything else queued on
+  auto-merge as checks cycle.
