@@ -95,6 +95,10 @@ jobs:
         with:
           fetch-depth: 0   # diff-coverage step needs the merge base
 
+      - name: Trust workspace gitdir (self-hosted runner ownership)
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
