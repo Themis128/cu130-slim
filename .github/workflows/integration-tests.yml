@@ -62,14 +62,38 @@ jobs:
           fi
 
   integration-test:
+    # Serialize fat container jobs across both backend CI workflows — the
+    # self-hosted runners share one ~12GB WSL VM and two concurrent 8g job
+    # containers plus services OOM it (silent docker exec death, exit 255).
+    concurrency: ci-heavy-${{ github.event.pull_request.number || github.ref }}
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","cu130-slim"]') }}
     timeout-minutes: 45
+    # Container job: service containers join the job's private network and are
+    # reachable by label hostname — no host ports are published, so concurrent
+    # self-hosted jobs can't collide on 5432/6379 with each other or prod.
+    container:
+      image: python:3.11-bookworm
+      options: --memory=8g --cpus=2
+    defaults:
+      run:
+        # Container jobs default `run` steps to sh — the /dev/tcp readiness
+        # probes and bash-isms below need bash.
+        shell: bash
     env:
       CI: "true"
-      DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/social_test
-      REDIS_URL: redis://localhost:6379/0
+      DATABASE_URL: postgresql+asyncpg://test:test@postgres:5432/social_test
+      REDIS_URL: redis://redis:6379/0
+      MESSENGER_REDIS_URL: redis://redis:6379/1
+      # Self-hosted job containers can reach the host's real DMR/NIM via
+      # host.docker.internal — dead-end them so CI sees the same
+      # connection-refused a clean GitHub-hosted runner would.
+      DMR_URL: http://127.0.0.1:1/engines/llama.cpp/v1
+      DMR_BASE_URL: http://127.0.0.1:1
+      DMR_VLLM_URL: http://127.0.0.1:1/engines/vllm/v1
+      LOCAL_NIM_URL: http://127.0.0.1:1/v1/infer
+      TELEGRAM_MCP_URL: http://127.0.0.1:1/mcp
       SECRET_KEY: test-secret-key-for-testing-only
       ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
       JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only
@@ -83,8 +107,6 @@ jobs:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
           POSTGRES_DB: social_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd="pg_isready -U test -d social_test"
           --health-interval=5s
@@ -92,8 +114,6 @@ jobs:
           --health-retries=10
       redis:
         image: mirror.gcr.io/library/redis:7-alpine
-        ports:
-          - 6379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=5s
@@ -103,16 +123,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
+      # No setup-python/setup-node: the self-hosted toolcache's cached
+      # toolchains break inside job containers (spawn pip ENOENT). The image
+      # provides Python 3.11.18+pip; Node 22 comes from the official tarball.
+      - name: Install Node.js 22
+        run: |
+          curl -fsSL https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz \
+            | tar -xJ -C /usr/local --strip-components=1
+          node --version && npm --version
 
       - name: Cache frontend dependencies
         uses: actions/cache@v6
@@ -129,7 +147,11 @@ jobs:
       - name: Install backend dependencies
         run: |
           cd social-automation/backend
-          pip install -e ".[dev]"
+          # uv installs the fat [dev] set ~10x faster and with a fraction of
+          # pip's RSS — two container jobs pip-installing in parallel OOM'd
+          # the shared docker-desktop VM (exit 137 @4g cap, exit 255 @8g).
+          pip install uv
+          uv pip install --system -e ".[dev]"
 
       - name: Create uploads directory
         run: mkdir -p $UPLOAD_DIR
@@ -139,7 +161,7 @@ jobs:
           # NOTE: pg_isready is not preinstalled on hosted runners — use a raw TCP check.
           # The Postgres service container healthcheck already ensures the DB is accepting connections.
           for i in {1..30}; do
-            if (echo > /dev/tcp/127.0.0.1/5432) > /dev/null 2>&1; then
+            if (echo > /dev/tcp/postgres/5432) > /dev/null 2>&1; then
               echo "PostgreSQL is ready"
               exit 0
             fi
@@ -153,7 +175,7 @@ jobs:
         run: |
           # NOTE: redis-cli is not preinstalled on hosted runners — use a raw TCP check.
           for i in {1..30}; do
-            if (echo > /dev/tcp/127.0.0.1/6379) > /dev/null 2>&1; then
+            if (echo > /dev/tcp/redis/6379) > /dev/null 2>&1; then
               echo "Redis is ready"
               exit 0
             fi

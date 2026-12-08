@@ -62,10 +62,25 @@ jobs:
           echo "new_app_files=$added" >> "$GITHUB_OUTPUT"
 
   test:
+    # Serialize fat container jobs across both backend CI workflows — the
+    # self-hosted runners share one ~12GB WSL VM and two concurrent 8g job
+    # containers plus services OOM it (silent docker exec death, exit 255).
+    concurrency: ci-heavy-${{ github.event.pull_request.number || github.ref }}
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    timeout-minutes: 30
-    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","cu130-slim"]') }}
+    # Container job: service containers join the job's private network and are
+    # reachable by label hostname — no host ports are published, so concurrent
+    # self-hosted jobs can't collide on 5432/6379 with each other or prod.
+    container:
+      image: python:3.11-bookworm
+      options: --memory=8g --cpus=2
+    defaults:
+      run:
+        # Container jobs default `run` steps to sh — the /dev/tcp readiness
+        # probes and bash-isms below need bash.
+        shell: bash
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:16-alpine
@@ -73,8 +88,6 @@ jobs:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
           POSTGRES_DB: social_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd="pg_isready -U test"
           --health-interval=10s
@@ -82,8 +95,6 @@ jobs:
           --health-retries=5
       redis:
         image: mirror.gcr.io/library/redis:7-alpine
-        ports:
-          - 6379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=10s
@@ -95,12 +106,10 @@ jobs:
         with:
           fetch-depth: 0   # diff-coverage step needs the merge base
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
+      # No setup-python: the job container IS python:3.11-bookworm, and the
+      # self-hosted toolcache's cached interpreter breaks inside containers
+      # (spawn pip ENOENT — host-installed toolcache binaries aren't
+      # container-safe).
       - name: Cache Python dependencies
         uses: actions/cache@v6
         with:
@@ -112,7 +121,11 @@ jobs:
       - name: Install dependencies
         run: |
           cd social-automation/backend
-          pip install -e ".[dev]"
+          # uv installs the fat [dev] set ~10x faster and with a fraction of
+          # pip's RSS — two container jobs pip-installing in parallel OOM'd
+          # the shared docker-desktop VM (exit 137 @4g cap, exit 255 @8g).
+          pip install uv
+          uv pip install --system -e ".[dev]"
 
       - name: Run linting
         run: |
@@ -159,8 +172,17 @@ jobs:
             --lines 99.0 --branches 95.3
         env:
           CI: "true"
-          DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/social_test
-          REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: postgresql+asyncpg://test:test@postgres:5432/social_test
+          REDIS_URL: redis://redis:6379/0
+          MESSENGER_REDIS_URL: redis://redis:6379/1
+          # Self-hosted job containers can reach the host's real DMR/NIM via
+          # host.docker.internal — dead-end them so CI sees the same
+          # connection-refused a clean GitHub-hosted runner would.
+          DMR_URL: http://127.0.0.1:1/engines/llama.cpp/v1
+          DMR_BASE_URL: http://127.0.0.1:1
+          DMR_VLLM_URL: http://127.0.0.1:1/engines/vllm/v1
+          LOCAL_NIM_URL: http://127.0.0.1:1/v1/infer
+          TELEGRAM_MCP_URL: http://127.0.0.1:1/mcp
           SECRET_KEY: test-secret-key-for-testing-only
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
           JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only
