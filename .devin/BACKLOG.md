@@ -7157,3 +7157,23 @@ Continued sweep: PRs #3240/#3242/#3243/#3244 merged earlier; #3237 (self-hosted 
   Also archived 24 stale `failed` posts (E2E fixtures, prompt leak,
   month-old render timeouts) and restarted a wedged facebook-browser-sidecar
   (/health OK, browser endpoints hanging).
+
+## PR-sweep session note (2026-12-08, #3237 closed mid-flight)
+
+Final sweep pass on #3237 (`ci/self-hosted-runners`): converted the
+`services:` postgres/redis blocks in integration-tests.yml +
+social-automation-backend.yml into in-step `docker run` provisioning with
+a socket probe (`/var/run/docker.sock` first — the runners' `.env`
+DOCKER_HOST points at a rootless socket that dies whenever
+`/run/user/1001` is recreated, and workflow env cannot reach service
+provisioning), pinned job-level `DOCKER_HOST` for secret-scan (TruffleHog
+shells out to docker) and docker-compose-validation, exported the chosen
+socket inside the probe step itself, and capped vitest `maxWorkers` at 2
+under CI after attempt 4 lost runner communication mid-suite (default
+worker count starves the runner on the shared WSL host). Required checks
+validate/secret-scan/ruff/test went green; integration-test still failed
+on runner comms loss during the frontend vitest phase before the cap
+landed. The PR was then closed unmerged; commits f8a2e195, 063b0d6a,
+63bc4f69 remain on the branch — the services→steps pattern is reusable
+if self-hosted runners are revived. Host-side runner `.env` DOCKER_HOST
+fix was separately landed per the earlier session note (#3251).
