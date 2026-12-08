@@ -72,6 +72,11 @@ jobs:
     container:
       image: node:22-bookworm
       options: --memory=4g --cpus=2
+    defaults:
+      run:
+        # Container jobs default `run` steps to sh — the /dev/tcp readiness
+        # probes and bash-isms below need bash.
+        shell: bash
     env:
       CI: "true"
       DATABASE_URL: postgresql+asyncpg://test:test@postgres:5432/social_test
