@@ -68,7 +68,7 @@ jobs:
     concurrency: ci-heavy-${{ github.event.pull_request.number || github.ref }}
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    timeout-minutes: 30
+    timeout-minutes: 60
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","cu130-slim"]') }}
     # Container job: service containers join the job's private network and are
     # reachable by label hostname — no host ports are published, so concurrent
