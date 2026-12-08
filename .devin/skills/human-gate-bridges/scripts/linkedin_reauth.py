@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """linkedin_reauth.py — automate the LinkedIn sidecar re-auth lane.
 
-Drives POST /login on linkedin-browser-sidecar (:9225). When LinkedIn
+Drives the sidecar's canonical two-phase POST /login/start →
+POST /login/verify flow on linkedin-browser-sidecar (:9225). When LinkedIn
 answers two_factor_required, polls the Galaxy S22+ SMS inbox over ADB
 (Windows adb.exe — WSL adb is blind to the USB device) for the LinkedIn
-verification code and retries with verification_code. Falls back to
-Termux SMS over SSH, then exits asking for a manual code.
+verification code and submits it to the pending login. Falls back to
+Termux SMS over SSH, then exits asking for a manual code. Legacy /login
+remains a fallback for older sidecar images.
 
     linkedin_reauth.py            # full auto lane
     linkedin_reauth.py <code>     # skip SMS poll, submit this code
@@ -137,29 +139,44 @@ def main() -> int:
     if not (user and pw):
         sys.exit("LINKEDIN_EMAIL/LINKEDIN_PASSWORD not in .env")
 
+    def safe(res: dict) -> dict:
+        return {k: v for k, v in res.items() if k != "storage_state"}
+
     manual_code = sys.argv[1] if len(sys.argv) > 1 else None
     pre_codes = snapshot_sms_codes()
 
-    res = post("/login", {"username": user, "password": pw})
-    print("login attempt 1:", {k: v for k, v in res.items()
-                             if k != "storage_state"})
-    if res.get("logged_in"):
+    # Canonical lane: /login/start keeps the browser alive across the
+    # security-check method select and the PIN submit. The legacy /login
+    # endpoint rebuilds the context and cannot complete that flow.
+    res = post("/login/start", {"username": user, "password": pw, "method": "sms"}, timeout=300)
+    print("login/start:", safe(res))
+
+    if res.get("error") == "HTTP 404":
+        # Older sidecar image fallback: single-shot /login. This still
+        # works when LinkedIn does not insert the method-select wall.
+        res = post("/login", {"username": user, "password": pw})
+        print("legacy login attempt:", safe(res))
+        if res.get("two_factor_required"):
+            code = manual_code or wait_for_sms_code(pre_codes)
+            if not code:
+                sys.exit("2FA required but no LinkedIn SMS code found — rerun: linkedin_reauth.py <code>")
+            print("submitting verification code")
+            res = post("/login", {"username": user, "password": pw, "verification_code": code})
+            print("legacy verify attempt:", safe(res))
+    elif res.get("logged_in"):
         print("LOGIN OK — no 2FA needed")
-    elif res.get("two_factor_required"):
+    elif res.get("two_factor_required") or res.get("stage") == "enter_code":
         code = manual_code or wait_for_sms_code(pre_codes)
         if not code:
-            sys.exit("2FA required but no LinkedIn SMS code found — "
-                     "rerun: linkedin_reauth.py <code>")
+            sys.exit("2FA required but no LinkedIn SMS code found — rerun: linkedin_reauth.py <code>")
         print("submitting verification code")
-        res = post("/login",
-                   {"username": user, "password": pw,
-                    "verification_code": code})
-        print("login attempt 2:", {k: v for k, v in res.items()
-                                 if k != "storage_state"})
-        if not res.get("logged_in"):
-            sys.exit("2FA code rejected or login still failing")
-    else:
-        sys.exit(f"login failed: {res.get('error') or res.get('message')}")
+        res = post("/login/verify", {"code": code}, timeout=180)
+        print("login/verify:", safe(res))
+
+    if not res.get("logged_in"):
+        stage = res.get("stage")
+        detail = res.get("error") or res.get("message") or safe(res)
+        sys.exit(f"login failed stage={stage or '?'}: {detail}")
 
     # Verify: /session navigates a fresh check to /feed/.
     sess = get("/session", timeout=180)

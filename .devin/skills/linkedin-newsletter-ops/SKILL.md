@@ -135,6 +135,26 @@ status in `~/logs/newsletter_autopilot.status.json`. Launch:
     setsid nohup .devin/skills/linkedin-newsletter-ops/scripts/newsletter_publish_autopilot.sh \
       > ~/logs/newsletter_autopilot.nohup 2>&1 &
 
+### Sidecar code deployment gap (2026-12-08)
+
+`linkedin-browser-sidecar/server.js` is baked into the image; the running
+container only matches the repo after a manual `docker cp` + restart
+(hot-copy). A `docker compose up --force-recreate` or image pull silently
+reverts to the baked copy — re-verify
+`docker exec linkedin-browser-sidecar sha256sum /app/server.js` against the
+checkout after any recreate, and land sidecar fixes on master so the next
+image build carries them.
+
+Publish-path throttle classification (2026-12-08): LinkedIn answers some
+429/403 shells as `net::ERR_HTTP_RESPONSE_CODE_FAILURE` (chrome-error page,
+no response object). `navigate()` and the newsletter publish flow now
+detect that/throttle text, `tripRateLimit(..., 1h)` and throw the standard
+`circuit open until <ts>` error so `record_publish_failure` self-schedules
+the issue past the cooldown instead of failing it. `newsletter_recover.py`
+now also resets `attempts`/`claimed_at` on manual requeue — a terminal
+`failed` row with `attempts >= 3` would otherwise re-fail on the next
+generic error.
+
 ### Issue recovery (`newsletter_recover.py`, 2026-11-24)
 
 One command for a `failed`/stuck issue — classifies `last_error`, probes

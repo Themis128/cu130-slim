@@ -180,6 +180,8 @@ _state: dict[str, Any] = {
     # True when the waiting session was started for a human noVNC login —
     # grants INTERACTIVE_WAITING_TIMEOUT instead of WAITING_TIMEOUT.
     "interactive": False,
+    # One-shot request flag consumed by _run_browser before navigation.
+    "clear_cookies": False,
 }
 
 
@@ -359,12 +361,47 @@ async def _pick_visible(locator, timeout_ms: int = 10000):
         await asyncio.sleep(0.25)
 
 
+async def _click_exact_visible_button(page, texts: list[str], timeout_ms: int = 2500):
+    """Click a visible button whose trimmed text exactly matches one of texts.
+
+    LinkedIn renders "Sign in with Apple" alongside the actual "Sign in"
+    submit. Playwright ``has_text`` is a substring match, so it can pick the
+    Apple button first; exact matching avoids that false positive.
+    """
+    deadline = time.time() + timeout_ms / 1000
+    wanted = {t.strip().lower() for t in texts}
+    while True:
+        try:
+            buttons = page.locator('button, div[role="button"]')
+            count = await buttons.count()
+            for i in range(min(count, 40)):
+                candidate = buttons.nth(i)
+                try:
+                    if not await candidate.is_visible():
+                        continue
+                    label = (await candidate.inner_text()).strip().lower()
+                    if label in wanted:
+                        await candidate.click(timeout=3000)
+                        return True
+                except Exception:
+                    continue
+        except Exception:
+            pass
+        if time.time() >= deadline:
+            return False
+        await asyncio.sleep(0.2)
+
+
 class StartRequest(BaseModel):
     platform: str
     force: bool = False
     # Human-driven login via noVNC — gets a longer waiting window before the
     # session is treated as abandoned and becomes preemptible by pollers.
     interactive: bool = False
+    # Clear only the target platform's cookies before opening its login URL.
+    # Expired LinkedIn li_at cookies otherwise produce ERR_TOO_MANY_REDIRECTS
+    # before the credential form can render.
+    clear_cookies: bool = False
 
 
 @app.get("/health")
@@ -491,6 +528,7 @@ async def start_session(req: StartRequest):
         _state["status"] = "waiting"
         _state["waiting_since"] = time.time()
         _state["interactive"] = bool(req.interactive)
+        _state["clear_cookies"] = bool(req.clear_cookies)
         # A tagged caller starting its own session takes an immediate
         # busy-hold — without it the window between this start and the
         # caller's first page interaction is unprotected, letting a
@@ -759,28 +797,34 @@ async def login_session(req: LoginRequest):
 
         # Try common username selectors across platforms
         username_selectors = [
+            'input[id="username"]',
+            'input[name="session_key"]:not([type="hidden"])',
+            'input[autocomplete*="username"]',
             'input[name="username"]',
             'input[name="email"]',
             'input[type="email"]',
+            'input[inputmode="email"]',
             'input[aria-label="Phone number, username, or email"]',
             'input[aria-label="Username"]',
             'input[aria-label="Email"]',
-            'input[id="username"]',
             'input[id="email"]',
         ]
         password_selectors = [
-            'input[name="password"]',
-            'input[type="password"]',
-            'input[aria-label="Password"]',
             'input[id="password"]',
+            'input[name="session_password"]:not([type="hidden"])',
+            'input[type="password"]',
+            'input[autocomplete*="current-password"]',
+            'input[name="password"]',
+            'input[aria-label="Password"]',
         ]
 
-        # Find and fill username
+        # Find and fill username. Modern LinkedIn renders duplicate hidden
+        # and visible React inputs with generated ids, so never trust .first.
         username_filled = False
         for sel in username_selectors:
             try:
-                el = page.locator(sel).first
-                if await el.count() > 0:
+                el = await _pick_visible(page.locator(sel), timeout_ms=1200)
+                if el is not None:
                     await el.fill("")
                     await el.fill(req.username)
                     username_filled = True
@@ -791,12 +835,12 @@ async def login_session(req: LoginRequest):
         if not username_filled:
             raise HTTPException(400, "Could not find username input field")
 
-        # Find and fill password
+        # Find and fill password — same hidden/visible duplicate rule.
         password_filled = False
         for sel in password_selectors:
             try:
-                el = page.locator(sel).first
-                if await el.count() > 0:
+                el = await _pick_visible(page.locator(sel), timeout_ms=1200)
+                if el is not None:
                     await el.fill("")
                     await el.fill(req.password)
                     password_filled = True
@@ -809,31 +853,38 @@ async def login_session(req: LoginRequest):
 
         # Submit the form — try multiple methods
         submitted = False
+        # Method 0: exact-match visible localized submit buttons. This avoids
+        # LinkedIn's "Sign in with Apple" matching substring selectors.
+        submitted = await _click_exact_visible_button(
+            page,
+            ["Sign in", "Log in", "Log In", "Σύνδεση", "Συνδεθείτε"],
+            timeout_ms=1800,
+        )
         # Method 1: click submit button
-        for sel in [
-            'button[type="submit"]',
-            'button:has-text("Log in")',
-            'button:has-text("Log In")',
-            'button:has-text("Sign in")',
-            'button:has-text("Σύνδεση")',
-            'div[role="button"]:has-text("Log in")',
-            'div[role="button"]:has-text("Log In")',
+        if not submitted:
+            for sel in [
+                'button[type="submit"]',
+                'button:has-text("Log in")',
+                'button:has-text("Log In")',
+                'button:has-text("Sign in")',
+                'button:has-text("Σύνδεση")',
+                'div[role="button"]:has-text("Log in")',
+                'div[role="button"]:has-text("Log In")',
         ]:
-            try:
-                btn = page.locator(sel).first
-                if await btn.count() > 0:
-                    await btn.click()
-                    submitted = True
-                    break
-            except Exception:
-                continue
-
+                try:
+                    btn = await _pick_visible(page.locator(sel), timeout_ms=1200)
+                    if btn is not None:
+                        await btn.click()
+                        submitted = True
+                        break
+                except Exception:
+                    continue
         # Method 2: press Enter in the password field
         if not submitted:
             for sel in password_selectors:
                 try:
-                    el = page.locator(sel).first
-                    if await el.count() > 0:
+                    el = await _pick_visible(page.locator(sel), timeout_ms=1200)
+                    if el is not None:
                         await el.press("Enter")
                         submitted = True
                         break
@@ -1477,6 +1528,31 @@ def _clear_stale_singleton_locks(user_data_dir: str) -> None:
             pass
 
 
+async def _clear_platform_cookies(context, platform: str) -> int:
+    """Clear cookies for one platform while preserving other platforms.
+
+    Playwright only exposes clear_cookies() for the whole context. The bridge
+    shares one persistent profile across platforms, so snapshot foreign
+    cookies, clear, then restore them. Expired LinkedIn auth cookies are the
+    redirect-loop case this exists for.
+    """
+    site_host = urlparse(SITES[platform]["url"]).hostname or ""
+    plat_base = ".".join(site_host.split(".")[-2:]) if site_host else ""
+    existing = await context.cookies()
+    keep = []
+    removed = 0
+    for cookie in existing:
+        domain = (cookie.get("domain") or "").lstrip(".")
+        if plat_base and (domain == plat_base or domain.endswith("." + plat_base)):
+            removed += 1
+        else:
+            keep.append(cookie)
+    await context.clear_cookies()
+    if keep:
+        await context.add_cookies(keep)
+    return removed
+
+
 async def _run_browser(platform: str):
     """Background task: open browser, wait for login, extract cookies."""
     site = SITES[platform]
@@ -1533,6 +1609,12 @@ async def _run_browser(platform: str):
             _state["browser"] = browser
             _state["context"] = context
             _state["page"] = page
+
+            if _state.get("clear_cookies"):
+                removed = await _clear_platform_cookies(context, platform)
+                _state["clear_cookies"] = False
+                _state["message"] = f"Cleared {removed} stale {platform} cookies — opening login"
+                print(f"[bridge] cleared {removed} stale {platform} cookies", flush=True)
 
             await page.goto(site["url"], wait_until="domcontentloaded")
             _state["message"] = f"Browser open at {site['url']} — log in via noVNC"
