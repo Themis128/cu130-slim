@@ -166,7 +166,7 @@ async def forward_to_meta_capi(
         "access_token": config.meta_capi_access_token,
     }
 
-    url = f"https://graph.facebook.com/v18.0/{config.meta_pixel_id}/events"
+    url = f"https://graph.facebook.com/v26.0/{config.meta_pixel_id}/events"
     try:
         resp = await client.post(url, json=payload, timeout=FORWARD_TIMEOUT)
         if resp.status_code >= 400:

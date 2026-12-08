@@ -898,36 +898,6 @@ class InstagramAPIClient:
             self._raise_for_status(resp, url)
             return resp.json()
 
-    async def send_dm_template(
-        self,
-        recipient_id: str,
-        template_name: str,
-        language: dict[str, str] | None = None,
-        components: list[dict[str, Any]] | None = None,
-    ) -> dict[str, Any]:
-        """Send a template message to an Instagram user.
-
-        Templates must be pre-approved by Meta. Used for messages outside
-        the 24-hour window with message tags.
-        """
-        url = f"{self.base_url}/{self.ig_user_id}/messages"
-        template: dict[str, Any] = {
-            "name": template_name,
-            "language": language or {"code": "en"},
-        }
-        if components:
-            template["components"] = components
-        payload = {
-            "recipient": {"id": recipient_id},
-            "message": {"attachment": {"type": "template", "payload": template}},
-            "messaging_type": "MESSAGE_TAG",
-            "tag": "ACCOUNT_UPDATE",
-        }
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(url, params=self._params(), json=payload)
-            self._raise_for_status(resp, url)
-            return resp.json()
-
     async def get_conversations(self, limit: int = 25) -> dict[str, Any]:
         """List recent Instagram DM conversations.
 
