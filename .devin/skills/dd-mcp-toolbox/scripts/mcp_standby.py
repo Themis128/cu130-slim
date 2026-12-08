@@ -11,7 +11,7 @@ this driver works even while the gateway/secrets engine is degraded:
 Images engage via direct_server_mcp.connect() (container over stdio, env
 injected from cu130-slim/.env). Remotes engage via streamable-http POST.
 """
-import json, os, re, sys, urllib.request
+import json, os, re, sys, urllib.request, urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from direct_server_mcp import connect, DirectMcp
@@ -94,8 +94,9 @@ CF_URLS = {
     "workers-builds": "builds",
 }
 # NOTE: cloudflare remotes moved /sse -> /mcp (streamable-http); /sse = 410 Gone.
-# docs is public; the rest are OAuth-gated and engage through the toolkit
-# gateway once `docker mcp oauth authorize cloudflare-<x>` has been granted.
+# docs is public. The rest carry per-subdomain OAuth — tokens are minted into
+# the Devin store by cf_oauth.py (DCR+PKCE, bypasses the toolkit's invalid_target
+# exchange bug) and engaged directly; "dd" falls back to the toolkit gateway.
 for cf, sub in CF_URLS.items():
     spec = {"remote": f"https://{sub}.mcp.cloudflare.com/mcp"}
     if cf != "docs":
@@ -113,19 +114,56 @@ def _resolve(spec):
 OAUTH_STORE = os.path.expanduser("~/.local/share/devin/mcp/oauth")
 
 
+def _refresh_token(fp, d):
+    """Refresh-grant exchange for tokens minted by cf_oauth.py — writes the
+    rotated tokens back into the same store file."""
+    import time
+    form = urllib.parse.urlencode({
+        "grant_type": "refresh_token",
+        "refresh_token": d["refresh_token"],
+        "client_id": d["client_id"],
+        "resource": d.get("resource", d.get("url", "")),
+    }).encode()
+    req = urllib.request.Request(d["token_endpoint"], data=form,
+        headers={"Content-Type": "application/x-www-form-urlencoded",
+                 "User-Agent": "mcp-standby/1.0"})
+    try:
+        tok = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    except Exception:
+        return None
+    if "access_token" not in tok:
+        return None
+    d["access_token"] = tok["access_token"]
+    d["refresh_token"] = tok.get("refresh_token", d["refresh_token"])
+    d["expires_at"] = int(time.time()) + int(tok.get("expires_in", 3600))
+    try:
+        json.dump(d, open(fp, "w"), indent=1)
+        os.chmod(fp, 0o600)
+    except OSError:
+        pass
+    return d["access_token"]
+
+
 def _devin_token(name, url):
     """Reuse a Devin-app OAuth token for `name` — bearer tokens are
     endpoint-agnostic, so match on server_name and accept any URL
-    (e.g. one 'cloudflare' token serves all *.mcp.cloudflare.com remotes)."""
+    (e.g. one 'cloudflare' token serves all *.mcp.cloudflare.com remotes).
+    Tokens minted by cf_oauth.py carry refresh_token+token_endpoint and are
+    refreshed inline when expired."""
     import time
     for fp in __import__("glob").glob(os.path.join(OAUTH_STORE, "*.json")):
         try:
             d = json.load(open(fp))
-            if d.get("server_name") == name and \
-               d.get("expires_at", 0) > time.time() - 60:
-                return d.get("access_token")
         except (OSError, json.JSONDecodeError):
-            pass
+            continue
+        if d.get("server_name") != name:
+            continue
+        if d.get("expires_at", 0) > time.time() - 60:
+            return d.get("access_token")
+        if d.get("refresh_token") and d.get("token_endpoint"):
+            tok = _refresh_token(fp, d)
+            if tok:
+                return tok
     return None
 
 
@@ -178,21 +216,30 @@ def engage(name, timeout=60):
     if not spec:
         raise SystemExit(f"unknown standby server '{name}' — run `list`")
     if spec.get("oauth") == "dd":
-        # Toolkit-authorized remote: engage through the gateway, which injects
-        # the OAuth grant stored by `docker mcp oauth authorize <name>`.
+        # Prefer a direct Devin-store token (minted by cf_oauth.py — bypasses
+        # the toolkit's broken invalid_target exchange AND the wedged
+        # dockerBackendApiServer pipe); fall back to the toolkit gateway lane.
+        tok = _devin_token(name, spec["remote"])
+        if tok:
+            return _remote_engage(spec["remote"], tok, timeout)
         return _gateway_engage(name, timeout)
     if "remote" in spec:
-        g = RemoteMcp(spec["remote"],
-                      token=_devin_token(spec.get("oauth", name), spec["remote"]))
-        r = g.rpc("initialize", {"protocolVersion": "2024-11-05",
-                  "capabilities": {}, "clientInfo": {"name": "devin", "version": "1.0"}},
-                  timeout)
-        if "result" not in r:
-            raise SystemExit(f"init failed: {json.dumps(r)[:300]}")
-        g.notify("notifications/initialized")
-        return g
+        return _remote_engage(spec["remote"],
+                              _devin_token(spec.get("oauth", name), spec["remote"]),
+                              timeout)
     return connect(spec["image"], env=_resolve(spec), args=spec.get("args"),
                    timeout=timeout)
+
+
+def _remote_engage(url, token, timeout=60):
+    g = RemoteMcp(url, token=token)
+    r = g.rpc("initialize", {"protocolVersion": "2024-11-05",
+              "capabilities": {}, "clientInfo": {"name": "devin", "version": "1.0"}},
+              timeout)
+    if "result" not in r:
+        raise SystemExit(f"init failed: {json.dumps(r)[:300]}")
+    g.notify("notifications/initialized")
+    return g
 
 
 def _gateway_engage(name, timeout=60):
