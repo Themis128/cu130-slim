@@ -26,6 +26,12 @@ def _env(key):
                 return line.split("=", 1)[1].strip().strip('"').strip("'")
     except OSError:
         pass
+    # Devin secrets dir fallback (e.g. render_api_key for RENDER_API_KEY)
+    try:
+        return open(os.path.expanduser(
+            f"~/.config/devin/secrets/{key.lower()}")).read().strip()
+    except OSError:
+        pass
     return os.environ.get(key, "")
 
 
