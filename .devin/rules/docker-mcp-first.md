@@ -45,6 +45,33 @@ Use this for logged-in-portal driving when the repo's own CDP lanes
 or unsuitable — it is a self-contained browser, not the user's session,
 so it needs its own auth (login inside the session or cookie injection).
 
+## Repo-local MCP servers (`.devin/mcp_config.json`) — auto-engage triggers
+
+These stdio servers are registered repo-locally; reach for them
+automatically when their domain comes up:
+
+- **`docker-engine`** (mcp-server-docker-dboeckli) — ENGAGE for any local
+  engine/container/image/volume/compose/buildx question or failure:
+  `docker_status`/`docker_system_info`/`docker_container_health` for daemon
+  and container health, `docker_buildx_list|history|logs|inspect` for
+  build-and-push failures (the self-hosted runner `Set up Docker Buildx`
+  class), `docker_events_list`/`docker_system_df` for flaps and disk
+  pressure. Prefer it over raw `docker` CLI for introspection — bounded,
+  LLM-friendly output. Subject to docker-engine-ops wrong-daemon guard:
+  if it reports an empty/wrong engine, the proxy socket is poisoned.
+- **`chrome-devtools`** (chrome-devtools-mcp @ :9222) — ENGAGE when a gate
+  needs the user's REAL logged-in Chrome session (consent clicks, OAuth
+  approve, logged-in portal driving). It attaches to the CDP :9222 chain
+  (consent-root/cdp-bind-pattern). If :9222 is down, heal the chain first
+  (flag-watcher/cdp_watch) — the server connects lazily, so it starts fine
+  but tools fail until the relay is up.
+- **`windows-desktop`** (CursorTouch windows-mcp via mcp-hide.pyw,
+  popup-free) — ENGAGE for Windows-side surface work that CDP can't reach:
+  scheduled-task actions (`PowerShell`), process/registry inspection,
+  screenshots + UI-Automation clicks for popup hunting (windows-host-ops /
+  popup-free-host rules). Keep PowerShell calls small — one command per
+  call, combined multi-command batches time out.
+
 ## Fallback order
 
 1. `mcp-docker` MCP tools.
