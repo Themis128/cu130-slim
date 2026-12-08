@@ -7111,3 +7111,29 @@ serializing them).
   PR #3237 itself was closed by review (full CI on the office WSL
   competes with prod for 12GB — migrate only light jobs if revisited);
   the port-publish fix stays on the branch as groundwork.
+
+- **2026-12-08 (engine-rescue shutdown storm → fleet stability fix)**: PR
+  #3237's `integration-test` kept dying mid-vitest at ~21m with no error
+  line — the runner's session was severed, never a test failure. Root
+  cause: Windows `DockerEngineRescue` (every-minute task running
+  `devin-scripts/docker-engine-rescue.ps1`) detected engine death → DD
+  relaunch → waited only 150s → under host RAM pressure the backend was
+  not yet up → escalated to `wsl.exe --shutdown`, killing the whole
+  utility VM. The task fires every minute while a rescue sleeps ~10min,
+  so overlapping instances each escalated — 5+ VM kills between
+  15:19–16:28 EET, each boot orphaning all 16 runners into
+  TaskAgentSessionConflict churn (~2min TTL) and killing jobs mid-run.
+  Companion loop: `docker-socket-watch`/`docker-recycle-guard` fired
+  `wsl -t docker-desktop` on dead-socket probes, re-killing the backend
+  mid-rescue. Fixes: rescue script v4 — `.engine-rescue.lock` single-
+  instance, 10×30s wait loop, `wsl --shutdown` last-resort gated (once/6h,
+  never with `Runner.Worker` active or fresh `.deploy.lock`);
+  recycle-guard `tick` stands down while the rescue lock is fresh;
+  `wsl-idle-shutdown.sh` (both copies) now counts `Runner.Worker` as
+  activity in idle AND force lanes; `wsl-weekly-bounce.ps1` +
+  `sparse-nightly.ps1` gained CI-busy aborts; stale `runner-env-refresh`
+  cron removed. Verified stable: 50min+ uptime, zero session conflicts,
+  engine 29.10.1. Serena memory `engine-rescue-shutdown-storm-2026-12-08`.
+  Also registered 3 repo-local MCP servers (docker-engine,
+  chrome-devtools@:9222, windows-desktop via mcp-hide.pyw) with
+  auto-engage triggers documented in docker-mcp-first.md.

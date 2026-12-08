@@ -259,6 +259,37 @@
     "kubernetes": {
       "command": "/home/tbaltzakis/.local/share/k8s-mcp/kubernetes-mcp-server",
       "args": []
+    },
+    "docker-engine": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "mcp-server-docker-dboeckli==0.14.0",
+        "mcp-server-docker"
+      ],
+      "env": {
+        "DOCKER_HOST": "unix:///var/run/docker.sock"
+      }
+    },
+    "chrome-devtools": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "chrome-devtools-mcp@1.15.0",
+        "--browser-url",
+        "http://127.0.0.1:9222"
+      ]
+    },
+    "windows-desktop": {
+      "command": "/mnt/c/Program Files/Python312/pythonw.exe",
+      "args": [
+        "C:\\Users\\tbaltzakis\\devin-scripts\\mcp-hide.pyw",
+        "C:\\Users\\tbaltzakis\\.local\\bin\\uvx.exe",
+        "windows-mcp",
+        "serve",
+        "--transport",
+        "stdio"
+      ]
     }
   }
 }
