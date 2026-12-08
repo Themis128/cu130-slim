@@ -12,7 +12,8 @@ Usage:
   janitor.py stale-drafts [--apply]
   janitor.py fixtures [--apply]
   janitor.py accounts
-  janitor.py sweep [--apply]   # fixtures + media-orphans + zombie-targets + queue-status + accounts
+  janitor.py test-tenants [--apply]  # E2E/test teams+users purge (deletes, not archives)
+  janitor.py sweep [--apply]   # fixtures + media-orphans + zombie-targets + test-tenants + queue-status + accounts
 
 Run from anywhere; requires the cu130-slim compose stack up (social-api container).
 """
@@ -50,7 +51,7 @@ def main() -> int:
         rc = 0
         for cmd in (["fixtures"] + extra, ["media-orphans", "--pattern", "branded-"] + extra,
                     ["zombie-targets"] + extra, ["stale-drafts"] + extra,
-                    ["queue-status"], ["accounts"]):
+                    ["test-tenants"] + extra, ["queue-status"], ["accounts"]):
             print(f"\n=== janitor {' '.join(cmd)} ===")
             rc |= run(cmd)
         return rc
