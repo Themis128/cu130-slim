@@ -18,6 +18,15 @@ triggers:
 
 # Social Stack Ops
 
+
+## Memory governance (2026-12-09)
+
+Every compose service is memory-capped (`mem_limit`, sized from measured live usage). Rules:
+- **Never remove mem_limit lines** when editing compose files — caps are the host-memory protection layer; a bulk edit once stripped them fleet-wide.
+- **No new containers** without the owner's explicit say-so — the estate is fixed-size.
+- When a service grows toward its cap (check `docker stats`), the correct response is fixing the leak or right-sizing the service — not raising the cap blindly; a service that needs more than its cap continuously is a bug to fix.
+- Caps reference: api 1g, workers 512m-1g, postgres 512m, redis 256m, celery-beat 256m, fb-sidecar 1536m, tiktok-sidecar 768m, messenger-sidecar 512m, browser-novnc 1g, comfyui 4g, n8n 768m/512m, metrics 256m/128m, flower 256m, gateway 128m, mautic trio 1g/512m/384m, metabase 1536m.
+
 ## Compose topology warning (verified 2026-12-06)
 
 The SocialAuto runtime containers belong to the **`socialauto-standalone`**

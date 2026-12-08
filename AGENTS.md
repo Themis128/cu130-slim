@@ -177,6 +177,14 @@ without recreating them (the 2026-12-06 02:00 social-api outage):
 - Never fix this by force-deleting healthy containers: n8n has a latent
   name-conflict in the repo-root project because of this split.
 
+
+## Container memory governance (2026-12-09)
+
+- OWNER RULE: **no new docker containers unless the owner explicitly says so.** The estate is fixed-size; if a capability seems to need a new container, use an existing one or ask first.
+- Every core service is memory-capped in compose (`mem_limit`), sized from measured live usage — caps force a leaky service to OOM-recycle (self-healing via `restart: unless-stopped`) instead of draining the 12GB WSL VM. Standalone: api 1g, workers 512m-1g, postgres 512m, redis 256m, celery-beat 256m, fb-sidecar 1536m, tiktok-sidecar 768m, browser-novnc 1g, comfyui 4g, n8n 768m. Root infra: promtail/socket-proxy/autoheal 128m, watchers/healer 256m.
+- When ADDING a mem_limit or changing any deploy field: recreate via `docker compose up -d` in `deploy/socialauto-standalone` — never from repo root (topology trap above).
+- Do NOT strip existing mem_limit lines when editing compose files — a bulk-edit once deleted caps fleet-wide (2026-12-09 incident).
+
 ## Common commands
 
 ```bash
