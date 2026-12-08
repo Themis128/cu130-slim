@@ -71,7 +71,7 @@ jobs:
     # self-hosted jobs can't collide on 5432/6379 with each other or prod.
     container:
       image: python:3.11-bookworm
-      options: --memory=4g --cpus=2
+      options: --memory=8g --cpus=2
     defaults:
       run:
         # Container jobs default `run` steps to sh — the /dev/tcp readiness
