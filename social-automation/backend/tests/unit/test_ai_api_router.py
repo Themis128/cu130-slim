@@ -1415,7 +1415,7 @@ async def test_run_carousel_and_publish(monkeypatch):
     )
     out = await ai.run_carousel_and_publish(req, _team_id(), current_user=_user(), db=_DB(team=_team()))
     assert out["published"] is True
-    ai._save_generation_template.assert_awaited_once()
+    ai._save_generation_template.assert_not_awaited()
 
     with pytest.raises(HTTPException) as e:
         await ai.run_carousel_and_publish(req, _team_id(), current_user=_user(), db=_DB(team=None))
