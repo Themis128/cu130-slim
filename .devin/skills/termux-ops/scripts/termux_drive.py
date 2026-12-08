@@ -78,8 +78,15 @@ def open_termux():
 
 
 def type_line(cmd):
-    """Type a command into the focused termux and press Enter."""
-    sh("input", "text", cmd)
+    """Type a command into the focused termux and press Enter.
+
+    `input text` treats spaces as arg separators and mangles shell
+    metachars — escape spaces as %s and drop chars input text can't
+    express (verified 2026-12-08: unescaped 'sh /sdcard/tcmd.sh' typed
+    only 'sh', so pushed scripts silently never ran)."""
+    esc = cmd.replace(" ", "%s")
+    esc = "".join(c for c in esc if c.isprintable() and c not in "|&;<>()$`\\\"'")
+    sh("input", "text", esc)
     sh("input", "keyevent", "66")
 
 
