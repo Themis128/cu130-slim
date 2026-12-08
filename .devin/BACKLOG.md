@@ -7151,12 +7151,35 @@ Continued sweep: PRs #3240/#3242/#3243/#3244 merged earlier; #3237 (self-hosted 
   `deploy/socialauto-standalone/.env` (the file compose `env_file` reads)
   and repo `.env`; recreated meta/publishing/default workers + api.
   Result: LinkedIn post published (urn:li:share:7536094811146219520), two
-  FB posts correctly suppressed by semantic media-QA. REVERT DMR_TEXT_MODEL
-  to `ai/qwen3:8b-q4_K_M` once RAM frees — long-form/schema quality wants
-  the thinking model; the 4B covers the latency-critical gate meanwhile.
-  Also archived 24 stale `failed` posts (E2E fixtures, prompt leak,
-  month-old render timeouts) and restarted a wedged facebook-browser-sidecar
-  (/health OK, browser endpoints hanging).
+  FB posts correctly suppressed by semantic media-QA. Also archived 24
+  stale `failed` posts (E2E fixtures, prompt leak, month-old render
+  timeouts) and restarted a wedged facebook-browser-sidecar (/health OK,
+  browser endpoints hanging).
+
+- 2026-12-08 DMR model decision REVISED (supersedes the earlier "revert to
+  qwen3:8b" note): benchmark check says `Qwen3-4B-Instruct-2507` is within
+  noise of `Qwen3-8B` on quality (OpenWeights 90.6 vs 91.6 overall; RAG
+  paper 0.71 vs 0.72 correctness) while being ~65% faster, ~2.5GB resident
+  vs ~5.5GB, and 262K native context vs 32K — strictly better for the
+  latency-critical gate AND competitive for long-form/schema. Keep
+  DMR_MODEL + DMR_TEXT_MODEL on the 4B-2507 permanently. If thinking-mode
+  quality is ever wanted for long-form, prefer `qwen3-4b-thinking-2507`
+  (same ~2.5GB envelope) — do NOT go back to `ai/qwen3:8b-q4_K_M` on this
+  box: keep_alive 2m by design means every call cold-loads 5.5GB, which
+  structurally exceeds the gate's 600s budget whenever swap is pressured
+  (that's the defer-loop bug we just fixed).
+
+- 2026-12-08 WSL loopback-forward break is a documented upstream class:
+  moby/moby#53382 — dockerd samples WSL2-mirrored once at daemon start;
+  loopback-published ports get `! -i lo -d 127.0.0.1 --dport N` raw
+  DROPs whose ACCEPT exception is skipped when loopback0 appears late,
+  and appended rules never self-heal. Symptom on this box: 127.0.0.1-
+  published ports LISTEN but time out from WSL while 0.0.0.0 works; DD
+  owns the VM init so the systemd drop-in workaround does not apply.
+  Surgical heal: `wsl.exe -t docker-desktop` (~1min, containers
+  auto-recover; sidecars with unless-stopped may need manual start).
+  Permanent mitigation for WSL-consumed services: publish on `0.0.0.0`
+  not `127.0.0.1` (commit b3fef7ec2 already does this for CI services).
 
 ## PR-sweep session note (2026-12-08, #3237 closed mid-flight)
 
