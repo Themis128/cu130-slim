@@ -7137,3 +7137,7 @@ serializing them).
   Also registered 3 repo-local MCP servers (docker-engine,
   chrome-devtools@:9222, windows-desktop via mcp-hide.pyw) with
   auto-engage triggers documented in docker-mcp-first.md.
+
+## PR-sweep session note (2026-12-08 late UTC)
+
+Continued sweep: PRs #3240/#3242/#3243/#3244 merged earlier; #3237 (self-hosted runners) still drains its serialized required queue — all required green except integration-test pending; intermittent failures this pass were pure infra (registry EOF, buildkitd goaway, shared-daemon lease, api.github.com connect timeout) — non-required. LinkedIn surface fix follow-up: `/content/linkedin` showed "No LinkedIn account connected" despite two active accounts — root cause was a response-shape bug (`accounts?.accounts` on an array from `useAccounts()` select) — fixed via #3253. Prisma Postgres MCP OAuth gate diagnosed: docker-toolkit authorize URLs omit `scope` (catalog declares none) and Prisma now hard-requires `workspace:admin`; patched URL issues a code, but the account itself needs one interactive Prisma login (no GitHub/Google session in reachable browsers) — tab parked on auth.prisma.io/login, standby listener on :8977 will complete storage once signed in.
