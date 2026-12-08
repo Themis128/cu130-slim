@@ -7,7 +7,9 @@ lanes already have. Every 5 minutes it polls:
 - **Slack** — ``conversations.history`` on the archive channel set
   (env ``SLACK_ARCHIVE_CHANNELS`` = comma-sep channel IDs; defaults to
   the SLACK_ALERTS/OPS/CHANNEL/TELEGRAM env IDs that resolve to real
-  channel IDs). Rows land as ``slack:<channel-name>``.
+  channel IDs). Rows land as ``slack:<channel-name>``. Reads try
+  ``SLACK_BOT_TOKEN`` first and fall back to ``SLACK_USER_TOKEN`` when
+  the bot token lacks the scope (``missing_scope`` etc.).
 - **ntfy** — ``GET /<topic>/json?poll=1&since=<cursor>`` on the archive
   topic set (env ``NTFY_ARCHIVE_TOPICS``, default the three alert
   topics). Auth = ``NTFY_READER_TOKEN`` (minted by the
@@ -130,9 +132,30 @@ async def _insert_msg(db, model, team_id, channel: str, msg_id: int, date: datet
     return bool(res.rowcount)
 
 
+# Slack errors that mean "this token can't do it" — retry the whole pass
+# with the next configured token (SLACK_BOT_TOKEN -> SLACK_USER_TOKEN).
+# Seen 2026-12-04: the xoxb app token lacks channels:history/groups:history
+# so every archive channel returned missing_scope while ntfy/gmail legs
+# kept working.
+_SLACK_TOKEN_FALLBACK_ERRORS = frozenset(
+    {
+        "missing_scope",
+        "not_allowed_token_type",
+        "invalid_auth",
+        "account_inactive",
+        "token_revoked",
+        "not_authed",
+    }
+)
+
+
 async def _collect_slack(db, r, model, stats: dict[str, Any], team_id) -> None:
-    token = os.environ.get("SLACK_BOT_TOKEN") or ""
-    if not token:
+    tokens: list[str] = []
+    for var in ("SLACK_BOT_TOKEN", "SLACK_USER_TOKEN"):
+        t = (os.environ.get(var) or "").strip()
+        if t and t not in tokens:
+            tokens.append(t)
+    if not tokens:
         stats["slack"] = "no SLACK_BOT_TOKEN"
         return
     channels = _slack_channel_ids()
@@ -141,57 +164,68 @@ async def _collect_slack(db, r, model, stats: dict[str, Any], team_id) -> None:
         return
     names: dict[str, str] = {}
     pending: dict[str, str] = stats.setdefault("pending", {})
-    async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as client:
-        for cid in channels:
-            chan = f"slack:{await _slack_channel_name(client, cid, names)}"
-            cursor = await r.hget(_CURSOR_KEY, chan)
-            oldest = cursor or "0"
-            page_cur = ""
-            # Backfill paginates until exhaustion (cap 10 pages/run — the
-            # next beat picks up where the cursor landed).
-            for _page in range(10):
-                params: dict[str, Any] = {"channel": cid, "limit": 200}
-                if oldest:
-                    params["oldest"] = oldest
-                if page_cur:
-                    params["cursor"] = page_cur
-                try:
-                    resp = await client.get(f"{_SLACK_API}/conversations.history", params=params, timeout=15)
-                    payload = resp.json()
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("slack history failed %s: %s", chan, exc)
-                    stats.setdefault("errors", []).append(f"{chan}: request")
+    for idx, token in enumerate(tokens):
+        retry_next_token = False
+        async with httpx.AsyncClient(headers={"Authorization": f"Bearer {token}"}) as client:
+            for cid in channels:
+                chan = f"slack:{await _slack_channel_name(client, cid, names)}"
+                cursor = await r.hget(_CURSOR_KEY, chan)
+                oldest = cursor or "0"
+                page_cur = ""
+                # Backfill paginates until exhaustion (cap 10 pages/run — the
+                # next beat picks up where the cursor landed).
+                for _page in range(10):
+                    params: dict[str, Any] = {"channel": cid, "limit": 200}
+                    if oldest:
+                        params["oldest"] = oldest
+                    if page_cur:
+                        params["cursor"] = page_cur
+                    try:
+                        resp = await client.get(f"{_SLACK_API}/conversations.history", params=params, timeout=15)
+                        payload = resp.json()
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("slack history failed %s: %s", chan, exc)
+                        stats.setdefault("errors", []).append(f"{chan}: request")
+                        break
+                    if not payload.get("ok"):
+                        err = payload.get("error")
+                        logger.warning("slack history %s: %s", chan, err)
+                        if idx < len(tokens) - 1 and err in _SLACK_TOKEN_FALLBACK_ERRORS:
+                            stats.setdefault("errors", []).append(f"{chan}: {err} -> fallback token")
+                            retry_next_token = True
+                        else:
+                            stats.setdefault("errors", []).append(f"{chan}: {err}")
+                        break
+                    messages = payload.get("messages") or []
+                    stats["scanned"] += len(messages)
+                    for m in messages:
+                        ts = m.get("ts") or "0"
+                        text = m.get("text") or ""
+                        if not text and not m.get("attachments") and not m.get("blocks"):
+                            continue
+                        inserted = await _insert_msg(
+                            db,
+                            model,
+                            team_id,
+                            chan,
+                            _slack_msg_id(ts),
+                            datetime.fromtimestamp(float(ts), UTC),
+                            str(m.get("user") or m.get("bot_id") or ""),
+                            text,
+                            "attachment" if m.get("attachments") else "",
+                        )
+                        stats["inserted" if inserted else "dupes"] += 1
+                        if ts > oldest:
+                            oldest = ts
+                    if oldest != (cursor or "0"):
+                        pending[chan] = oldest
+                    page_cur = (payload.get("response_metadata") or {}).get("next_cursor") or ""
+                    if not page_cur or not messages:
+                        break
+                if retry_next_token:
                     break
-                if not payload.get("ok"):
-                    logger.warning("slack history %s: %s", chan, payload.get("error"))
-                    stats.setdefault("errors", []).append(f"{chan}: {payload.get('error')}")
-                    break
-                messages = payload.get("messages") or []
-                stats["scanned"] += len(messages)
-                for m in messages:
-                    ts = m.get("ts") or "0"
-                    text = m.get("text") or ""
-                    if not text and not m.get("attachments") and not m.get("blocks"):
-                        continue
-                    inserted = await _insert_msg(
-                        db,
-                        model,
-                        team_id,
-                        chan,
-                        _slack_msg_id(ts),
-                        datetime.fromtimestamp(float(ts), UTC),
-                        str(m.get("user") or m.get("bot_id") or ""),
-                        text,
-                        "attachment" if m.get("attachments") else "",
-                    )
-                    stats["inserted" if inserted else "dupes"] += 1
-                    if ts > oldest:
-                        oldest = ts
-                if oldest != (cursor or "0"):
-                    pending[chan] = oldest
-                page_cur = (payload.get("response_metadata") or {}).get("next_cursor") or ""
-                if not page_cur or not messages:
-                    break
+        if not retry_next_token:
+            break
 
 
 async def _collect_ntfy(db, r, model, stats: dict[str, Any], team_id) -> None:

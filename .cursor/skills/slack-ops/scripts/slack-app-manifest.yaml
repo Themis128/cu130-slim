@@ -17,7 +17,9 @@ oauth_config:
       - chat:write
       - chat:write.public
       - channels:read
+      - channels:history
       - groups:read
+      - groups:history
       - files:write
       - users:read
       - incoming-webhook
