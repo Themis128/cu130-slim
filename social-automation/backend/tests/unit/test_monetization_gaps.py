@@ -882,8 +882,7 @@ def test_on_brand_copy_accepts_topical_and_rejects_spam():
     assert _on_brand_copy("we shipped an agentic AI workflow for a bakery", None)
     # the @alo wardrobe-sale hallucination: CTA link present, body off-topic
     assert not _on_brand_copy(
-        "@alo summer wardrobe sale — 50% off dresses and heels\n\n"
-        "Plans: https://social.cloudless.gr/pricing?utm_source=tiktok",
+        "@alo summer wardrobe sale — 50% off dresses and heels\n\nPlans: https://social.cloudless.gr/pricing?utm_source=tiktok",
         {"name": "Cloudless"},
     )
     # short/common words must not false-positive via substring
@@ -894,9 +893,7 @@ def test_on_brand_copy_accepts_topical_and_rejects_spam():
 async def test_schedule_skips_off_brand_copy_before_media(monkeypatch):
     acc = _account("tiktok")
     db = _Db(results=[_Rows([SimpleNamespace(id=uuid.uuid4())]), _Rows([acc])])
-    monkeypatch.setattr(
-        X, "_generate_copy", AsyncMock(return_value=("@alo wardrobe sale 50% off", [], 90))
-    )
+    monkeypatch.setattr(X, "_generate_copy", AsyncMock(return_value=("@alo wardrobe sale 50% off", [], 90)))
     monkeypatch.setattr(X, "_slot_taken", AsyncMock(return_value=False))
     monkeypatch.setattr(
         "app.services.brand_compliance.load_brand_context",
@@ -1114,29 +1111,25 @@ async def test_gather_metrics_snaps_cleaned_of_spike():
 def test_on_brand_copy_ignores_appended_cta():
     """The stamped funnel CTA must not supply the topical signal — an
     off-topic body + audit CTA still fails the guard."""
-    off_topic = ("Just dropped our new wardrobe sale! 50% off all items."
-                 "\n\nBook a free audit: https://cloudless.gr/contact")
+    off_topic = "Just dropped our new wardrobe sale! 50% off all items.\n\nBook a free audit: https://cloudless.gr/contact"
     assert X._on_brand_copy(off_topic, None) is False
 
 
 def test_on_brand_copy_bare_domain_not_signal():
     """A bare social.cloudless.gr/pricing link (no protocol) must not count
     as the topical signal either."""
-    off_topic = ("Check out my winter wardrobe haul, link "
-                 "social.cloudless.gr/pricing for details")
+    off_topic = "Check out my winter wardrobe haul, link social.cloudless.gr/pricing for details"
     assert X._on_brand_copy(off_topic, None) is False
 
 
 def test_on_brand_copy_accepts_engineering_updates():
     """X dev-voice posts about real engineering wins carry topical terms."""
-    eng = ("Cut our session polling from 200s to 10ms — p95 latency fix "
-           "shipped via celery worker batching")
+    eng = "Cut our session polling from 200s to 10ms — p95 latency fix shipped via celery worker batching"
     assert X._on_brand_copy(eng, None) is True
 
 
 def test_on_brand_copy_on_topic_with_cta_passes():
-    on_topic = ("We automate your SMB social stack — cloud hosting, CRM "
-                "sync, AI agents.\n\nBook a free audit: https://cloudless.gr/contact")
+    on_topic = "We automate your SMB social stack — cloud hosting, CRM sync, AI agents.\n\nBook a free audit: https://cloudless.gr/contact"
     assert X._on_brand_copy(on_topic, None) is True
 
 
@@ -1147,10 +1140,7 @@ def test_on_brand_copy_generated_audit_cta_not_signal():
     place, so no pool-label tail exists to strip."""
     from app.services.monetization_executor import _on_brand_copy
 
-    off_topic = (
-        "@alo wardrobe sale — 70% off\n\n"
-        "Book a free audit: https://cloudless.gr/contact"
-    )
+    off_topic = "@alo wardrobe sale — 70% off\n\nBook a free audit: https://cloudless.gr/contact"
     assert _on_brand_copy(off_topic, None) is False
 
 
@@ -1160,10 +1150,13 @@ def test_on_brand_copy_ai_agents_is_strong_signal():
     skip the action. devin-review on #3220/#3223."""
     from app.services.monetization_executor import _on_brand_copy
 
-    assert _on_brand_copy(
-        "Here's how we stopped AI agents from booking the same meeting twice.",
-        None,
-    ) is True
+    assert (
+        _on_brand_copy(
+            "Here's how we stopped AI agents from booking the same meeting twice.",
+            None,
+        )
+        is True
+    )
     # bare 'ai'/'worker'-class lone hits still need corroboration
     assert _on_brand_copy("we have ai", None) is False
     assert _on_brand_copy("the factory worker strike continues", None) is False
@@ -1176,7 +1169,10 @@ def test_on_brand_copy_resource_link_tail_keeps_signal():
     checklist: https://cloudless.gr/...' must not be stripped)."""
     from app.services.monetization_executor import _on_brand_copy
 
-    assert _on_brand_copy(
-        "Kubernetes deployment checklist: https://cloudless.gr/resources/k8s",
-        None,
-    ) is True
+    assert (
+        _on_brand_copy(
+            "Kubernetes deployment checklist: https://cloudless.gr/resources/k8s",
+            None,
+        )
+        is True
+    )

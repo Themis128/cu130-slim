@@ -81,6 +81,7 @@ async def _refresh_linkedin_sessions_async() -> dict:
         "errors": 0,
     }
     from app.core.config import get_settings
+
     if not getattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", True):
         stats["skipped"] = "sidecar_disabled"
         return stats

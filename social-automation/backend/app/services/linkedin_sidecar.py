@@ -67,6 +67,7 @@ class LinkedInSidecarClient:
     @property
     def _client(self) -> httpx.AsyncClient:
         from app.core.config import get_settings
+
         if not get_settings().LINKEDIN_SIDECAR_ENABLED:
             raise LinkedInSidecarError(503, "LinkedIn sidecar disabled — API-only mode (LINKEDIN_SIDECAR_ENABLED=0)")
         container = httpx.URL(self.base_url).host or "linkedin-browser-sidecar"
