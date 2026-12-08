@@ -799,8 +799,10 @@ services:
     container_name: n8n-metrics
     restart: unless-stopped
     command: ["nginx", "-g", "daemon off;"]
+    ports:
+      - "9392:80"
     volumes:
-      - n8n-conf:/etc/nginx/conf.d
+      - ./nginx/n8n-metrics.conf:/etc/nginx/conf.d/n8n-metrics.conf:ro
     networks: [cu130-backend, default]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/metrics | head -1 || exit 1"]
