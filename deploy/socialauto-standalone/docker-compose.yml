@@ -42,6 +42,7 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    mem_limit: 1g
     networks:
       - default
       - cu130-backend
@@ -73,6 +74,7 @@ services:
       social-api:
         condition: service_healthy
     restart: unless-stopped
+    mem_limit: 512m
 
   social-worker-publishing:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
@@ -104,6 +106,7 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
+    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -140,6 +143,7 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
+    mem_limit: 1g
     networks:
       - default
       - cu130-backend
@@ -176,6 +180,7 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
+    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -218,6 +223,7 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
+    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -252,6 +258,7 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
+    mem_limit: 512m
     networks:
       - default
       - cu130-backend
@@ -288,6 +295,7 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
+    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -336,6 +344,7 @@ services:
     # blackout. 25m lets celery warm-shutdown finish in-flight reports.
     stop_grace_period: 25m
     restart: unless-stopped
+    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -370,6 +379,7 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
+    mem_limit: 256m
     networks:
       - default
       - cu130-backend
@@ -391,6 +401,7 @@ services:
     volumes:
       - facebook-browser-data:/data
     restart: unless-stopped
+    mem_limit: 1536m
 
   messenger-sidecar:
     image: cu130-slim-messenger-sidecar:latest
@@ -404,6 +415,7 @@ services:
       - default
       - cu130-backend
     restart: unless-stopped
+    mem_limit: 512m
 
 
   # Persistent logged-in TikTok browser session — the tiktok_reauth beat and
@@ -422,6 +434,7 @@ services:
     volumes:
       - tiktok-browser-data:/data
     restart: unless-stopped
+    mem_limit: 768m
 
   # Adhoc bridge for mastersheet_watch / synigoros_status / consent_healers —
   # isolated profile/cookies so sweeps on the shared browser-novnc can't
@@ -450,7 +463,7 @@ services:
       - adhoc_profile:/app/browser-profile
       - adhoc_cookies:/app/cookies
     restart: unless-stopped
-    mem_limit: 1536m
+    mem_limit: 1g
     memswap_limit: 4096m
     cpus: '1'
 
@@ -467,6 +480,7 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     restart: unless-stopped
+    mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
@@ -484,6 +498,7 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     restart: unless-stopped
+    mem_limit: 256m
     healthcheck:
       test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG"]
       interval: 10s
@@ -528,6 +543,7 @@ services:
               count: 1
               capabilities: [gpu]
     restart: unless-stopped
+    mem_limit: 4g
 
   # Supporting Services
   # n8n — kept in parity with the root docker-compose.yml service on purpose:
@@ -646,10 +662,10 @@ services:
       - ../../comfyui-workflows:/workflows:ro
     depends_on:
       - social-postgres
-    mem_limit: 768m
     memswap_limit: 2560m
     cpus: '3'
     restart: unless-stopped
+    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -680,10 +696,10 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
-    mem_limit: 512m
     memswap_limit: 1024m
     cpus: '2'
     restart: unless-stopped
+    mem_limit: 512m
 
   instagram-private-api:
     # Built locally: upstream :latest ships aiograpi 1.0.9 whose password
@@ -701,6 +717,7 @@ services:
     volumes:
       - instagram_sessions:/data
     restart: unless-stopped
+    mem_limit: 384m
 
   # Gateways
   # social-api-gateway removed: the dev-stack `cu130-slim` project's api-gateway
