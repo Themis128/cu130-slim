@@ -100,7 +100,7 @@ export default function LinkedInPage() {
   const [bestTimes, setBestTimes] = useState<Array<{ day: string; time: string; confidence: string }> | null>(null)
 
   const linkedinAccounts = useMemo(
-    () => (accounts?.accounts ?? []).filter((a: SocialAccount) => a.platform === 'linkedin'),
+    () => (accounts ?? []).filter((a: SocialAccount) => a.platform === 'linkedin'),
     [accounts]
   )
 
