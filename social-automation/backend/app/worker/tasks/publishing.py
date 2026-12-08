@@ -886,7 +886,7 @@ async def _process_publish_queue_async(
                     _item_deadline = 660.0
                 elif account.platform == "instagram":
                     _item_deadline = 300.0
-                elif account.platform == "linkedin":
+                elif account.platform in ("linkedin", "facebook"):
                     # Browser-sidecar posts do multi-step page automation
                     # (image upload + composer) — needs headroom over the
                     # 120s sidecar client timeout so transport failures
