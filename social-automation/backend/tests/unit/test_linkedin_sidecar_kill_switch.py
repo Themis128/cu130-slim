@@ -92,6 +92,20 @@ def test_warmup_sidecar_gate_skips_when_disabled(monkeypatch):
     assert why == "sidecar_disabled"
 
 
+def test_actor_skips_sidecar_lane_when_disabled(monkeypatch):
+    """linkedin_actor must honor the kill switch instead of DNS-failing."""
+    from types import SimpleNamespace
+
+    from app.core.config import get_settings
+    from app.services.engagement_actors import linkedin_actor
+    from app.worker._async import run_async
+
+    monkeypatch.setattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", False, raising=False)
+    action = SimpleNamespace(action="like", target_post_id="urn:li:activity:1", comment_draft=None)
+    out = run_async(linkedin_actor.act(action, None))
+    assert out == {"error": "sidecar_disabled", "skip": True}
+
+
 def test_newsletter_media_rejected_on_bridge_lane(monkeypatch):
     """Attachments would be silently stripped via the bridge — fail loudly."""
     from app.core.config import get_settings

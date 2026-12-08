@@ -202,6 +202,11 @@ async def act(action, db) -> dict:
             return api_res
         # api_res None → infra failure only; API refusals return early above
 
+    from app.core.config import get_settings
+
+    if not getattr(get_settings(), "LINKEDIN_SIDECAR_ENABLED", True):
+        return {"error": "sidecar_disabled", "skip": True}
+
     async with httpx.AsyncClient(base_url=SIDECAR, timeout=60) as c:
         h = await _health(c)
         if h.get("rate_limited"):

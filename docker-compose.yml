@@ -2140,6 +2140,55 @@ services:
   # profile picture, website, location, experience, education, skills,
   # and Company Page management (about, logo, cover, specialties).
   # Browser session is injected via POST /session with storage_state.
+  linkedin-browser-sidecar:
+    cpus: 1.0  # 2026-12-07: browser sidecars spin at 150%+ CPU when wedged - cap so they cant starve the VM (engine-death chain)
+    profiles: ["dev"]
+    build:
+      context: ./linkedin-browser-sidecar
+      dockerfile: Dockerfile
+    container_name: linkedin-browser-sidecar
+    init: true  # browser processes spawn zombies
+    networks:
+      - backend
+    environment:
+      - LINKEDIN_SIDECAR_PORT=9225
+      - TZ=Europe/Athens
+      # Session re-login via POST /login (2FA = SMS to account phone).
+      - LINKEDIN_EMAIL=${LINKEDIN_EMAIL:-}
+      - LINKEDIN_PASSWORD=${LINKEDIN_PASSWORD:-}
+      # LinkedIn blocks WARP egress (redirect loops / 429 on the browser
+      # fingerprint) — connect directly by default; set LINKEDIN_PROXY to opt in.
+      - LINKEDIN_PROXY=${LINKEDIN_PROXY:-}
+      - LINKEDIN_RATE_LIMIT_COOLDOWN_MS=${LINKEDIN_RATE_LIMIT_COOLDOWN_MS:-21600000}
+      # Ambiguous redirect loops get a shorter circuit (default 1h) — the
+      # sidecar only uses the full cooldown for confirmed 429s / dead sessions.
+      - LINKEDIN_REDIRECT_LOOP_COOLDOWN_MS=${LINKEDIN_REDIRECT_LOOP_COOLDOWN_MS:-3600000}
+      - LINKEDIN_DEBUG_CONSOLE=${LINKEDIN_DEBUG_CONSOLE:-0}
+      # Persistent Chrome profile on the /data volume — the sidecar mints
+      # and exercises li_at under ONE stable browser identity. Set =0 to
+      # revert to ephemeral storageState contexts (transplant-poisoned).
+      - LINKEDIN_PERSISTENT_PROFILE=${LINKEDIN_PERSISTENT_PROFILE:-1}
+      - LINKEDIN_USER_DATA_DIR=${LINKEDIN_USER_DATA_DIR:-/data/chrome-profile}
+    volumes:
+      - linkedin_browser_data:/data
+    depends_on:
+      - warp-proxy
+    healthcheck:
+      # node:22-slim ships no curl — probe /health with node itself.
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:9225/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    # 1536m/2560m/4096m all oom_killed the renderer on feed+editor —
+    # headed (xvfb) Chromium needs real headroom on LinkedIn's Ember app.
+    mem_limit: 2048m
+    memswap_limit: 8192m
+    # CPU cap — heaviest renderer in the stack (Ember app); observed 71% of
+    # a core, so 3 gives burst headroom without letting it starve siblings.
+    restart: unless-stopped
+    <<: *public-dns
+
   # ── LinkedIn MCP Server (read/search/messaging) ───────────────────────────
   # Complements the linkedin-browser-sidecar (which handles writes/posting).
   # Uses stickerdaniel/linkedin-mcp-server with streamable-http transport.
