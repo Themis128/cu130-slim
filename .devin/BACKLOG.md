@@ -7177,3 +7177,23 @@ landed. The PR was then closed unmerged; commits f8a2e195, 063b0d6a,
 63bc4f69 remain on the branch — the services→steps pattern is reusable
 if self-hosted runners are revived. Host-side runner `.env` DOCKER_HOST
 fix was separately landed per the earlier session note (#3251).
+
+## PR-sweep session note (2026-12-08 evening UTC — #3181 race + wave closeout)
+
+Sweep found #3181 (`feat/email-touch-crm-notes`) failing `test` +
+`integration-test` on stale fixtures: the PR's own `_is_audience_junk`
+gate drops RFC-2606 `example.com`, which two pre-existing `TestAudience`
+tests used. Verified the junk-send premise live on `social-postgres`
+(19 `email_recipients` rows to owner mailboxes + `probe@test.dev`,
+status=sent) and confirmed via serena memory that the cloudless.gr wave
+had no hidden review-thread gate (zero unresolved threads on
+#2581/2582/2584/2585 — BLOCKED was purely in-flight checks). Prepped the
+`example.com`→`realdomain.com` fixture fix (55/55 unit tests green
+locally + ruff clean), but a parallel lane merged #3181 at 03:33Z with a
+better `client.gr`-fixture version mid-work — the pushed duplicate
+branch was deleted, worktree pruned. cloudless.gr wave fully closed
+(#2576 included); cu130-slim tail is #3257 with auto-merge armed and all
+required checks green. Also verified `infrastructure`/`kubernetes` MCPs
+are healthy (their earlier "failing" probe readings were the
+stdin-EOF bug fixed by #3249, not real outages); they just aren't
+mounted in this session's server list.
