@@ -7141,3 +7141,19 @@ serializing them).
 ## PR-sweep session note (2026-12-08 late UTC)
 
 Continued sweep: PRs #3240/#3242/#3243/#3244 merged earlier; #3237 (self-hosted runners) still drains its serialized required queue — all required green except integration-test pending; intermittent failures this pass were pure infra (registry EOF, buildkitd goaway, shared-daemon lease, api.github.com connect timeout) — non-required. LinkedIn surface fix follow-up: `/content/linkedin` showed "No LinkedIn account connected" despite two active accounts — root cause was a response-shape bug (`accounts?.accounts` on an array from `useAccounts()` select) — fixed via #3253. Prisma Postgres MCP OAuth gate diagnosed: docker-toolkit authorize URLs omit `scope` (catalog declares none) and Prisma now hard-requires `workspace:admin`; patched URL issues a code, but the account itself needs one interactive Prisma login (no GitHub/Google session in reachable browsers) — tab parked on auth.prisma.io/login, standby listener on :8977 will complete storage once signed in.
+
+- 2026-12-08 publish-queue unblock: 3 posts stranded in `publishing` were
+  looping on `quality gate timed out after 600s` — every gate call cold-loads
+  `DMR_TEXT_MODEL`/`DMR_MODEL` (qwen3:8b, ~5.5GB, keep_alive 2m by design),
+  and the post-restart 43G-swap box cannot load it at all (`DMR runner load
+  failed`). Pointed `DMR_MODEL` + `DMR_TEXT_MODEL` at the pinned-warm
+  `hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M` in BOTH
+  `deploy/socialauto-standalone/.env` (the file compose `env_file` reads)
+  and repo `.env`; recreated meta/publishing/default workers + api.
+  Result: LinkedIn post published (urn:li:share:7536094811146219520), two
+  FB posts correctly suppressed by semantic media-QA. REVERT DMR_TEXT_MODEL
+  to `ai/qwen3:8b-q4_K_M` once RAM frees — long-form/schema quality wants
+  the thinking model; the 4B covers the latency-critical gate meanwhile.
+  Also archived 24 stale `failed` posts (E2E fixtures, prompt leak,
+  month-old render timeouts) and restarted a wedged facebook-browser-sidecar
+  (/health OK, browser endpoints hanging).
