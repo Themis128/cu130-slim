@@ -89,7 +89,11 @@ STANDBY = {
     # notion-remote excluded too.
     "sentry-remote": {"remote": "https://mcp.sentry.dev/mcp", "oauth": "sentry"},
     "stripe-remote": {"remote": "https://mcp.stripe.com", "oauth": "dd"},
-    "prisma-postgres": {"remote": "https://mcp.prisma.io/mcp", "oauth": "dd"},
+    # prisma-postgres OAuth is broken in the toolkit catalog (declares zero
+    # scopes -> invalid_scope; PAT secret rejected by mcp.prisma.io). Engaged
+    # direct with a DCR+PKCE token minted into the Devin store — same lane as
+    # the cloudflare remotes.
+    "prisma-postgres": {"remote": "https://mcp.prisma.io/mcp", "oauth": "prisma-postgres"},
 }
 CF_URLS = {
     "docs": "docs", "observability": "observability", "ai-gateway": "ai-gateway",
