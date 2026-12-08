@@ -44,6 +44,29 @@ Gotchas (learned the hard way):
   the Windows-side `docker.exe` spawn mid-boot. `ls /mnt/c` to verify; it
   self-recovers, then retry (wsl-fsbridge-ops has the heal procedure).
 
+## scripts/mcp_standby.py — engage any standby catalog server from WSL
+
+77 fleet-relevant catalog servers are on standby (dynamic-tools feature
+enabled → mcp-find/mcp-add/mcp-remove engage on demand). This driver calls
+them WITHOUT the gateway or secrets engine:
+
+```bash
+python3 mcp_standby.py list                    # readiness matrix (env gaps)
+python3 mcp_standby.py tools <server>          # its tool names
+python3 mcp_standby.py call <server> <tool> '<json-args>'
+```
+
+Images → `direct_server_mcp.connect()` (env injected from `.env` via the
+STANDBY map: slack/sentry/stripe/resend/mongodb/redis/notion/grafana/
+google-maps/gmail-mcp/linkedin/aws-pricing/github*/dockerhub/playwright/
+kubernetes/render + free ones). Remotes → built-in streamable-http client
+(docker-docs, all 15 cloudflare-*, linear, context7, notion-remote,
+sentry-remote, stripe-remote, prisma-postgres). Verified live 2026-12-08:
+docker-docs + github-official engage clean. Secrets for the gateway lane
+are auto-seeded by `~/scripts/mcp_seed_standby_secrets.sh` (called from
+mcp-toolkit-heal every 5min, `docker pass ls`-gated — `mcp secret ls`
+hangs on upstream resolver bug mcp-gateway#551).
+
 ## scripts/direct_server_mcp.py — secrets-engine bypass
 
 When Docker Desktop's secrets resolver is wedged (gateway tools hang,

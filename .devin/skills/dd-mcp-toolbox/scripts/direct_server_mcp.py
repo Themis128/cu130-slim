@@ -22,6 +22,24 @@ Key differences vs the gateway lane:
 import json, subprocess, threading, queue, time, os
 
 
+def _pick_docker_host():
+    """Adaptive engine endpoint — the dockersock-bridge only exists while the
+    Windows npipe is dead (mcp-toolkit-heal creates/removes it). Prefer the
+    live WSL socket, then the bridge, then npipe via DOCKER_HOST unset-ish."""
+    import socket as _s
+    for host in ("unix:///var/run/docker.sock", "tcp://localhost:2375"):
+        try:
+            if host.startswith("unix:"):
+                s = _s.socket(_s.AF_UNIX); s.settimeout(2)
+                s.connect("/var/run/docker.sock"); s.close()
+            else:
+                s = _s.create_connection(("127.0.0.1", 2375), 2); s.close()
+            return host
+        except OSError:
+            continue
+    return os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock")
+
+
 class DirectMcp:
     def __init__(self, image, env=None, args=None, docker_exe=None,
                  stderr_log="/tmp/direct_mcp_stderr.log"):
@@ -35,7 +53,7 @@ class DirectMcp:
         self.p = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=open(stderr_log, "w"), text=True, bufsize=1,
-            env=dict(os.environ, DOCKER_HOST="tcp://localhost:2375"))
+            env=dict(os.environ, DOCKER_HOST=_pick_docker_host()))
         self.q = queue.Queue()
         threading.Thread(target=self._reader, daemon=True).start()
         self._id = 0
@@ -87,6 +105,20 @@ class DirectMcp:
             self.p.kill()
         except Exception:
             pass
+
+
+def connect(image, env=None, args=None, timeout=60):
+    """Generic standby-engage: any catalog image → ready MCP session.
+    Tool names unprefixed; env holds the server's secret/config values."""
+    g = DirectMcp(image=image, env=env or {}, args=args or [])
+    r = g.rpc("initialize", {
+        "protocolVersion": "2024-11-05", "capabilities": {},
+        "clientInfo": {"name": "devin", "version": "1.0"}}, timeout=timeout)
+    if "result" not in r:
+        g.close()
+        raise RuntimeError(f"init failed: {json.dumps(r)[:300]}")
+    g.notify("notifications/initialized")
+    return g
 
 
 def connect_github(pat, timeout=60):
