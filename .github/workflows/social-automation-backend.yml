@@ -102,12 +102,10 @@ jobs:
         with:
           fetch-depth: 0   # diff-coverage step needs the merge base
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
+      # No setup-python: the job container IS python:3.11-bookworm, and the
+      # self-hosted toolcache's cached interpreter breaks inside containers
+      # (spawn pip ENOENT — host-installed toolcache binaries aren't
+      # container-safe).
       - name: Cache Python dependencies
         uses: actions/cache@v6
         with:
