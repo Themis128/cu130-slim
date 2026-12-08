@@ -72,6 +72,9 @@ def main():
         "code_challenge": challenge, "code_challenge_method": "S256",
         "resource": resource,
     }
+    scopes = meta.get("scopes_supported") or []
+    if scopes:
+        params["scope"] = " ".join(scopes)  # prisma AS rejects missing scope
     auth_url = f"{meta['authorization_endpoint']}?{urllib.parse.urlencode(params)}"
     print(f"AUTHORIZE_URL={auth_url}", flush=True)
 
