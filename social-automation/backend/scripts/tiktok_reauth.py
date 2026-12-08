@@ -391,7 +391,7 @@ def main() -> int:
         return 3
     sid = _norm_username(ident.get("username") or "")
     print(f"sidecar logged in as @{sid} (uid {ident.get('user_id')})")
-    if want and sid not in want:
+    if len(targets) > 1 and want and sid not in want:
         print(
             f"WRONG ACCOUNT: sidecar session @{sid} != target "
             f"{sorted(want)} — flow would refresh the wrong row; "
