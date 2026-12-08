@@ -976,29 +976,6 @@ async def generate_image(request: GenerateImageRequest, team_id: TeamId, current
             source="ai-generated",
         )
 
-    # Auto-save successful generation as a reusable workflow template
-    if asset and team:
-        try:
-            await _save_generation_template(
-                db=db,
-                team=team,
-                user=current_user,
-                name=f"Image: {request.prompt[:60]}",
-                category="image",
-                prompt_template=request.prompt,
-                settings={
-                    "type": "image",
-                    "provider": provider_name,
-                    "model": request.model or CF_TXT2IMG_FREE,
-                    "steps": request.steps,
-                    "negative_prompt": request.negative_prompt,
-                    "cfg_scale": request.cfg_scale,
-                    "seed": request.seed,
-                },
-                tags=["image", "auto-saved"],
-            )
-        except Exception:
-            pass
 
     # ── Media quality pipeline: spellcheck + NLP + SEO on associated text.
     # Image bytes are never touched; only prompt/caption/alt_text/tags.
@@ -2874,29 +2851,6 @@ async def generate_carousel_pipeline(
         sofia_score=sofia_score,
     )
 
-    # Auto-save successful generation as a reusable workflow template
-    if media_ids and team:
-        try:
-            await _save_generation_template(
-                db=db,
-                team=team,
-                user=current_user,
-                name=f"Carousel: {request.topic[:60]}",
-                category="carousel",
-                prompt_template=request.topic,
-                settings={
-                    "type": "carousel",
-                    "platform": request.platform,
-                    "num_slides": request.num_slides,
-                    "tone": request.tone,
-                    "text_model": request.text_model,
-                    "txt2img_model": request.txt2img_model,
-                    "slide_count": len(slide_results),
-                },
-                tags=["carousel", "auto-saved", request.platform],
-            )
-        except Exception:
-            pass
 
     return pipeline_response
 
@@ -2950,27 +2904,6 @@ async def run_carousel_and_publish(
         custom_hashtags=request.custom_hashtags,
     )
 
-    # Auto-save successful run as a reusable workflow template
-    try:
-        await _save_generation_template(
-            db=db,
-            team=team,
-            user=current_user,
-            name=f"Carousel: {request.topic[:60]}",
-            category="carousel",
-            prompt_template=request.topic,
-            settings={
-                "type": "carousel",
-                "platform": "linkedin",
-                "num_slides": request.num_slides,
-                "tone": request.tone,
-                "text_model": request.text_model,
-                "txt2img_model": request.txt2img_model,
-            },
-            tags=["carousel", "auto-saved"],
-        )
-    except Exception:
-        pass  # never fail the main response
 
     return result
 
