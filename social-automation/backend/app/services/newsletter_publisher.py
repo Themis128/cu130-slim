@@ -119,7 +119,7 @@ async def publish_with_fallback(
 MEDIA_SPEC_KEY = "_media"
 
 
-async def _ensure_sidecar_ready(client: LinkedInSidecarClient, attempts: int = 6, delay: float = 20.0) -> None:
+async def _ensure_sidecar_ready(client: LinkedInSidecarClient, attempts: int = 2, delay: float = 15.0) -> None:
     """Best-effort warm-up before the long publish call.
 
     A just-woken sidecar takes ~1-2 min to launch Chromium and load the
@@ -128,14 +128,22 @@ async def _ensure_sidecar_ready(client: LinkedInSidecarClient, attempts: int = 6
     ``check_session`` is the only endpoint that forces ``ensureBrowser`` +
     a real feed navigation, so poll it until ``logged_in`` or the budget
     runs out — then publish anyway and let the normal fallback decide.
+
+    Fingerprint budget: every ``check_session`` is a real LinkedIn
+    navigation, and under a behavioral throttle each failed probe re-heats
+    the flag. Throttle signatures (HTTP error statuses, redirect loops,
+    circuit-open) therefore stop the loop immediately — quiet time is the
+    only decay path, and the publish call validates the session itself.
     """
+    throttle_markers = ("ERR_HTTP_RESPONSE_CODE", "redirect", "circuit", "ERR_TOO_MANY_REDIRECTS")
     for _ in range(attempts):
         try:
             session = await client.check_session()
             if session.get("logged_in"):
                 return
-        except Exception:  # noqa: BLE001 — warm-up is best-effort, never block publish
-            pass
+        except Exception as exc:  # noqa: BLE001 — warm-up is best-effort, never block publish
+            if any(m in str(exc) for m in throttle_markers):
+                return
         await asyncio.sleep(delay)
 
 
