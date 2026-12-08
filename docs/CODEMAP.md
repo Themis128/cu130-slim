@@ -49,7 +49,7 @@ Public lead capture (`POST /api/v1/leads/public`, playbook funnel) is NOT a bypa
 | cloudflared | — | named tunnel `social-cloudless` → social.cloudless.gr (social.* only since the 2026-10-05 tunnel split) |
 | browser-novnc | 9223 (bridge), 6080 (noVNC), 5900 (VNC) | shared Chromium for DM/profile ops |
 | tiktok-browser-sidecar | 9224 | TikTok browser session |
-| linkedin-browser-sidecar | 9225 | LinkedIn browser session |
+| ~~linkedin-browser-sidecar~~ | ~~9225~~ | RETIRED 2026-12-08 — excised from compose (#3248); volume preserved; superseded by phone-ADB invite lane + API lanes |
 | facebook-browser-sidecar | 9226 | Facebook browser session |
 | messenger-sidecar | 9230 | personal Messenger browser |
 | instagram-private-api | 8011 | aiograpi REST wrapper (mobile private API) |

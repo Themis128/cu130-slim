@@ -104,8 +104,8 @@ the sleeper manages it.
   background. API verbs and non-HTTP protocols block through the wake
   and get the real response; on wake failure HTTP clients get JSON 503.
 - **Wake groups**: `warp-proxy` is woken before
-  `linkedin-browser-sidecar` and `instagram-private-api` (their traffic
-  needs the residential IP).
+  `instagram-private-api` (its traffic
+  needs the residential IP). `linkedin-browser-sidecar` was retired 2026-12-08 (#3248).
 
 ## Compose rules (do not regress)
 

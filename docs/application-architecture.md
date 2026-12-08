@@ -2158,7 +2158,7 @@ SocialAuto secret store** — never by hand-editing `.env` files:
 | `INSTAGRAM_CLIENT_ID/SECRET` | Instagram |
 | `LINKEDIN_CLIENT_ID/SECRET` | LinkedIn |
 | `LINKEDIN_EXTRA_SCOPES` | Extra OAuth scopes appended to the canonical list (currently `r_ads r_ads_reporting`). Never add `r_member_postAnalytics` here — it lives on the dedicated analytics app |
-| `LINKEDIN_EMAIL/PASSWORD` | LinkedIn sidecar credential login (compose → linkedin-browser-sidecar; used by session healer for native re-login + app-push 2FA) |
+| `LINKEDIN_EMAIL/PASSWORD` | RETIRED with the sidecar 2026-12-08 (#3248) — was the linkedin-browser-sidecar credential login; no consumer remains |
 | `TWITTER_CLIENT_ID/SECRET` | Twitter/X |
 | `X_WEB_FALLBACK_ENABLED`, `X_WEB_AUTH_TOKEN`, `X_WEB_CT0` (+ optional `X_WEB_COOKIES_JSON`, limits) | Twitter/X free web fallback |
 | `TIKTOK_CLIENT_KEY/SECRET` | TikTok |
@@ -2276,7 +2276,7 @@ LAN; public traffic arrives only via the Cloudflare Tunnel.
 | 9100/9101 | minio | S3 storage |
 | 9223 | browser-novnc | CDP bridge |
 | 9224 | tiktok-browser-sidecar | TikTok (standalone project owns it; root copy behind profile `root-tiktok-sidecar`) |
-| 9225 | linkedin-browser-sidecar | LinkedIn |
+| 9225 | ~~linkedin-browser-sidecar~~ | RETIRED 2026-12-08 (#3248) — service excised from both compose files; healer lanes bypass profile gating by naming services directly, so excision was the only durable retirement |
 | 9226 | facebook-browser-sidecar | Facebook |
 | 9227 | linkedin-mcp-server | LinkedIn MCP |
 | 9228/9229 | airbyte-mcp-server | Airbyte MCP |
@@ -2432,7 +2432,7 @@ Pending LinkedIn-side approvals (both requests submitted 2026-11-16, Microsoft V
 
 OAuth model: LinkedIn grants REPLACE the scope set on every consent (never union) — the authorize URL must carry the full intended union. Tokens are 60-day member tokens; programmatic refresh is partner-only, so re-auth = re-run the authorize URL. Scope rejections come in two classes: authorize-load (probe-able) and consent-submit (only visible after clicking Allow — `li_consent_trim.py` strips them iteratively). Current live token on account `8f406a9d-…` carries all 16 grantable scopes (verified via /v2/userinfo + organizationAcls 200).
 
-Sidecar: `linkedin-browser-sidecar` :9225 (`/debug/navigate|eval|click|type`, `POST /session` storage-state, `POST /login` with `LINKEDIN_EMAIL/PASSWORD` env — currently unset). `has_session` reflects a stored profile, not live validity — a dead session presents as ERR_TOO_MANY_REDIRECTS on any linkedin.com nav. `li_at` is fingerprint-bound: cookie injection from Edge does not rehydrate the sidecar.
+Sidecar: RETIRED 2026-12-08 (#3248) — `linkedin-browser-sidecar` excised from both compose files after host healers (`social-stack-watchdog.sh::compose_up_for_container`, `docker-recovery.sh`) proved they bypass profile gating by invoking `compose up -d <svc>` by name. Memory cost was ~800MB RSS against a fingerprint-poisoned session; invites moved to the phone-ADB lane (`li_phone_invites`, daily 11:15), newsletters/articles have no LinkedIn API lane at any tier. Volume preserved — re-enable by reverting #3248 + `compose up -d linkedin-browser-sidecar`. Companion k3s cronjob `li-scout-heal` (socialauto-ops) suspended the same day. Historical note: `li_at` is fingerprint-bound — cookie injection from Edge never rehydrated the sidecar.
 
 Mail lanes: `MAIL_OUTBOUND_URL` + `MAIL_OUTBOUND_TOKEN` (Cloudflare worker) is the working sender — POST `{to,subject,text,from,category}` with Bearer auth; valid categories are `audit-confirm|nurture|quiet-lead|loa-delivery|playbook|ops-alert`; plain-Python UAs are WAF-blocked (use a browser UA). `SMTP_*` in `.env` is stale (535) — system email through that provider fails.
 
