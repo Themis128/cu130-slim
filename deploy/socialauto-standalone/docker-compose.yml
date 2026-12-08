@@ -63,6 +63,12 @@ services:
   social-frontend:
     image: ghcr.io/themis128/cu130-slim:social-frontend-latest
     mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8083/ || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-frontend
     ports:
@@ -79,6 +85,12 @@ services:
   social-worker-publishing:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-worker-publishing
     command: celery -A app.worker.celery_app worker -Q publishing --loglevel=info --concurrency=3 --max-tasks-per-child=200 --hostname=publishing@%h
@@ -114,6 +126,12 @@ services:
   social-worker-media:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-worker-media
     volumes:
@@ -151,6 +169,12 @@ services:
   social-worker-media-fast:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-worker-media-fast
     volumes:
@@ -189,6 +213,12 @@ services:
   social-worker-default:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-worker-default
     command: celery -A app.worker.celery_app worker -Q default,celery --loglevel=info --concurrency=2 --max-tasks-per-child=200 --hostname=default@%h
@@ -231,6 +261,12 @@ services:
   social-worker-messenger:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-worker-messenger
     command: celery -A app.worker.celery_app worker -Q messenger --loglevel=info --concurrency=2 --max-tasks-per-child=50 --hostname=messenger@%h
@@ -268,6 +304,12 @@ services:
     # Meta-only tasks). Without this service Meta publishes queue forever.
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-worker-meta
     command: celery -A app.worker.celery_app worker -Q meta --loglevel=info --concurrency=2 --max-tasks-per-child=200 --hostname=meta@%h
@@ -308,6 +350,12 @@ services:
     # hours; deploy recreates then tombstoned the runs).
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-worker-reports
     command: celery -A app.worker.celery_app worker -Q reports --loglevel=info --concurrency=2 --max-tasks-per-child=50 --hostname=reports@%h
@@ -352,6 +400,12 @@ services:
   celery-beat:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: celery-beat
     command: celery -A app.worker.celery_app beat --loglevel=info --scheduler=celery.beat:PersistentScheduler
@@ -406,6 +460,12 @@ services:
   messenger-sidecar:
     image: cu130-slim-messenger-sidecar:latest
     mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f node >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: messenger-sidecar
     ports:
@@ -424,6 +484,12 @@ services:
   tiktok-browser-sidecar:
     image: cu130-slim-tiktok-browser-sidecar:latest
     mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f node >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: tiktok-browser-sidecar
     init: true
@@ -509,6 +575,12 @@ services:
   social-media-comfyui-gpu:
     image: ghcr.io/themis128/cu130-slim:comfyui-latest
     mem_limit: 4g
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8188/ || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     pull_policy: never
     container_name: social-media-comfyui-gpu
     init: true
@@ -728,6 +800,12 @@ services:
   social-metrics:
     image: nginx:1.27-alpine
     mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8000/ || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     container_name: social-metrics
     ports:
       - "0.0.0.0:9390:80"
