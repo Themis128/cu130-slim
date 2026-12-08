@@ -89,6 +89,27 @@ _EVAL_CAPTCHA = """(() => {
   return out;
 })()"""
 
+# Maps the bridge login surface in one evaluate: reCAPTCHA state, the
+# remembered-profile chooser, and whether the credential form is visible.
+_EVAL_LOGIN_SURFACE = """(() => {
+  const out = {checkbox: null, challenge: false, chooser: false, credentialForm: false,
+    url: location.href, title: document.title};
+  document.querySelectorAll('iframe').forEach(f => {
+    const r = f.getBoundingClientRect();
+    const src = f.src || '';
+    if (src.indexOf('recaptcha') >= 0 && src.indexOf('anchor') >= 0 && r.width > 100)
+      out.checkbox = {x: r.x + 28, y: r.y + r.height / 2};
+    if (src.indexOf('bframe') >= 0 && r.width > 200 && r.height > 200)
+      out.challenge = true;
+  });
+  const text = (document.body && document.body.innerText || '').slice(0, 4000);
+  out.chooser = /welcome back|sign in using another account|choose an account|use another account/i.test(text);
+  out.credentialForm = !!document.querySelector(
+    'input#password, input[name="session_password"], input[type="password"], input[autocomplete~="current-password" i]'
+  );
+  return out;
+})()"""
+
 # Only LinkedIn session cookies — a full context cookie dump crashes the
 # sidecar's Storage.setCookies ("Invalid cookie fields").
 LI_COOKIES = {
@@ -237,38 +258,66 @@ def _bridge_logged_in() -> bool:
         "li_at" in (st.get("cookies_found") or [])
 
 
-def _bridge_relogin() -> bool:
+def _bridge_relogin(creds: tuple | None = None) -> bool:
     """Drive the bridge's LinkedIn login gate unattended.
 
-    The trusted persistent profile passes reCAPTCHA "I'm not a robot" with a
-    single checkbox mouse-click — no image challenge, no credentials. An
-    escalated bframe (image grid) is a human gate: we stop and return False.
+    The trusted persistent profile usually passes reCAPTCHA "I'm not a robot"
+    with a single checkbox mouse-click. The remembered-profile chooser is a
+    separate wall: click "Sign in using another account", then submit the
+    stored credentials once. An escalated image challenge is a human gate.
     """
     st = _req(f"{BRIDGE_URL}/session/status", timeout=20)
     if st.get("platform") != "linkedin" or st.get("status") != "waiting":
         _req(f"{BRIDGE_URL}/session/start",
              data={"platform": "linkedin"}, timeout=60)
-    # ~145s: page settle, captcha render, post-click nav — a just-restarted
-    # bridge browser needs well over the old 80s window to reach the gate
-    # (observed 2026-12-07: fresh bridge boot -> "no usable session" at ~80s)
+
+    creds_attempted = False
+    # ~145s: page settle, chooser click, captcha render, credential submit,
+    # and post-submit navigation on a just-restarted bridge browser.
     for _ in range(18):
         time.sleep(8)
         if _bridge_logged_in():
             return True
         try:
             res = _req(f"{BRIDGE_URL}/session/evaluate",
-                       data={"expression": _EVAL_CAPTCHA}, timeout=30)
+                       data={"expression": _EVAL_LOGIN_SURFACE}, timeout=30)
         except Exception:
             continue
-        cap = res.get("result") or {}
-        if cap.get("challenge"):
+        surface = res.get("result") or {}
+        if surface.get("challenge"):
             print("bridge re-login hit an image challenge — human gate",
                   flush=True)
             return False
-        box = cap.get("checkbox")
+        if surface.get("chooser"):
+            try:
+                _req(f"{BRIDGE_URL}/session/click", data={
+                    "selector": 'a, button, [role="button"]',
+                    "text": "Sign in using another account",
+                }, timeout=30)
+                continue
+            except Exception:
+                pass
+        box = surface.get("checkbox")
         if box:
-            _req(f"{BRIDGE_URL}/session/mouse-click",
-                 data={"x": box["x"], "y": box["y"]}, timeout=30)
+            try:
+                _req(f"{BRIDGE_URL}/session/mouse-click",
+                     data={"x": box["x"], "y": box["y"]}, timeout=30)
+            except Exception:
+                pass
+        if creds and surface.get("credentialForm") and not creds_attempted:
+            email, pwd = creds
+            try:
+                out = _req(f"{BRIDGE_URL}/session/login", data={
+                    "username": email, "password": pwd,
+                }, timeout=90)
+                creds_attempted = True
+                print("bridge credential submit: "
+                      f"{out.get('status') or out.get('message') or 'submitted'}",
+                      flush=True)
+            except Exception as e:
+                creds_attempted = True
+                print(f"bridge credential submit failed: {str(e)[:120]}",
+                      flush=True)
     return _bridge_logged_in()
 
 
@@ -364,7 +413,7 @@ def heal() -> int:
                     # the trusted-profile reCAPTCHA checkbox.
                     print("bridge has no li_at — driving bridge re-login",
                           flush=True)
-                    if _bridge_relogin():
+                    if _bridge_relogin(creds):
                         _save_state({**_load_state(),
                                      "last_mint": time.time(),
                                      "purge_alerted": False})

@@ -201,6 +201,7 @@ def main() -> int:
         return 2
     out = sql(
         "UPDATE newsletter_issues SET status='queued', scheduled_for=now(), "
+        "attempts=0, claimed_at=NULL, "
         f"last_error='' WHERE slug='{args.issue}' OR id::text='{args.issue}' "
         "RETURNING status"
     )

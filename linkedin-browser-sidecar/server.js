@@ -537,6 +537,30 @@ function isBlankDocument() {
   return false;
 }
 
+/** True when the current page is a LinkedIn throttle/error shell. */
+async function isThrottledPage() {
+  try {
+    if (isBlankDocument()) return true;
+    const text = await page
+      .evaluate(() =>
+        document.body ? document.body.innerText.slice(0, 2000) : "",
+      )
+      .catch(() => "");
+    return /HTTP ERROR 429|too many requests|unusual activity|try again later/i.test(
+      text || "",
+    );
+  } catch (_) {
+    return false;
+  }
+}
+
+/** Open the rate-limit circuit and throw the standard circuit-open error. */
+async function assertNotThrottled(action) {
+  if (!(await isThrottledPage())) return;
+  tripRateLimit("publish_page_throttled", RATE_LIMIT_REDIRECT_LOOP_COOLDOWN_MS);
+  assertNotRateLimited(action);
+}
+
 /**
  * Navigate with redirect-loop recovery and HTTP status awareness.
  * Throws on 429 / blank documents so callers do not treat rate-limits as login.
@@ -643,6 +667,21 @@ async function navigate(url, timeout = 60000) {
           });
           await page.waitForTimeout(1000);
           continue;
+        }
+        if (
+          err.message &&
+          err.message.includes("ERR_HTTP_RESPONSE_CODE_FAILURE")
+        ) {
+          // Chrome surfaces LinkedIn HTTP error statuses (429/403 shells)
+          // as ERR_HTTP_RESPONSE_CODE_FAILURE with no response object, so
+          // the status checks above never see them. Treat as a throttle and
+          // open the circuit so queued work self-schedules past the cooldown
+          // instead of burning attempts on fast rejects.
+          tripRateLimit(
+            "navigation_http_error",
+            RATE_LIMIT_REDIRECT_LOOP_COOLDOWN_MS,
+          );
+          assertNotRateLimited(`navigate ${url}`);
         }
         throw err;
       }
@@ -1303,9 +1342,34 @@ async function handleLogin(req, res) {
       'button[type="submit"], button:has-text("Sign in"), button:has-text("Σύνδεση"), button:has-text("Anmelden"), button:has-text("Connexion")',
     );
     const submitCount = await submitBtns.count();
-    const submitBtn =
-      submitCount >= 2 ? submitBtns.nth(submitCount - 1) : submitBtns.first();
-    if (submitCount > 0) {
+    let submitBtn = null;
+    const exactSubmitTexts = new Set([
+      "sign in",
+      "σύνδεση",
+      "anmelden",
+      "connexion",
+    ]);
+    for (let i = 0; i < submitCount; i++) {
+      const candidate = submitBtns.nth(i);
+      if (!(await candidate.isVisible().catch(() => false))) continue;
+      const label = ((await candidate.innerText().catch(() => "")) || "")
+        .trim()
+        .toLowerCase();
+      if (exactSubmitTexts.has(label)) {
+        submitBtn = candidate;
+        break;
+      }
+    }
+    if (!submitBtn) {
+      for (let i = submitCount - 1; i >= 0; i--) {
+        const candidate = submitBtns.nth(i);
+        if (await candidate.isVisible().catch(() => false)) {
+          submitBtn = candidate;
+          break;
+        }
+      }
+    }
+    if (submitBtn) {
       try {
         await submitBtn.click({ timeout: 5000 });
       } catch (_) {
@@ -1425,6 +1489,54 @@ let pendingLogin = false;
 const PIN_SELECTOR =
   'input#pin, input[name="pin"], input[autocomplete="one-time-code"], input[inputmode="numeric"]';
 
+// Modern LinkedIn login inputs can be React-rendered without stable name
+// attributes. Keep the semantic fallbacks aligned with the current public
+// automation implementations instead of relying only on input[type=email].
+const LOGIN_EMAIL_SELECTOR = [
+  'input#username',
+  'input[name="session_key"]:not([type="hidden"])',
+  'input[autocomplete~="username" i]',
+  'input[inputmode="email" i]',
+  'input[type="email"]',
+  'input[aria-label*="email" i]',
+  'input[aria-label*="phone" i]',
+  'input[placeholder*="email" i]',
+  'input[placeholder*="phone" i]',
+].join(', ');
+const LOGIN_PASSWORD_SELECTOR = [
+  'input#password',
+  'input[name="session_password"]:not([type="hidden"])',
+  'input[type="password"]',
+  'input[autocomplete~="current-password" i]',
+  'input[aria-label*="password" i]',
+  'input[placeholder*="password" i]',
+].join(', ');
+
+async function loginPageRememberedProfile() {
+  // LinkedIn's persistent profile can render a "Welcome back" account
+  // chooser before the credential form. The old filler then typed into
+  // hidden/zero-size inputs and reported a generic failure. Move through
+  // the chooser explicitly to the credential form.
+  try {
+    const text = (await page.locator('body').innerText()).slice(0, 4000);
+    if (!/welcome back|sign in using another account|choose an account|use another account/i.test(text)) {
+      return false;
+    }
+    const other = page
+      .locator(
+        'a:has-text("Sign in using another account"), button:has-text("Sign in using another account"), [role="button"]:has-text("Sign in using another account"), a:has-text("use another account"), button:has-text("use another account"), a:has-text("Other account"), button:has-text("Other account")',
+      )
+      .first();
+    if ((await other.count()) > 0) {
+      await other.click({ timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(2500);
+      await dismissDialogs().catch(() => {});
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 async function loginPagePinVisible() {
   try {
     const loc = page.locator(PIN_SELECTOR);
@@ -1444,7 +1556,7 @@ async function loginPageDeviceApproval() {
   try {
     const text = (await page.locator("body").innerText()).slice(0, 4000);
     const isApproval =
-      /check (the |your )?linkedin app|sent a notification|tap yes|approve.{0,20}(sign.?in|login)|εφαρμογ.{0,15}linkedin|ειδοποίηση/i.test(
+      /quick security check|check (the |your )?linkedin app|sent a notification|tap yes|approve.{0,20}(sign.?in|login)|γρήγορος έλεγχος ασφαλείας|εφαρμογ.{0,15}linkedin|ειδοποιήσ/i.test(
         text,
       );
     if (!isApproval) return false;
@@ -1606,11 +1718,19 @@ async function handleLoginStart(req, res) {
     });
     await settle();
     await dismissDialogs();
+    for (let i = 0; i < 3; i++) {
+      if (!(await loginPageRememberedProfile())) break;
+    }
 
-    const emailInputs = page.locator('input[type="email"]');
+    const emailInputs = page.locator(LOGIN_EMAIL_SELECTOR);
     const emailCount = await emailInputs.count();
-    const emailInput =
-      emailCount >= 2 ? emailInputs.nth(1) : emailInputs.first();
+    let emailInput = emailInputs.first();
+    for (let i = 0; i < emailCount; i++) {
+      if (await emailInputs.nth(i).isVisible().catch(() => false)) {
+        emailInput = emailInputs.nth(i);
+        break;
+      }
+    }
     if (emailCount === 0) {
       return res
         .status(404)
@@ -1618,9 +1738,15 @@ async function handleLoginStart(req, res) {
     }
     await emailInput.click({ timeout: 5000 });
     await emailInput.fill(username, { timeout: 5000 });
-    const passInputs = page.locator('input[type="password"]');
+    const passInputs = page.locator(LOGIN_PASSWORD_SELECTOR);
     const passCount = await passInputs.count();
-    const passInput = passCount >= 2 ? passInputs.nth(1) : passInputs.first();
+    let passInput = passInputs.first();
+    for (let i = 0; i < passCount; i++) {
+      if (await passInputs.nth(i).isVisible().catch(() => false)) {
+        passInput = passInputs.nth(i);
+        break;
+      }
+    }
     if (passCount === 0) {
       return res.status(404).json({
         error: "Could not find password input on LinkedIn login page",
@@ -1689,6 +1815,17 @@ async function handleLoginStart(req, res) {
 
     // Final classification for the caller.
     const url = page.url();
+    if (await loginPageDeviceApproval()) {
+      pendingLogin = false;
+      await closeBrowser().catch(() => {});
+      return res.json({
+        status: "ok",
+        stage: "device_approval",
+        logged_in: false,
+        message: "LinkedIn sign-in approval required on a signed-in mobile device — human gate",
+        url,
+      });
+    }
     // Checkpoint/captcha walls aren't credential failures — report them as
     // their own stage so heal lanes log a human gate instead of a generic
     // "login failed" (observed 2026-12-07: stage=failed masked the wall).
@@ -4394,6 +4531,7 @@ async function handleNewsletterPublish(body) {
   // auto-linkedin does the same: feed session-check → article/new.
   await navigate("https://www.linkedin.com/feed/");
   step("feed-loaded");
+  await assertNotThrottled("newsletter feed");
 
   if (!isLinkedInPageUrl(page.url()) || page.url().includes("/login")) {
     throw new Error("Not logged in — session expired");
@@ -4950,6 +5088,7 @@ async function handleNewsletterPublish(body) {
   await page.waitForNavigation({ timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(4000);
   step("review-page");
+  await assertNotThrottled("newsletter review page");
 
   // The review surface shows the companion feed-post field, a schedule
   // clock, and the final Publish/Schedule button.
@@ -5029,6 +5168,7 @@ async function handleNewsletterPublish(body) {
     { timeout: 10000 },
   );
   if (!confirmBtn) {
+    await assertNotThrottled("newsletter publish confirm");
     const shot = await page.screenshot({ type: "png" }).catch(() => null);
     const shotPath = shot
       ? saveDebugScreenshot(shot, "article-publish-dead")
