@@ -1950,26 +1950,6 @@ services:
     cpus: '1'
     restart: unless-stopped
 
-  # Local LLM serving — solid DMR alternative. `OLLAMA_URL=http://host.docker.internal:12435`
-  # is already in .env; OpenAI-compatible at /v1. Persistent model serving —
-  # no lazy-load engine-swap flakiness (the DMR failure mode).
-  ollama:
-    image: ollama/ollama:latest
-    container_name: ollama
-    restart: unless-stopped
-    networks:
-      - backend
-    volumes:
-      - ollama_models:/root/.ollama
-    healthcheck:
-      test: ["CMD", "ollama", "list"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 60s
-    mem_limit: 6g
-    cpus: '4'
-
   # ── Browser + noVNC container (visual browser for social logins) ─────────
   # Provides a headed Chromium browser accessible via web browser (noVNC)
   # and an HTTP bridge API for the SocialAuto backend to start sessions,
@@ -2706,6 +2686,7 @@ services:
       dockerfile: Dockerfile
     container_name: promtail
     restart: unless-stopped
+    mem_limit: 128m
     environment:
       # Must resolve to the same Loki the worker's LOKI_URL reads —
       # ingestion and query sides share one deployment.
@@ -2736,6 +2717,7 @@ services:
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     restart: unless-stopped
+    mem_limit: 128m
     environment:
       - CONTAINERS=1
       - INFO=1
@@ -2795,6 +2777,7 @@ services:
       retries: 3
       start_period: 20s
     restart: unless-stopped
+    mem_limit: 256m
 
   # ── social-sidecar-base — shared base image for the python sidecars
   # (messenger-sidecar, env-manager-backend, browser-novnc). build-only
@@ -2817,6 +2800,7 @@ services:
     image: willfarrell/autoheal:latest@sha256:cfd35baa26927f2dd56a0cd185425bb7aba2eb116e439f3ee383538355534542
     container_name: autoheal
     restart: unless-stopped
+    mem_limit: 128m
     environment:
       - AUTOHEAL_CONTAINER_LABEL=autoheal
       - AUTOHEAL_INTERVAL=30
@@ -2948,6 +2932,7 @@ services:
     labels:
       - autoheal=true  # opt-in: stale docker.sock bind mount -> unhealthy -> autoheal restarts
     restart: unless-stopped
+    mem_limit: 256m
     networks: []
     environment:
       - COMPOSE_PROJECT_DIR  # host compose dir — bind sources resolve identically inside the helper
@@ -3013,7 +2998,6 @@ services:
 
 volumes:
   continuwuity_data: null
-  ollama_models:
   chroma_data: null
   portainer_data: null
   postgres_data: null
