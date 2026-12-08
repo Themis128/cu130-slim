@@ -67,43 +67,56 @@ jobs:
     if: (needs.changes.outputs.backend == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     timeout-minutes: 30
     runs-on: [self-hosted, Linux, X64, cu130-slim]
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:16-alpine
-        env:
-          POSTGRES_USER: test
-          POSTGRES_PASSWORD: test
-          POSTGRES_DB: social_test
-        ports:
-          - "5432"
-        options: >-
-          --health-cmd="pg_isready -U test"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-      redis:
-        image: mirror.gcr.io/library/redis:7-alpine
-        ports:
-          - "6379"
-        options: >-
-          --health-cmd="redis-cli ping"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
 
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # diff-coverage step needs the merge base
 
-      - name: Resolve CI service ports
+      # No `services:` block on purpose: service-container provisioning uses
+      # the runner's baked DOCKER_HOST (dead user-scope socket), which no
+      # workflow env can override. Start the containers in a step instead and
+      # pick a live socket (shared system engine first).
+      - name: Start CI services (postgres + redis)
         run: |
+          chosen=""
+          for sock in "unix:///var/run/docker.sock" "unix:///run/user/$(id -u)/docker.sock" "$DOCKER_HOST"; do
+            [ -n "$sock" ] || continue
+            if DOCKER_HOST="$sock" docker version >/dev/null 2>&1; then
+              chosen="$sock"
+              break
+            fi
+          done
+          [ -n "$chosen" ] || { echo "No reachable Docker daemon" >&2; exit 1; }
+          echo "DOCKER_HOST=$chosen" >> "$GITHUB_ENV"
+          pg="ci-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          rd="ci-redis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker rm -f "$pg" "$rd" >/dev/null 2>&1 || true
           # Dynamic host ports: production Postgres/Redis already bind
           # 5432/6379 on this runner's shared Docker engine.
-          echo "PG_PORT=${{ job.services.postgres.ports[5432] }}" >> "$GITHUB_ENV"
-          echo "REDIS_PORT=${{ job.services.redis.ports[6379] }}" >> "$GITHUB_ENV"
-          echo "DATABASE_URL=postgresql+asyncpg://test:test@localhost:${{ job.services.postgres.ports[5432] }}/social_test" >> "$GITHUB_ENV"
-          echo "REDIS_URL=redis://localhost:${{ job.services.redis.ports[6379] }}/0" >> "$GITHUB_ENV"
+          docker run -d --name "$pg" \
+            -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=social_test \
+            -p 127.0.0.1::5432 mirror.gcr.io/library/postgres:16-alpine
+          docker run -d --name "$rd" \
+            -p 127.0.0.1::6379 mirror.gcr.io/library/redis:7-alpine
+          for i in {1..30}; do
+            docker exec "$pg" pg_isready -U test -d social_test >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec "$pg" pg_isready -U test -d social_test
+          for i in {1..30}; do
+            docker exec "$rd" redis-cli ping >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec "$rd" redis-cli ping
+          pg_port=$(docker port "$pg" 5432/tcp | head -1 | awk -F: '{print $NF}')
+          redis_port=$(docker port "$rd" 6379/tcp | head -1 | awk -F: '{print $NF}')
+          echo "PG_PORT=$pg_port" >> "$GITHUB_ENV"
+          echo "REDIS_PORT=$redis_port" >> "$GITHUB_ENV"
+          echo "DATABASE_URL=postgresql+asyncpg://test:test@localhost:${pg_port}/social_test" >> "$GITHUB_ENV"
+          echo "REDIS_URL=redis://localhost:${redis_port}/0" >> "$GITHUB_ENV"
+          echo "CI_PG=$pg" >> "$GITHUB_ENV"
+          echo "CI_REDIS=$rd" >> "$GITHUB_ENV"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -207,6 +220,10 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           slug: Themis128/cu130-slim
           files: ./social-automation/backend/coverage.xml
+
+      - name: Stop CI services
+        if: always()
+        run: docker rm -f "$CI_PG" "$CI_REDIS" >/dev/null 2>&1 || true
 
   # Build job removed - handled by docker-ci.yml matrix build
   # This avoids duplicate builds and ensures consistent image naming
