@@ -88,6 +88,7 @@ jobs:
             fi
           done
           [ -n "$chosen" ] || { echo "No reachable Docker daemon" >&2; exit 1; }
+          export DOCKER_HOST="$chosen"
           echo "DOCKER_HOST=$chosen" >> "$GITHUB_ENV"
           pg="ci-pg-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           rd="ci-redis-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
