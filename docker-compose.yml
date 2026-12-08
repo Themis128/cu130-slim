@@ -881,6 +881,8 @@ services:
     restart: unless-stopped
   env-manager-frontend:
     image: ghcr.io/themis128/cu130-slim:env-manager-frontend-latest
+    ports:
+      - "127.0.0.1:8080:8080"
     pull_policy: always
     build:
       context: ./env-manager/frontend
