@@ -659,9 +659,9 @@ services:
       - N8N_INSTANCE_AI_SANDBOX_PROVIDER=n8n-sandbox
       - N8N_INSTANCE_AI_SANDBOX_URL=http://stack-ops:8081
       - N8N_INSTANCE_AI_MODEL=${N8N_INSTANCE_AI_MODEL:-hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M}
-      - N8N_INSTANCE_AI_MODEL_URL=${N8N_INSTANCE_AI_MODEL_URL:-http://ollama:11434/v1}
+      - N8N_INSTANCE_AI_MODEL_URL=${N8N_INSTANCE_AI_MODEL_URL:-http://dmr-lan-proxy:11434/v1}
       - N8N_INSTANCE_AI_MODEL_API_KEY=${N8N_INSTANCE_AI_MODEL_API_KEY:-dmr-local}
-      - OPENAI_BASE_URL=${N8N_INSTANCE_AI_MODEL_URL:-http://ollama:11434/v1}
+      - OPENAI_BASE_URL=${N8N_INSTANCE_AI_MODEL_URL:-http://dmr-lan-proxy:11434/v1}
       - N8N_SANDBOX_SERVICE_URL=http://stack-ops:8081
       - TWITTER_BEARER_TOKEN=${TWITTER_BEARER_TOKEN:-}
       - TWITTER_API_URL=https://api.twitter.com/2/tweets
