@@ -381,6 +381,32 @@ services:
   # and abort the whole converge. Gated behind the `browser-sidecars`
   # profile: enable with `--profile browser-sidecars` only on hosts where
   # the root project does NOT already run them.
+  linkedin-browser-sidecar:
+    profiles: ["browser-sidecars"]
+    image: cu130-slim-linkedin-browser-sidecar:latest
+    pull_policy: never
+    container_name: linkedin-browser-sidecar
+    init: true
+    ports:
+      - "127.0.0.1:9225:9225"
+      - "192.168.1.23:9225:9225"
+    environment:
+      - LINKEDIN_SIDECAR_PORT=9225
+      - TZ=Europe/Athens
+      - LINKEDIN_EMAIL=${LINKEDIN_EMAIL:-}
+      - LINKEDIN_PASSWORD=${LINKEDIN_PASSWORD:-}
+      - LINKEDIN_PROXY=${LINKEDIN_PROXY:-}
+      - LINKEDIN_RATE_LIMIT_COOLDOWN_MS=${LINKEDIN_RATE_LIMIT_COOLDOWN_MS:-21600000}
+      - LINKEDIN_DEBUG_CONSOLE=${LINKEDIN_DEBUG_CONSOLE:-0}
+      # Persistent Chrome profile on the /data volume — the sidecar mints
+      # and exercises li_at under ONE stable browser identity. Set =0 to
+      # revert to ephemeral storageState contexts (transplant-poisoned).
+      - LINKEDIN_PERSISTENT_PROFILE=${LINKEDIN_PERSISTENT_PROFILE:-1}
+      - LINKEDIN_USER_DATA_DIR=${LINKEDIN_USER_DATA_DIR:-/data/chrome-profile}
+    volumes:
+      - linkedin-browser-data:/data
+    restart: unless-stopped
+
   facebook-browser-sidecar:
     profiles: ["browser-sidecars"]
     image: cu130-slim-facebook-browser-sidecar:latest
