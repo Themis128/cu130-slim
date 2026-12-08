@@ -62,6 +62,10 @@ jobs:
           echo "new_app_files=$added" >> "$GITHUB_OUTPUT"
 
   test:
+    # Serialize fat container jobs across both backend CI workflows — the
+    # self-hosted runners share one ~12GB WSL VM and two concurrent 8g job
+    # containers plus services OOM it (silent docker exec death, exit 255).
+    concurrency: ci-heavy-${{ github.event.pull_request.number || github.ref }}
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     timeout-minutes: 30
