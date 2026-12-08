@@ -272,6 +272,7 @@ async def test_insert_msg_dedupe(monkeypatch):
 @pytest.mark.asyncio
 async def test_collect_slack_no_token(monkeypatch):
     monkeypatch.delenv("SLACK_BOT_TOKEN", raising=False)
+    monkeypatch.delenv("SLACK_USER_TOKEN", raising=False)
     st = _stats()
     await NA._collect_slack(_FakeDB(), _FakeRedis(), None, st, "t1")
     assert st["slack"] == "no SLACK_BOT_TOKEN"
@@ -330,6 +331,56 @@ async def test_collect_slack_api_error(monkeypatch):
     st = _stats()
     await NA._collect_slack(_FakeDB(), _FakeRedis(), M, st, "t1")
     assert st["errors"] == ["slack:c: ratelimited"]
+
+
+@pytest.mark.asyncio
+async def test_collect_slack_falls_back_to_user_token(monkeypatch):
+    from app.models.telegram_message import TelegramChannelMessage as M
+
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-bad")
+    monkeypatch.setenv("SLACK_USER_TOKEN", "xoxe-good")
+    monkeypatch.setenv("SLACK_ARCHIVE_CHANNELS", "C1")
+
+    class _TokenAwareClient:
+        def __init__(self, *a, **kw):
+            self._auth = (kw.get("headers") or {}).get("Authorization", "")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, **kw):
+            if "conversations.info" in url:
+                return _Resp({"ok": True, "channel": {"name": "ops-alerts"}})
+            if self._auth.endswith("xoxb-bad"):
+                return _Resp({"ok": False, "error": "missing_scope"})
+            return _Resp({"ok": True, "messages": [{"ts": "1795087813.5", "text": "m", "user": "U1"}]})
+
+    monkeypatch.setattr(NA.httpx, "AsyncClient", _TokenAwareClient)
+    st = _stats()
+    await NA._collect_slack(_FakeDB(), _FakeRedis(), M, st, "t1")
+    assert st["inserted"] == 1
+    assert st["pending"]["slack:ops-alerts"] == "1795087813.5"
+    assert any("fallback token" in e for e in st["errors"])
+
+
+@pytest.mark.asyncio
+async def test_collect_slack_user_token_only(monkeypatch):
+    from app.models.telegram_message import TelegramChannelMessage as M
+
+    monkeypatch.delenv("SLACK_BOT_TOKEN", raising=False)
+    monkeypatch.setenv("SLACK_USER_TOKEN", "xoxe-good")
+    monkeypatch.setenv("SLACK_ARCHIVE_CHANNELS", "C1")
+    _FakeClient.responses = [
+        _Resp({"ok": True, "channel": {"name": "ops-alerts"}}),
+        _Resp({"ok": True, "messages": [{"ts": "1795087813.5", "text": "m", "user": "U1"}]}),
+    ]
+    monkeypatch.setattr(NA.httpx, "AsyncClient", _FakeClient)
+    st = _stats()
+    await NA._collect_slack(_FakeDB(), _FakeRedis(), M, st, "t1")
+    assert st["inserted"] == 1
 
 
 @pytest.mark.asyncio
