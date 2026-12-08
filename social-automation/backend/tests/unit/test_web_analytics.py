@@ -80,7 +80,7 @@ async def test_forward_event_sends_to_all_sinks(config: WebAnalyticsConfig, even
     responses = {
         "https://www.google-analytics.com/mp/collect": FakeResponse(),
         "https://plausible.io/api/event": FakeResponse(),
-        "https://graph.facebook.com/v18.0/1234567890/events": FakeResponse(),
+        "https://graph.facebook.com/v26.0/1234567890/events": FakeResponse(),
     }
     fake = FakeHttpxClient(responses)
 
@@ -139,7 +139,7 @@ async def test_ingest_event_stores_forwarded_results(config: WebAnalyticsConfig)
         {
             "https://www.google-analytics.com/mp/collect": FakeResponse(),
             "https://plausible.io/api/event": FakeResponse(),
-            "https://graph.facebook.com/v18.0/1234567890/events": FakeResponse(),
+            "https://graph.facebook.com/v26.0/1234567890/events": FakeResponse(),
         }
     )
 
@@ -301,7 +301,7 @@ async def test_meta_capi_mapping_and_user_data(config: WebAnalyticsConfig, event
     assert ud["ph"] == [hashlib.sha256(b"+30123").hexdigest()]
     assert ud["client_ip_address"] == "9.9.9.9"
 
-    url = "https://graph.facebook.com/v18.0/1234567890/events"
+    url = "https://graph.facebook.com/v26.0/1234567890/events"
     out = await forward_to_meta_capi(FakeHttpxClient({url: FakeResponse(403, "denied")}), event, config)
     assert out["ok"] is False and out["status"] == 403
     assert out["body"] == "denied"

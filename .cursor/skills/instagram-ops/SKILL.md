@@ -1057,20 +1057,6 @@ result = await client.send_dm(
 )
 ```
 
-#### send_dm_template(recipient_id, template_name, language, components)
-
-Send a pre-approved template message. Templates must be pre-approved by Meta.
-Used for messages outside the 24-hour window with message tags.
-
-```python
-result = await client.send_dm_template(
-    recipient_id="17895678901234567",
-    template_name="welcome_message",
-    language={"code": "en"},
-    components=[...],
-)
-```
-
 #### get_conversations(limit=25)
 
 List recent Instagram DM conversations with the most recent message preview.

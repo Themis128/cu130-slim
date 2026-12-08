@@ -874,7 +874,7 @@ async def test_tagged_media_and_mentions(client):
 
 @pytest.mark.asyncio
 async def test_graph_dm_methods(client):
-    fake = _FakeAsyncClient([_FakeResponse(200, {"ok": 1})] * 6)
+    fake = _FakeAsyncClient([_FakeResponse(200, {"ok": 1})] * 5)
     with patch.object(api.httpx, "AsyncClient", return_value=fake):
         await client.send_dm("r1", "hello")
         send = fake.calls[0]
@@ -882,17 +882,11 @@ async def test_graph_dm_methods(client):
         assert send["json"]["recipient"]["id"] == "r1"
         assert send["json"]["messaging_type"] == "RESPONSE"
 
-        await client.send_dm_template("r1", "tmpl", components=[{"type": "body"}])
-        tmpl = fake.calls[1]
-        assert tmpl["json"]["messaging_type"] == "MESSAGE_TAG"
-        att = tmpl["json"]["message"]["attachment"]["payload"]
-        assert att["name"] == "tmpl" and att["components"]
-
         await client.get_conversations(limit=5)
         await client.get_dm_messages("c1", limit=10)
         await client.mark_dm_read("c1", recipient_id="r2")
         await client.send_typing_indicator("r1")
-    assert len(fake.calls) == 6
+    assert len(fake.calls) == 5
 
 
 # ── InstagramWebDMClient ────────────────────────────────────────────
@@ -1056,18 +1050,6 @@ async def test_quota_parser_list_without_publish_count(client):
     with patch("app.services.instagram_api.httpx.AsyncClient") as mc:
         mc.return_value = fake
         assert await client.get_remaining_publish_quota() == 25
-
-
-@pytest.mark.asyncio
-async def test_send_dm_template_without_components(client):
-    fake = _FakeAsyncClient(_FakeResponse(200, {"message_id": "mid"}))
-    with patch("app.services.instagram_api.httpx.AsyncClient") as mc:
-        mc.return_value = fake
-        out = await client.send_dm_template("u1", "hello_template")
-    assert out["message_id"] == "mid"
-    sent = fake.calls[0]["json"]["message"]["attachment"]["payload"]
-    assert "components" not in sent
-    assert sent["language"] == {"code": "en"}
 
 
 # ── Like Media and Comments API ────────────────────────────────────────
