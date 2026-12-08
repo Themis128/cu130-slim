@@ -66,6 +66,12 @@ jobs:
     if: needs.changes.outputs.backend == 'true'
     timeout-minutes: 30
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","cu130-slim"]') }}
+    # Container job: service containers join the job's private network and are
+    # reachable by label hostname — no host ports are published, so concurrent
+    # self-hosted jobs can't collide on 5432/6379 with each other or prod.
+    container:
+      image: python:3.11-bookworm
+      options: --memory=4g --cpus=2
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:16-alpine
@@ -73,8 +79,6 @@ jobs:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
           POSTGRES_DB: social_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd="pg_isready -U test"
           --health-interval=10s
@@ -82,8 +86,6 @@ jobs:
           --health-retries=5
       redis:
         image: mirror.gcr.io/library/redis:7-alpine
-        ports:
-          - 16379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=10s
@@ -159,9 +161,9 @@ jobs:
             --lines 99.0 --branches 95.3
         env:
           CI: "true"
-          DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/social_test
-          REDIS_URL: redis://localhost:16379/0
-          MESSENGER_REDIS_URL: redis://localhost:16379/1
+          DATABASE_URL: postgresql+asyncpg://test:test@postgres:5432/social_test
+          REDIS_URL: redis://redis:6379/0
+          MESSENGER_REDIS_URL: redis://redis:6379/1
           SECRET_KEY: test-secret-key-for-testing-only
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
           JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only

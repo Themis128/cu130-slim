@@ -66,11 +66,17 @@ jobs:
     if: needs.changes.outputs.relevant == 'true'
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","cu130-slim"]') }}
     timeout-minutes: 45
+    # Container job: service containers join the job's private network and are
+    # reachable by label hostname — no host ports are published, so concurrent
+    # self-hosted jobs can't collide on 5432/6379 with each other or prod.
+    container:
+      image: node:22-bookworm
+      options: --memory=4g --cpus=2
     env:
       CI: "true"
-      DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/social_test
-      REDIS_URL: redis://localhost:16379/0
-      MESSENGER_REDIS_URL: redis://localhost:16379/1
+      DATABASE_URL: postgresql+asyncpg://test:test@postgres:5432/social_test
+      REDIS_URL: redis://redis:6379/0
+      MESSENGER_REDIS_URL: redis://redis:6379/1
       SECRET_KEY: test-secret-key-for-testing-only
       ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
       JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only
@@ -84,8 +90,6 @@ jobs:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
           POSTGRES_DB: social_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd="pg_isready -U test -d social_test"
           --health-interval=5s
@@ -93,8 +97,6 @@ jobs:
           --health-retries=10
       redis:
         image: mirror.gcr.io/library/redis:7-alpine
-        ports:
-          - 16379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=5s
@@ -140,7 +142,7 @@ jobs:
           # NOTE: pg_isready is not preinstalled on hosted runners — use a raw TCP check.
           # The Postgres service container healthcheck already ensures the DB is accepting connections.
           for i in {1..30}; do
-            if (echo > /dev/tcp/127.0.0.1/5432) > /dev/null 2>&1; then
+            if (echo > /dev/tcp/postgres/5432) > /dev/null 2>&1; then
               echo "PostgreSQL is ready"
               exit 0
             fi
@@ -154,7 +156,7 @@ jobs:
         run: |
           # NOTE: redis-cli is not preinstalled on hosted runners — use a raw TCP check.
           for i in {1..30}; do
-            if (echo > /dev/tcp/127.0.0.1/16379) > /dev/null 2>&1; then
+            if (echo > /dev/tcp/redis/6379) > /dev/null 2>&1; then
               echo "Redis is ready"
               exit 0
             fi
