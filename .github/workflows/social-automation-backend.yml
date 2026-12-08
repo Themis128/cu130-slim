@@ -117,7 +117,11 @@ jobs:
       - name: Install dependencies
         run: |
           cd social-automation/backend
-          pip install -e ".[dev]"
+          # uv installs the fat [dev] set ~10x faster and with a fraction of
+          # pip's RSS — two container jobs pip-installing in parallel OOM'd
+          # the shared docker-desktop VM (exit 137 @4g cap, exit 255 @8g).
+          pip install uv
+          uv pip install --system -e ".[dev]"
 
       - name: Run linting
         run: |
