@@ -7094,3 +7094,20 @@ serializing them).
   ubuntu-24.04 for fork PRs instead of skipping a required check. CI is
   re-queued on the single WSL runner; merge is queued behind green checks.
 - All four Devin Review threads replied and resolved.
+
+- 2026-12-08 PR-sweep session (post-#3237 closure): found and fixed a real
+  runner misconfig — both `runner-cu130-slim*` `.env` files pinned
+  `DOCKER_HOST=unix:///run/user/1001/docker.sock` (stale rootless remnant,
+  socket absent); repointed to `unix:///var/run/docker.sock` and killed
+  stale Listeners that survived `KillMode=process` restarts. Diagnosed a
+  post-reboot Docker Desktop break: `127.0.0.1`-published ports timed out
+  from WSL while `0.0.0.0` binds worked — pushed workflow-side fix
+  b3fef7ec2 on `ci/self-hosted-runners` (publish CI PG/Redis on `::`
+  instead of `127.0.0.1`), then healed the host properly via
+  `wsl -t docker-desktop`: loopback forwarding restored (8083/5678/8082
+  reachable, social-api `/health` 200), 62 containers recovered, and two
+  metrics nginx proxies needed `compose up -d --force-recreate` to
+  re-stage stale DD bind-mount staging (n8n-metrics back on :9392).
+  PR #3237 itself was closed by review (full CI on the office WSL
+  competes with prod for 12GB — migrate only light jobs if revisited);
+  the port-publish fix stays on the branch as groundwork.
