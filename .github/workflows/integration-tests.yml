@@ -64,12 +64,13 @@ jobs:
   integration-test:
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","cu130-slim"]') }}
     timeout-minutes: 45
     env:
       CI: "true"
       DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/social_test
-      REDIS_URL: redis://localhost:6379/0
+      REDIS_URL: redis://localhost:16379/0
+      MESSENGER_REDIS_URL: redis://localhost:16379/1
       SECRET_KEY: test-secret-key-for-testing-only
       ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
       JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only
@@ -93,7 +94,7 @@ jobs:
       redis:
         image: mirror.gcr.io/library/redis:7-alpine
         ports:
-          - 6379:6379
+          - 16379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=5s
@@ -153,7 +154,7 @@ jobs:
         run: |
           # NOTE: redis-cli is not preinstalled on hosted runners — use a raw TCP check.
           for i in {1..30}; do
-            if (echo > /dev/tcp/127.0.0.1/6379) > /dev/null 2>&1; then
+            if (echo > /dev/tcp/127.0.0.1/16379) > /dev/null 2>&1; then
               echo "Redis is ready"
               exit 0
             fi
