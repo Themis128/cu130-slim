@@ -9,6 +9,7 @@ services:
   # Core SocialAuto API Stack
   social-api:
     image: ghcr.io/themis128/cu130-slim:social-backend-api-latest
+    mem_limit: 1g
     pull_policy: never
     container_name: social-api
     ports:
@@ -42,7 +43,6 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
-    mem_limit: 1g
     networks:
       - default
       - cu130-backend
@@ -62,6 +62,7 @@ services:
 
   social-frontend:
     image: ghcr.io/themis128/cu130-slim:social-frontend-latest
+    mem_limit: 512m
     pull_policy: never
     container_name: social-frontend
     ports:
@@ -74,10 +75,10 @@ services:
       social-api:
         condition: service_healthy
     restart: unless-stopped
-    mem_limit: 512m
 
   social-worker-publishing:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 768m
     pull_policy: never
     container_name: social-worker-publishing
     command: celery -A app.worker.celery_app worker -Q publishing --loglevel=info --concurrency=3 --max-tasks-per-child=200 --hostname=publishing@%h
@@ -106,13 +107,13 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
-    mem_limit: 768m
     networks:
       - default
       - cu130-backend
 
   social-worker-media:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 1g
     pull_policy: never
     container_name: social-worker-media
     volumes:
@@ -143,13 +144,13 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
-    mem_limit: 1g
     networks:
       - default
       - cu130-backend
 
   social-worker-media-fast:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 768m
     pull_policy: never
     container_name: social-worker-media-fast
     volumes:
@@ -180,7 +181,6 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
-    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -188,6 +188,7 @@ services:
 
   social-worker-default:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 768m
     pull_policy: never
     container_name: social-worker-default
     command: celery -A app.worker.celery_app worker -Q default,celery --loglevel=info --concurrency=2 --max-tasks-per-child=200 --hostname=default@%h
@@ -223,13 +224,13 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
-    mem_limit: 768m
     networks:
       - default
       - cu130-backend
 
   social-worker-messenger:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 512m
     pull_policy: never
     container_name: social-worker-messenger
     command: celery -A app.worker.celery_app worker -Q messenger --loglevel=info --concurrency=2 --max-tasks-per-child=50 --hostname=messenger@%h
@@ -258,7 +259,6 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
-    mem_limit: 512m
     networks:
       - default
       - cu130-backend
@@ -267,6 +267,7 @@ services:
     # Dedicated `meta` queue lane (facebook/instagram/threads publish sweep +
     # Meta-only tasks). Without this service Meta publishes queue forever.
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 768m
     pull_policy: never
     container_name: social-worker-meta
     command: celery -A app.worker.celery_app worker -Q meta --loglevel=info --concurrency=2 --max-tasks-per-child=200 --hostname=meta@%h
@@ -295,7 +296,6 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
-    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -307,6 +307,7 @@ services:
     # beat flood (observed 2026-11-28: ~2.9k backlog buried resends for
     # hours; deploy recreates then tombstoned the runs).
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 768m
     pull_policy: never
     container_name: social-worker-reports
     command: celery -A app.worker.celery_app worker -Q reports --loglevel=info --concurrency=2 --max-tasks-per-child=50 --hostname=reports@%h
@@ -344,13 +345,13 @@ services:
     # blackout. 25m lets celery warm-shutdown finish in-flight reports.
     stop_grace_period: 25m
     restart: unless-stopped
-    mem_limit: 768m
     networks:
       - default
       - cu130-backend
 
   celery-beat:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
+    mem_limit: 256m
     pull_policy: never
     container_name: celery-beat
     command: celery -A app.worker.celery_app beat --loglevel=info --scheduler=celery.beat:PersistentScheduler
@@ -379,7 +380,6 @@ services:
       - social-postgres
       - redis
     restart: unless-stopped
-    mem_limit: 256m
     networks:
       - default
       - cu130-backend
@@ -394,6 +394,7 @@ services:
   facebook-browser-sidecar:
     profiles: ["browser-sidecars"]
     image: cu130-slim-facebook-browser-sidecar:latest
+    mem_limit: 1536m
     pull_policy: never
     container_name: facebook-browser-sidecar
     ports:
@@ -401,10 +402,10 @@ services:
     volumes:
       - facebook-browser-data:/data
     restart: unless-stopped
-    mem_limit: 1536m
 
   messenger-sidecar:
     image: cu130-slim-messenger-sidecar:latest
+    mem_limit: 512m
     pull_policy: never
     container_name: messenger-sidecar
     ports:
@@ -415,7 +416,6 @@ services:
       - default
       - cu130-backend
     restart: unless-stopped
-    mem_limit: 512m
 
 
   # Persistent logged-in TikTok browser session — the tiktok_reauth beat and
@@ -423,6 +423,7 @@ services:
   # browser sidecars; image is built locally (build ctx ../..//tiktok-browser-sidecar).
   tiktok-browser-sidecar:
     image: cu130-slim-tiktok-browser-sidecar:latest
+    mem_limit: 768m
     pull_policy: never
     container_name: tiktok-browser-sidecar
     init: true
@@ -434,7 +435,6 @@ services:
     volumes:
       - tiktok-browser-data:/data
     restart: unless-stopped
-    mem_limit: 768m
 
   # Adhoc bridge for mastersheet_watch / synigoros_status / consent_healers —
   # isolated profile/cookies so sweeps on the shared browser-novnc can't
@@ -443,6 +443,7 @@ services:
   # 2026-11-29 vsock flap — mastersheet_watch DNS-failed until rebuilt.
   browser-novnc-adhoc:
     image: cu130-slim-browser-novnc:latest
+    mem_limit: 1g
     pull_policy: never
     container_name: browser-novnc-adhoc
     init: true
@@ -463,13 +464,13 @@ services:
       - adhoc_profile:/app/browser-profile
       - adhoc_cookies:/app/cookies
     restart: unless-stopped
-    mem_limit: 1g
     memswap_limit: 4096m
     cpus: '1'
 
   # Infrastructure
   social-postgres:
     image: postgres:17-alpine
+    mem_limit: 512m
     container_name: social-postgres
     environment:
       - POSTGRES_USER=${SOCIAL_POSTGRES_USER:-social_user}
@@ -480,7 +481,6 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     restart: unless-stopped
-    mem_limit: 512m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
@@ -489,6 +489,7 @@ services:
 
   redis:
     image: redis:7-alpine
+    mem_limit: 256m
     container_name: redis
     ports:
       - "127.0.0.1:6379:6379"
@@ -498,7 +499,6 @@ services:
       - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
     restart: unless-stopped
-    mem_limit: 256m
     healthcheck:
       test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep PONG"]
       interval: 10s
@@ -508,6 +508,7 @@ services:
   # AI / GPU Services
   social-media-comfyui-gpu:
     image: ghcr.io/themis128/cu130-slim:comfyui-latest
+    mem_limit: 4g
     pull_policy: never
     container_name: social-media-comfyui-gpu
     init: true
@@ -543,7 +544,6 @@ services:
               count: 1
               capabilities: [gpu]
     restart: unless-stopped
-    mem_limit: 4g
 
   # Supporting Services
   # n8n — kept in parity with the root docker-compose.yml service on purpose:
@@ -554,6 +554,7 @@ services:
   # $env/task-runner settings that took an outage to diagnose (2026-11-23).
   n8n:
     image: n8nio/n8n:2.47.0
+    mem_limit: 768m
     container_name: n8n
     user: "0:0"
     ports:
@@ -665,7 +666,6 @@ services:
     memswap_limit: 2560m
     cpus: '3'
     restart: unless-stopped
-    mem_limit: 768m
     networks:
       - default
       - cu130-backend
@@ -674,6 +674,7 @@ services:
   # compose service; image version MUST match n8nio/n8n.
   n8n-task-runner:
     image: n8nio/runners:2.47.0
+    mem_limit: 512m
     pull_policy: if_not_present
     container_name: n8n-task-runner
     init: true
@@ -699,13 +700,13 @@ services:
     memswap_limit: 1024m
     cpus: '2'
     restart: unless-stopped
-    mem_limit: 512m
 
   instagram-private-api:
     # Built locally: upstream :latest ships aiograpi 1.0.9 whose password
     # login crashes on the retired qe/sync/ endpoint (int(None)). The
     # Dockerfile upgrades aiograpi to >=2.1.19 (launcher/sync fix).
     image: subzeroid/aiograpi-rest:latest
+    mem_limit: 384m
     build:
       context: ../../instagram-private-api
       dockerfile: Dockerfile
@@ -717,7 +718,6 @@ services:
     volumes:
       - instagram_sessions:/data
     restart: unless-stopped
-    mem_limit: 384m
 
   # Gateways
   # social-api-gateway removed: the dev-stack `cu130-slim` project's api-gateway
@@ -727,6 +727,7 @@ services:
 
   social-metrics:
     image: nginx:1.27-alpine
+    mem_limit: 256m
     container_name: social-metrics
     ports:
       - "0.0.0.0:9390:80"
@@ -757,6 +758,7 @@ services:
   # FLOWER_* keys); INFISICAL_ENCRYPTION_KEY/AUTH_SECRET/SITE_URL matched the
   postgres:
     image: postgres:16-alpine
+    mem_limit: 512m
     container_name: postgres
     restart: unless-stopped
     environment:
@@ -775,6 +777,7 @@ services:
 
   flower:
     image: mher/flower:2.1.0
+    mem_limit: 256m
     container_name: flower
     restart: unless-stopped
     command: ["celery", "flower"]
@@ -795,6 +798,7 @@ services:
 
   social-api-gateway:
     image: nginx:1.27-alpine
+    mem_limit: 128m
     container_name: social-api-gateway
     restart: unless-stopped
     command: ["nginx", "-g", "daemon off;"]
@@ -813,6 +817,7 @@ services:
 
   n8n-metrics:
     image: nginx:1.27-alpine
+    mem_limit: 128m
     container_name: n8n-metrics
     restart: unless-stopped
     command: ["nginx", "-g", "daemon off;"]
