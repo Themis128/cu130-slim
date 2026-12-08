@@ -14,7 +14,7 @@ injected from cu130-slim/.env). Remotes engage via streamable-http POST.
 import json, os, re, sys, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from direct_server_mcp import connect
+from direct_server_mcp import connect, DirectMcp
 
 ENV_FILE = os.path.expanduser("~/cu130-slim/.env")
 
@@ -56,9 +56,8 @@ STANDBY = {
     "redis": {"image": "mcp/redis:latest",
               "env": {"REDIS_PWD": "REDIS_PASSWORD", "REDIS_HOST": "host.docker.internal",
                       "REDIS_PORT": "6379"}},  # .env REDIS_PORT is a k8s svc URL, not a port
-    "notion": {"image": "mcp/notion:latest",
-               "env": {"NOTION_TOKEN": "NOTION_API_KEY"}},
-    "grafana": {"image": "mcp/grafana:latest",
+    # Notion excluded — user no longer uses Notion (2026-12-08).
+    "grafana": {"image": "mcp/grafana:latest", "args": ["-t", "stdio"],
                 "env": {"GRAFANA_API_KEY": "GRAFANA_API_KEY", "GRAFANA_URL": "GRAFANA_URL"}},
     "google-maps": {"image": "mcp/google-maps:latest",
                     "env": {"GOOGLE_MAPS_API_KEY": "GOOGLE_MAPS_API_KEY"}},
@@ -80,11 +79,11 @@ STANDBY = {
     "render": {"image": "mcp/render:latest", "env": {"RENDER_API_KEY": "RENDER_API_KEY"}},
     "docker-docs": {"remote": "https://mcp-docs.docker.com/mcp"},
     "context7": {"remote": "https://mcp.context7.com/mcp"},
-    "linear": {"remote": "https://mcp.linear.app/mcp"},
-    "notion-remote": {"remote": "https://mcp.notion.com/mcp"},
-    "sentry-remote": {"remote": "https://mcp.sentry.dev/sse"},
-    "stripe-remote": {"remote": "https://mcp.stripe.com"},
-    "prisma-postgres": {"remote": "https://mcp.prisma.io/mcp"},
+    "linear": {"remote": "https://mcp.linear.app/mcp", "oauth": "linear"},
+    # notion-remote excluded too.
+    "sentry-remote": {"remote": "https://mcp.sentry.dev/mcp", "oauth": "sentry"},
+    "stripe-remote": {"remote": "https://mcp.stripe.com", "oauth": "dd"},
+    "prisma-postgres": {"remote": "https://mcp.prisma.io/mcp", "oauth": "dd"},
 }
 CF_URLS = {
     "docs": "docs", "observability": "observability", "ai-gateway": "ai-gateway",
@@ -95,9 +94,13 @@ CF_URLS = {
     "workers-builds": "builds",
 }
 # NOTE: cloudflare remotes moved /sse -> /mcp (streamable-http); /sse = 410 Gone.
+# docs is public; the rest are OAuth-gated and engage through the toolkit
+# gateway once `docker mcp oauth authorize cloudflare-<x>` has been granted.
 for cf, sub in CF_URLS.items():
-    STANDBY[f"cloudflare-{cf}"] = {
-        "remote": f"https://{sub}.mcp.cloudflare.com/mcp"}
+    spec = {"remote": f"https://{sub}.mcp.cloudflare.com/mcp"}
+    if cf != "docs":
+        spec["oauth"] = "dd"
+    STANDBY[f"cloudflare-{cf}"] = spec
 
 
 def _resolve(spec):
@@ -107,17 +110,38 @@ def _resolve(spec):
     return env
 
 
+OAUTH_STORE = os.path.expanduser("~/.local/share/devin/mcp/oauth")
+
+
+def _devin_token(name, url):
+    """Reuse a Devin-app OAuth token for `name` — bearer tokens are
+    endpoint-agnostic, so match on server_name and accept any URL
+    (e.g. one 'cloudflare' token serves all *.mcp.cloudflare.com remotes)."""
+    import time
+    for fp in __import__("glob").glob(os.path.join(OAUTH_STORE, "*.json")):
+        try:
+            d = json.load(open(fp))
+            if d.get("server_name") == name and \
+               d.get("expires_at", 0) > time.time() - 60:
+                return d.get("access_token")
+        except (OSError, json.JSONDecodeError):
+            pass
+    return None
+
+
 class RemoteMcp:
     """Minimal streamable-http MCP client for remote servers."""
 
-    def __init__(self, url):
-        self.url, self.sid, self._id = url, None, 0
+    def __init__(self, url, token=None):
+        self.url, self.sid, self._id, self.token = url, None, 0, token
 
     def _post(self, body, timeout):
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json",
                      "Accept": "application/json, text/event-stream",
                      "User-Agent": "mcp-standby/1.0"})
+        if self.token:
+            req.add_header("Authorization", f"Bearer {self.token}")
         if self.sid:
             req.add_header("mcp-session-id", self.sid)
         return urllib.request.urlopen(req, timeout=timeout)
@@ -153,8 +177,13 @@ def engage(name, timeout=60):
     spec = STANDBY.get(name)
     if not spec:
         raise SystemExit(f"unknown standby server '{name}' — run `list`")
+    if spec.get("oauth") == "dd":
+        # Toolkit-authorized remote: engage through the gateway, which injects
+        # the OAuth grant stored by `docker mcp oauth authorize <name>`.
+        return _gateway_engage(name, timeout)
     if "remote" in spec:
-        g = RemoteMcp(spec["remote"])
+        g = RemoteMcp(spec["remote"],
+                      token=_devin_token(spec.get("oauth", name), spec["remote"]))
         r = g.rpc("initialize", {"protocolVersion": "2024-11-05",
                   "capabilities": {}, "clientInfo": {"name": "devin", "version": "1.0"}},
                   timeout)
@@ -164,6 +193,32 @@ def engage(name, timeout=60):
         return g
     return connect(spec["image"], env=_resolve(spec), args=spec.get("args"),
                    timeout=timeout)
+
+
+def _gateway_engage(name, timeout=60):
+    """Spawn `docker mcp gateway run --servers <name>` (stdio) and wrap it
+    in the DirectMcp line protocol."""
+    import subprocess
+    g = DirectMcp.__new__(DirectMcp)
+    exe = os.environ.get("DD_DOCKER_EXE",
+                         "/home/tbaltzakis/.local/bin/docker.exe")
+    g.p = subprocess.Popen(
+        [exe, "mcp", "gateway", "run", "--servers", name],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        stderr=open("/tmp/gw_mcp_stderr.log", "w"), text=True, bufsize=1,
+        env=dict(os.environ))
+    import threading, queue as _q
+    g.q = _q.Queue()
+    threading.Thread(target=g._reader, daemon=True).start()
+    g._id = 0
+    g.close = g.p.kill
+    r = g.rpc("initialize", {"protocolVersion": "2024-11-05",
+              "capabilities": {}, "clientInfo": {"name": "devin", "version": "1.0"}},
+              timeout)
+    if "result" not in r:
+        raise SystemExit(f"gateway init failed for {name}: {json.dumps(r)[:300]}")
+    g.notify("notifications/initialized")
+    return g
 
 
 def main():
