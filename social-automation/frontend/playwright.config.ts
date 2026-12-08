@@ -16,6 +16,28 @@ if (!process.env.LD_LIBRARY_PATH?.includes(PLAYWRIGHT_DEPS)) {
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
+// ---------------------------------------------------------------------------
+// Production-refusal guard (2026-12-08 — after the Nov-6 incident where test
+// runs mass-created hundreds of E2E teams/users in the production database).
+// Tests are designed to hit the LOCAL real stack (localhost:8082). Pointing
+// baseURL at any non-loopback host is always a mistake — refuse before a
+// single fixture is written. Escape hatch for exotic remote-dev setups:
+// E2E_ALLOW_REMOTE=1 (use consciously, never in CI).
+// ---------------------------------------------------------------------------
+const e2eBaseURL = process.env.E2E_FRONTEND_URL || 'http://localhost:8082';
+{
+  const host = new URL(e2eBaseURL).hostname;
+  const loopback = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
+  if (!loopback && process.env.E2E_ALLOW_REMOTE !== '1') {
+    throw new Error(
+      `E2E refusal: baseURL host '${host}' is not loopback. Tests write fixtures ` +
+      `(teams/users/posts) into whatever stack they target — running against a remote ` +
+      `or production host pollutes live data. Use the local stack, or set ` +
+      `E2E_ALLOW_REMOTE=1 only if you truly own the target.`,
+    );
+  }
+}
+
 export default defineConfig({
   testDir: './tests',
   /* Maximum time one test can run for. */
@@ -41,7 +63,7 @@ export default defineConfig({
     /* Maximum time each action such as `click()` can take. Defaults to 0 (no limit). */
     actionTimeout: 15 * 1000,
     /* Base URL — points at the real social-frontend container (no dev server). */
-    baseURL: process.env.E2E_FRONTEND_URL || 'http://localhost:8082',
+    baseURL: e2eBaseURL,
     /* Run tests in headless mode */
     headless: true,
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */

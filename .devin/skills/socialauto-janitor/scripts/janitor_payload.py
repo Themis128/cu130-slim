@@ -11,6 +11,7 @@ Commands:
   stale-drafts [--apply] [--older-than-hours H]
   fixtures [--apply]
   accounts
+  test-tenants [--apply]   # purge E2E/test teams + users + their team-scoped rows
 """
 from __future__ import annotations
 
@@ -260,6 +261,97 @@ async def accounts(_args):
             print(f"  {a.platform:12s} {a.username or a.account_id} status={a.status} id={a.id}")
 
 
+TEST_TEAM_WHERE = "name LIKE '%E2E%' OR name LIKE '%Test%'"
+
+# Team-scoped tables audited 2026-12-08 against information_schema — every table
+# carrying a team_id column where test artifacts can accumulate.
+TEST_TENANT_TABLES = [
+    "ai_usage_logs", "analytics_events", "audit_logs", "ai_providers", "brands",
+    "email_campaigns", "email_logs", "email_recipients", "prompt_templates",
+    "posts", "media_assets", "media_collections", "generated_workflows",
+    "content_briefs", "content_prompt_templates", "digital_cards", "pillars",
+    "ad_campaign_snapshots", "ad_daily_metrics", "ad_demographic_segments",
+    "agency_audits", "agency_projects", "agency_proposals", "billing_events",
+    "follower_snapshots", "funnel_decisions", "funnel_persons",
+    "funnel_stage_snapshots", "inbox_snapshots", "leads", "linkedin_ad_intel",
+    "post_analytics_snapshots", "site_traffic_daily", "social_accounts",
+    "survey_responses", "talk_rooms", "telegram_channel_messages",
+    "web_analytics_configs", "web_analytics_events", "whatsapp_messages",
+    "email_suppressions",
+]
+
+
+async def test_tenants(args):
+    """Report/purge E2E+Test teams, their memberships, users, and team-scoped rows.
+
+    Test artifacts are disposable by definition (re-running the suite regenerates
+    them) — unlike other janitor commands this DELETEs rather than archives,
+    because teams/users have no archive flag. Dry-run prints exact counts.
+    Safety: users that also belong to a non-test team are never deleted.
+    """
+    apply_ = _flag(args, "--apply")
+    from sqlalchemy import text
+    tt = f"SELECT id FROM teams WHERE {TEST_TEAM_WHERE}"
+    async with async_session_maker() as db:
+        teams = (await db.execute(
+            text(f"SELECT id, name FROM teams WHERE {TEST_TEAM_WHERE}")
+        )).all()
+        if not teams:
+            print("test-tenants: clean — no E2E/test teams found")
+            return
+        print(f"test-tenants: {len(teams)} test teams found")
+        counts = {}
+        for tbl in TEST_TENANT_TABLES:
+            try:
+                n = (await db.execute(text(
+                    f"SELECT count(*) FROM {tbl} WHERE team_id IN ({tt})"
+                ))).scalar()
+                if n:
+                    counts[tbl] = n
+            except Exception as exc:  # table may not exist in older schemas
+                print(f"  (skip {tbl}: {type(exc).__name__})")
+                await db.rollback()
+        members = (await db.execute(text(
+            f"SELECT count(*) FROM team_members WHERE team_id IN ({tt})"
+        ))).scalar()
+        users = (await db.execute(text(
+            f"SELECT count(DISTINCT user_id) FROM team_members WHERE team_id IN ({tt})"
+        ))).scalar()
+        entangled = (await db.execute(text(
+            f"SELECT count(*) FROM team_members tm WHERE tm.user_id IN "
+            f"(SELECT DISTINCT user_id FROM team_members WHERE team_id IN ({tt})) "
+            f"AND tm.team_id NOT IN ({tt})"
+        ))).scalar()
+        for tbl in sorted(counts):
+            print(f"  {tbl}: {counts[tbl]}")
+        print(f"  team_members: {members}")
+        print(f"  teams: {len(teams)}  users: {users}  entangled-in-real-teams: {entangled}")
+        if not apply_:
+            print("DRY RUN — pass --apply to purge")
+            return
+        if entangled:
+            print("REFUSING: test users hold memberships in non-test teams — inspect manually")
+            return
+        # capture test user ids BEFORE memberships go away
+        test_user_ids = [str(r[0]) for r in (await db.execute(text(
+            f"SELECT DISTINCT user_id FROM team_members WHERE team_id IN ({tt})"
+        ))).all()]
+        for tbl in TEST_TENANT_TABLES:
+            try:
+                await db.execute(text(f"DELETE FROM {tbl} WHERE team_id IN ({tt})"))
+            except Exception:
+                await db.rollback()
+        await db.execute(text(f"DELETE FROM team_members WHERE team_id IN ({tt})"))
+        if test_user_ids:
+            # ids originate from the DB itself; validate uuid shape before interpolating
+            assert all(re.fullmatch(r"[0-9a-fA-F-]{36}", u) for u in test_user_ids)
+            arr = ",".join(f"'{u}'" for u in test_user_ids)
+            await db.execute(text(f"DELETE FROM users WHERE id = ANY(ARRAY[{arr}]::uuid[])"))
+        await db.execute(text(f"DELETE FROM teams WHERE {TEST_TEAM_WHERE}"))
+        await db.commit()
+        print("test-tenants: purge applied")
+
+
 async def main():
     args = _args()
     cmd = args[0] if args else "help"
@@ -278,6 +370,8 @@ async def main():
         await fixtures(rest)
     elif cmd == "accounts":
         await accounts(rest)
+    elif cmd == "test-tenants":
+        await test_tenants(rest)
     else:
         print(__doc__)
 
