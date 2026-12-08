@@ -30,20 +30,39 @@ def probe_command(name: str, spec: dict, timeout: int) -> tuple[str, str]:
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.PIPE, text=True)
-        out, err = p.communicate(init, timeout=timeout)
+        # Do NOT use p.communicate(init): it closes stdin right after the write,
+        # and many servers (Go binaries, mcp-remote proxies booting over /mnt/c)
+        # treat stdin EOF as shutdown before they finish booting — false negatives.
+        # Keep stdin open and race stdout lines against the timeout instead.
+        assert p.stdin and p.stdout
+        p.stdin.write(init)
+        p.stdin.flush()
+        lines: list[str] = []
+
+        def _reader() -> None:
+            for line in p.stdout:  # type: ignore[union-attr]
+                lines.append(line)
+                if '"result"' in line or '"error"' in line:
+                    return
+
+        import threading
+        t = threading.Thread(target=_reader, daemon=True)
+        t.start()
+        t.join(timeout)
         p.kill()
-        first = (out.strip().split("\n") or [""])[0]
+        first = ""
+        for line in lines:
+            if '"result"' in line or '"error"' in line:
+                first = line
+                break
         if '"result"' in first:
             return "ok", "initialize handshake"
-        if '"error"' in first and "method" in first:
+        if '"error"' in first:
             return "ok", "responded (method error — alive)"
-        tail = err.strip().split("\n")[-1][:120] if err.strip() else "no output"
-        return "fail", tail
+        got = lines[-1].strip()[:120] if lines else ""
+        return "fail", f"no response in {timeout}s" if not lines else f"unparsed output: {got}"
     except FileNotFoundError:
         return "fail", f"command not found: {cmd[0]}"
-    except subprocess.TimeoutExpired:
-        p.kill()
-        return "fail", f"no response in {timeout}s"
     except Exception as e:  # noqa: BLE001
         return "fail", str(e)[:120]
 
