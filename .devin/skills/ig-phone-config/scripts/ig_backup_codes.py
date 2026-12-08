@@ -170,9 +170,12 @@ def open_menu(dev):
 def extract_codes(dev):
     text = D.screen_text(dev)
     codes = re.findall(r"\b[A-Z0-9]{8}\b", text)
+    # Meta also renders all-numeric codes as "NNNN NNNN" pairs — join them.
+    codes += [a + b for a, b in re.findall(r"\b(\d{4})\s+(\d{4})\b", text)]
     seen, out = set(), []
     for c in codes:
-        if c not in seen and re.search(r"\d", c) and re.search(r"[A-Z]", c):
+        if c not in seen and re.search(r"\d", c) and (
+                re.search(r"[A-Z]", c) or c.isdigit()):
             seen.add(c)
             out.append(c)
     return out, text
