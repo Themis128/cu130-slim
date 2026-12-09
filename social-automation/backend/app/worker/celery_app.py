@@ -6,6 +6,7 @@ from celery import Celery
 from celery.schedules import crontab
 
 from app.core.config import settings
+from app.worker.schedules import RotatingPhaseSchedule
 
 # The `celery` console script does not put the cwd on sys.path and the
 # editable install only exposes the `app` package — lazy `import scripts.*`
@@ -48,6 +49,7 @@ celery_app = Celery(
         "app.worker.tasks.engagement_ingest_fb",
         "app.worker.tasks.engagement_tiers",
         "app.worker.tasks.engagement_archive",
+        "app.worker.tasks.engagement_report",
         "app.worker.tasks.email_drip",
         "app.worker.tasks.lead_research",
         "app.worker.tasks.token_refresh",
@@ -668,7 +670,10 @@ celery_app.conf.update(
         # (LINKEDIN_COMMENT_HIDE gated), lead/question alerts, dedup ledger.
         "linkedin-community-moderation": {
             "task": "app.worker.tasks.linkedin_community.moderate_linkedin_community",
-            "schedule": crontab(minute="7", hour="*/2"),
+            # Every 2h on a daily-rotating even/odd-hour lattice — was fixed */2 at :07.
+            "schedule": RotatingPhaseSchedule(
+                2, 7, salt="linkedin-community-moderation", app=celery_app,
+            ),
         },
         # Daily: closed-loop conversions — EspoCRM Converted leads that
         # came from LinkedIn → lead_won Conversions API events w/ value.
@@ -943,13 +948,20 @@ celery_app.conf.update(
         # never surfaces buyer titles on its own.
         "engagement-scout-li-prospects": {
             "task": "app.worker.tasks.engagement_ingest_li.scout_linkedin_prospects",
-            "schedule": crontab(minute=50, hour="*/6"),
+            # Owner directive 2026-12-10: engagement strategies run at
+            # different hours every day — 4 runs/day on a daily-rotating
+            # 6h lattice instead of fixed 00/06/12/18:50.
+            "schedule": RotatingPhaseSchedule(
+                6, 50, salt="engagement-scout-li-prospects", app=celery_app,
+            ),
         },
         # Warm-up every 4h — seeds like-candidates from top prospects'
         # activity pages so signals.engaged accrues toward the warm invite.
         "engagement-warm-li-prospects": {
             "task": "app.worker.tasks.engagement_ingest_li.warm_linkedin_prospects",
-            "schedule": crontab(minute=55, hour="*/4"),
+            "schedule": RotatingPhaseSchedule(
+                4, 55, salt="engagement-warm-li-prospects", app=celery_app,
+            ),
         },
         "engagement-ingest-ig-feed": {
             "task": "app.worker.tasks.engagement_ingest_ig.ingest_ig_feed",
@@ -965,11 +977,22 @@ celery_app.conf.update(
         },
         "engagement-tiers": {
             "task": "app.worker.tasks.engagement_tiers.update_connection_tiers",
-            "schedule": crontab(hour=7, minute=30),
+            # Daily at a rotating daytime hour (8-22 Athens) — was fixed 07:30.
+            "schedule": RotatingPhaseSchedule(
+                24, 30, salt="engagement-tiers",
+                window_start=8, window_end=22, app=celery_app,
+            ),
         },
         "engagement-archive": {
             "task": "app.worker.tasks.engagement_archive.compact_ledger",
             "schedule": crontab(hour=4, minute=10),
+        },
+        # Daily engagement-strategy summary → owner email (cloudless.gr
+        # pipeline). 23:50 Athens — after the rotating 8-22 window incl. the
+        # evening phone/PWA passes; same-day Redis claim dedupes reruns.
+        "daily-engagement-summary": {
+            "task": "app.worker.tasks.engagement_report.run_engagement_daily_summary",
+            "schedule": crontab(hour=23, minute=50),
         },
         "crm-engagement-sweep": {
             "task": "app.worker.tasks.crm_engagement.run_crm_engagement_sweep",
@@ -1397,7 +1420,11 @@ celery_app.conf.update(
         # selection via browser bridge; idles automatically when credits hit 0.
         "send-linkedin-invites": {
             "task": "app.worker.tasks.linkedin_invites.send_linkedin_invites",
-            "schedule": crontab(hour=10, minute=30),
+            # Daily at a rotating daytime hour (8-22 Athens) — was fixed 10:30.
+            "schedule": RotatingPhaseSchedule(
+                24, 30, salt="send-linkedin-invites",
+                window_start=8, window_end=22, app=celery_app,
+            ),
             "kwargs": {"batch_size": 40},
         },
         # Daily personal-profile invite outreach (11:15 Europe/Athens) —
@@ -1405,7 +1432,11 @@ celery_app.conf.update(
         # Redis-deduped. Staggered after the Page-invite batch.
         "send-linkedin-profile-invites": {
             "task": "app.worker.tasks.linkedin_invite_outreach.send_profile_invites",
-            "schedule": crontab(hour=11, minute=15),
+            # Daily at a rotating daytime hour (8-22 Athens) — was fixed 11:15.
+            "schedule": RotatingPhaseSchedule(
+                24, 15, salt="send-linkedin-profile-invites",
+                window_start=8, window_end=22, app=celery_app,
+            ),
             "kwargs": {"count": 5},
         },
         # Daily LinkedIn Ads report — retired 2026-12-06: the BF 2026 campaign
