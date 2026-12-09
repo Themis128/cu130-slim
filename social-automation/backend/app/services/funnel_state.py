@@ -30,7 +30,10 @@ from app.models.funnel_state import (
     FunnelStage,
     FunnelStageSnapshot,
 )
+from app.models.inbox_snapshot import InboxSnapshot
 from app.models.lead import Lead
+from app.models.web_analytics import WebAnalyticsEvent
+from app.models.whatsapp_message import WhatsAppMessage
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +168,8 @@ class _Person:
         self.last_sent_at: datetime | None = None
         self.last_inbound_at: datetime | None = None
         self.survey_count = 0
+        self.inbound_msg_count = 0
+        self.site_intent_count = 0
         self.has_audit = False
         self.audit_completed = False
         self.has_proposal_sent = False
@@ -183,7 +188,7 @@ class _Person:
 
     @property
     def touch_count(self) -> int:
-        return self.sent_count + self.survey_count
+        return self.sent_count + self.survey_count + self.inbound_msg_count + self.site_intent_count
 
     @property
     def last_touch_at(self) -> datetime | None:
@@ -223,7 +228,7 @@ def _derive_stage(p: _Person) -> FunnelStage:
         return FunnelStage.proposal_sent
     if p.audit_completed:
         return FunnelStage.audit_done
-    if p.survey_count or p.last_inbound_at or p.espo_opp_id:
+    if p.survey_count or p.last_inbound_at or p.inbound_msg_count or p.site_intent_count or p.espo_opp_id:
         return FunnelStage.engaged
     if p.sent_count or p.has_audit:
         return FunnelStage.lead_nurtured
@@ -324,6 +329,31 @@ async def _collect_postgres(db: Any, team_id: Any) -> dict[str, Any]:
 
     # recipient_id → email for survey linkage
     out["recipient_emails"] = dict((await db.execute(select(EmailRecipient.id, EmailRecipient.email).where(EmailRecipient.team_id == team_id))).all())
+
+    # Site-intent events that carry an email (contact form, newsletter,
+    # playbook submits) — self-identified inbound action.
+    out["site_intents"] = (
+        await db.execute(
+            select(WebAnalyticsEvent.payload, WebAnalyticsEvent.event_name, WebAnalyticsEvent.occurred_at)
+            .where(WebAnalyticsEvent.team_id == team_id, func.jsonb_exists(WebAnalyticsEvent.payload, "email"))
+        )
+    ).all()
+
+    # WhatsApp inbound messages — keyed by sender phone.
+    out["wa_inbound"] = (
+        await db.execute(
+            select(WhatsAppMessage.sender_phone, WhatsAppMessage.sender_name, WhatsAppMessage.created_at)
+            .where(WhatsAppMessage.team_id == team_id, WhatsAppMessage.direction == "inbound")
+        )
+    ).all()
+
+    # Unified-inbox threads — an existing thread means the person messaged us.
+    out["inbox_threads"] = (
+        await db.execute(
+            select(InboxSnapshot.platform, InboxSnapshot.thread_id, InboxSnapshot.sender_name, InboxSnapshot.last_activity_at, InboxSnapshot.captured_at)
+            .where(InboxSnapshot.team_id == team_id)
+        )
+    ).all()
     return out
 
 
@@ -522,6 +552,63 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
         p.survey_count += 1
         p.last_inbound_at = max(p.last_inbound_at, submitted_at) if p.last_inbound_at and submitted_at else (submitted_at or p.last_inbound_at)
         p.touch(submitted_at, "survey")
+        _bump_stage(p, FunnelStage.engaged)
+
+    # web_analytics_events with an email payload — a person filled a site form
+    # (contact/newsletter/playbook). Match by email, dedupe per event.
+    for payload, event_name, occurred_at in pg["site_intents"]:
+        email = _norm_email((payload or {}).get("email")) if isinstance(payload, dict) else None
+        if not email:
+            continue
+        key = f"email:{email}"
+        if key not in people:
+            people[key] = _Person(key)
+            people[key]._stage = FunnelStage.audience  # type: ignore[attr-defined]
+        p = people[key]
+        p.email = p.email or email
+        p.has_email = True
+        if _is_reserved_or_test(email):
+            p.is_test = True
+        p.site_intent_count += 1
+        p.last_inbound_at = max(p.last_inbound_at, occurred_at) if p.last_inbound_at and occurred_at else (occurred_at or p.last_inbound_at)
+        p.touch(occurred_at, "site_intent")
+        _bump_stage(p, FunnelStage.engaged)
+
+    # WhatsApp inbound — join on normalized phone digits.
+    phone_to_key = { "".join(ch for ch in str(p.phone) if ch.isdigit()): k for k, p in people.items() if p.phone }
+    for sender_phone, sender_name, created_at in pg["wa_inbound"]:
+        digits = "".join(ch for ch in str(sender_phone or "") if ch.isdigit())
+        key = phone_to_key.get(digits)
+        if key is None and len(digits) > 10:
+            key = phone_to_key.get(digits[-10:])  # country-code prefixed form
+        if key is None or key not in people:
+            continue
+        p = people[key]
+        p.inbound_msg_count += 1
+        p.last_inbound_at = max(p.last_inbound_at, created_at) if p.last_inbound_at and created_at else (created_at or p.last_inbound_at)
+        p.touch(created_at, "whatsapp")
+        _bump_stage(p, FunnelStage.engaged)
+
+    # Unified-inbox threads (IG/Messenger/WA) — join on sender_name vs
+    # display_name. Only count unique threads, not every snapshot row.
+    name_to_keys: dict[str, list[str]] = {}
+    for k, p in people.items():
+        if p.display_name:
+            name_to_keys.setdefault(str(p.display_name).strip().lower(), []).append(k)
+    seen_threads: set[tuple[str, Any]] = set()
+    for platform, thread_id, sender_name, last_activity, captured_at in pg["inbox_threads"]:
+        tkey = (platform, thread_id or sender_name)
+        if tkey in seen_threads:
+            continue
+        seen_threads.add(tkey)
+        keys = name_to_keys.get(str(sender_name or "").strip().lower()) or []
+        if len(keys) != 1:  # ambiguous name match — skip
+            continue
+        p = people[keys[0]]
+        p.inbound_msg_count += 1
+        at = _parse_dt(last_activity) or captured_at
+        p.last_inbound_at = max(p.last_inbound_at, at) if p.last_inbound_at and at else (at or p.last_inbound_at)
+        p.touch(at, f"inbox:{platform}")
         _bump_stage(p, FunnelStage.engaged)
 
     for audit in pg["audits"]:

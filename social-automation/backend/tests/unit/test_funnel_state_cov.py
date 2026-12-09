@@ -103,6 +103,9 @@ def _pg_bundle(**over):
         "proposals": [],
         "projects": [],
         "recipient_emails": {},
+        "site_intents": [],
+        "wa_inbound": [],
+        "inbox_threads": [],
     }
     pg.update(over)
     return pg
@@ -166,6 +169,9 @@ class TestCollectPostgres:
                 [SimpleNamespace(lead_id=lead.id, espo_lead_id=None, recipient_email=None)],  # proposals
                 [SimpleNamespace(lead_id=lead.id, espo_lead_id=None, client_email=None)],  # projects
                 [(rid, "a@b.c")],  # recipient_emails
+                [({"email": "a@b.c"}, "contact_submit", _NOW)],  # site_intents
+                [("+30 697 000 0000", "Sender", _NOW)],  # wa_inbound
+                [("messenger", "t1", "Sender", "2026-12-01 10:00:00", _NOW)],  # inbox_threads
             ]
         )
         out = await fs._collect_postgres(db, uuid.uuid4())
@@ -175,6 +181,9 @@ class TestCollectPostgres:
         assert out["surveys"] == [(rid, lead.id, _NOW)]
         assert out["audits"] and out["proposals"] and out["projects"]
         assert out["recipient_emails"] == {rid: "a@b.c"}
+        assert out["site_intents"][0][1] == "contact_submit"
+        assert out["wa_inbound"][0][0] == "+30 697 000 0000"
+        assert out["inbox_threads"][0][1] == "t1"
 
 
 class TestPrimaryTeamId:
@@ -297,6 +306,100 @@ class TestApplyPostgres:
         assert len(people) == 1
         p = next(iter(people.values()))
         assert p.person_key == "handle:li:me" and p.linkedin_handle == "li:me"
+
+
+class TestInboundSignalFolds:
+    """The widened engaged triggers — site form submits, WhatsApp inbound,
+    and DM threads — promote lead_nurtured without a survey response."""
+
+    def test_site_intent_creates_person_and_engages(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                site_intents=[
+                    ({"email": "Form@Corp.example"}, "contact_submit", _NOW),
+                    ({"email": "form@corp.example"}, "newsletter_submit", _NOW + timedelta(hours=1)),
+                ]
+            ),
+        )
+        p = people["email:form@corp.example"]
+        assert p.email == "form@corp.example" and p.has_email is True
+        assert p.site_intent_count == 2 and p.touch_count == 2
+        assert p.last_inbound_at == _NOW + timedelta(hours=1)
+        assert fs._derive_stage(p) == FunnelStage.engaged
+
+    def test_site_intent_skips_bad_rows_and_flags_test(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                site_intents=[
+                    (None, "click", _NOW),  # non-dict payload
+                    ({"no_email": True}, "click", _NOW),  # no email key
+                    ({"email": "e2e-deep@example.invalid"}, "contact_submit", _NOW),
+                    ({"email": "notime@x.io"}, "contact_submit", None),  # no occurred_at
+                ]
+            ),
+        )
+        assert len(people) == 2
+        assert people["email:e2e-deep@example.invalid"].is_test is True
+        p = people["email:notime@x.io"]
+        assert p.site_intent_count == 1 and p.last_inbound_at is None and p.touch_count == 1
+        assert fs._derive_stage(p) == FunnelStage.engaged
+
+    def test_wa_inbound_matches_exact_and_country_prefixed_phones(self):
+        people: dict = {}
+        fs._merge_person(people, "email:a@b.c", phone="+30 697 111 2222")
+        fs._merge_person(people, "email:c@d.e", phone="6973334444")
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                wa_inbound=[
+                    ("+30 697-111-2222", "Person A", _NOW),  # exact digits
+                    ("306973334444", "Person C", _NOW),  # 12 digits → last-10 match
+                    ("99999999", "Ghost", _NOW),  # no person → skipped
+                ]
+            ),
+        )
+        pa = people["email:a@b.c"]
+        assert pa.inbound_msg_count == 1 and pa.last_inbound_at == _NOW
+        assert fs._derive_stage(pa) == FunnelStage.engaged
+        assert people["email:c@d.e"].inbound_msg_count == 1
+        assert len(people) == 2  # unmatched sender creates nothing
+
+    def test_inbox_threads_unique_name_match_dedup_and_fallbacks(self):
+        people: dict = {}
+        fs._merge_person(people, "email:sofia@x.io", display_name="Sofia Nikolaidou")
+        fs._merge_person(people, "email:a@x.io", display_name="Shared Name")
+        fs._merge_person(people, "email:b@x.io", display_name="Shared Name")
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                inbox_threads=[
+                    ("messenger", "t1", "Sofia Nikolaidou", "2026-12-01 10:00:00", _NOW),
+                    ("messenger", "t1", "Sofia Nikolaidou", "2026-12-02 10:00:00", _NOW),  # same thread → deduped
+                    ("messenger", "t2", "shared name", None, _NOW),  # ambiguous → skipped
+                    ("instagram", "t3", "Unknown Person", None, _NOW),  # no match → skipped
+                    ("whatsapp", None, "Sofia Nikolaidou", "2026-12-03 10:00:00", _NOW),  # no thread_id → tkey by name
+                ]
+            ),
+        )
+        sofia = people["email:sofia@x.io"]
+        assert sofia.inbound_msg_count == 2  # t1 once + whatsapp-name thread
+        assert sofia.last_inbound_at == fs._parse_dt("2026-12-03 10:00:00")
+        assert fs._derive_stage(sofia) == FunnelStage.engaged
+        assert people["email:a@x.io"].inbound_msg_count == 0
+
+    def test_inbox_threads_fall_back_to_captured_at(self):
+        people: dict = {}
+        fs._merge_person(people, "email:x@x.io", display_name="Solo Name")
+        fs._apply_postgres(
+            people,
+            _pg_bundle(inbox_threads=[("messenger", "t9", "Solo Name", None, _NOW)]),
+        )
+        p = people["email:x@x.io"]
+        assert p.inbound_msg_count == 1 and p.last_inbound_at == _NOW
 
 
 class TestPersonKeysFor:
@@ -512,6 +615,9 @@ class TestStageEnteredAt:
                 [],
                 [],
                 [],
+                [],  # site_intents
+                [],  # wa_inbound
+                [],  # inbox_threads
                 [
                     ("email:a@x.io", FunnelStage.lead_nurtured, old_same),
                     ("email:b@x.io", "audience", old_other),

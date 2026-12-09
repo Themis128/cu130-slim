@@ -307,7 +307,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: social-media-comfyui-gpu
+    container_name: dev-social-media-comfyui-gpu
     init: true  # reaps zombie PIDs — the 2026-10-06 FLUX job left the container unkillable
     networks:
       - backend
@@ -356,7 +356,7 @@ services:
   n8n:
     profiles: ["dev"]
     image: n8nio/n8n:2.47.0
-    container_name: n8n
+    container_name: dev-n8n
     # Run as root: the ./n8n-data bind mount flips between uid 1000/1001
     # ownership depending on which checkout (WSL vs Windows) last wrote it,
     # which crash-looped n8n with EACCES on config twice on 2026-11-10.
@@ -522,7 +522,7 @@ services:
     profiles: ["dev"]
     image: n8nio/runners:2.47.0
     pull_policy: if_not_present
-    container_name: n8n-task-runner
+    container_name: dev-n8n-task-runner
     init: true
     networks:
       - backend
@@ -561,7 +561,7 @@ services:
     profiles: ["dev"]
     image: nginx:1.27-alpine
     pull_policy: if_not_present
-    container_name: n8n-metrics
+    container_name: dev-n8n-metrics
     networks:
       - backend
     ports:
@@ -609,7 +609,7 @@ services:
     restart: unless-stopped
   postgres:
     image: postgres:16-alpine
-    container_name: postgres
+    container_name: dev-postgres
     networks:
       - db
     environment:
@@ -821,7 +821,7 @@ services:
   flower:
     profiles: ["dev"]
     image: mher/flower:2.1.0
-    container_name: flower
+    container_name: dev-flower
     networks:
       - backend
       - db
@@ -913,7 +913,7 @@ services:
     # cu130-slim_social_postgres_data kept intact as rollback).
     # n8n 2.43+ requires PG17 (PG16 was compat-only).
     image: postgres:17-alpine
-    container_name: social-postgres
+    container_name: dev-social-postgres
     networks:
       - db
       - socialauto-standalone
@@ -938,7 +938,7 @@ services:
   redis:
     profiles: ["dev"]
     image: redis:7-alpine
-    container_name: redis
+    container_name: dev-redis
     networks:
       - db
     ports:
@@ -974,7 +974,7 @@ services:
       target: api
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-api
+    container_name: dev-social-api
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1311,7 +1311,7 @@ services:
     profiles: ["dev"]
     image: nginx:1.27-alpine
     pull_policy: if_not_present
-    container_name: social-metrics
+    container_name: dev-social-metrics
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1337,7 +1337,7 @@ services:
   api-gateway:
     image: nginx:1.27-alpine
     pull_policy: if_not_present
-    container_name: social-api-gateway
+    container_name: dev-social-api-gateway
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1385,7 +1385,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-publishing
+    container_name: dev-social-worker-publishing
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1437,7 +1437,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-media
+    container_name: dev-social-worker-media
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1493,7 +1493,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-media-fast
+    container_name: dev-social-worker-media-fast
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1540,7 +1540,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-default
+    container_name: dev-social-worker-default
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1591,7 +1591,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-messenger
+    container_name: dev-social-worker-messenger
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1643,7 +1643,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-meta
+    container_name: dev-social-worker-meta
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1696,7 +1696,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-reports
+    container_name: dev-social-worker-reports
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1755,7 +1755,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: celery-beat
+    container_name: dev-celery-beat
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1804,7 +1804,7 @@ services:
       dockerfile: Dockerfile.cloudflared
       args:
         ALPINE_IMAGE: ${ALPINE_BASE_IMAGE:-mirror.gcr.io/library/alpine:3.20}
-    container_name: social-cloudflared
+    container_name: dev-social-cloudflared
     networks:
       - backend
       - default
@@ -1842,7 +1842,7 @@ services:
       dockerfile: Dockerfile
       args:
         NODE_IMAGE: ${NODE_BASE_IMAGE:-mirror.gcr.io/library/node:22-alpine}
-    container_name: social-frontend
+    container_name: dev-social-frontend
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     command: ["node", "novnc-server.cjs"]
@@ -1884,7 +1884,7 @@ services:
     build:
       context: ./instagram-private-api
       dockerfile: Dockerfile
-    container_name: instagram-private-api
+    container_name: dev-instagram-private-api
     networks:
       - backend
     environment:
@@ -2084,13 +2084,17 @@ services:
     build:
       context: ./tiktok-browser-sidecar
       dockerfile: Dockerfile
-    container_name: tiktok-browser-sidecar
-    init: true  # browser processes spawn zombies
-    # Live owner is deploy/socialauto-standalone (master-deploy-watch). A
-    # root-project copy with the same container_name ends up hash-renamed
-    # (<id>_tiktok-browser-sidecar) on cu130-backend, where workers resolve it
-    # ahead of the standalone one, against a different session volume.
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: tiktok-browser-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d tiktok-browser-sidecar` from this dir bypasses the
+    # profile gate and steals the prod container_name under project cu130-slim,
+    # hash-renamed on cu130-backend where workers resolve it ahead of the
+    # standalone one, against a different session volume (2026-12-09:
+    # facebook+linkedin theft — heal lanes then re-own to the wrong project).
     # Run explicitly: docker compose --profile root-tiktok-sidecar up -d tiktok-browser-sidecar
+    container_name: dev-tiktok-browser-sidecar
+    init: true  # browser processes spawn zombies
     profiles:
       - root-tiktok-sidecar
     networks:
@@ -2126,7 +2130,14 @@ services:
     build:
       context: ./linkedin-browser-sidecar
       dockerfile: Dockerfile
-    container_name: linkedin-browser-sidecar
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: linkedin-browser-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d linkedin-browser-sidecar` from this dir bypasses the profile
+    # gate and steals the prod container_name under project cu130-slim
+    # (2026-12-09: facebook+linkedin theft — heal lanes then re-own to
+    # the wrong project and sessions strand on the wrong volume).
+    container_name: dev-linkedin-browser-sidecar
     init: true  # browser processes spawn zombies
     networks:
       - backend
@@ -2151,6 +2162,11 @@ services:
       - LINKEDIN_USER_DATA_DIR=${LINKEDIN_USER_DATA_DIR:-/data/chrome-profile}
     volumes:
       - linkedin_browser_data:/data
+    ports:
+      # noVNC human-relogin lane — baked into the image (start.sh); one
+      # click at http://localhost:6090/vnc.html?autoconnect=1&resize=scale
+      # replaces the injection surgery of the 2026-12-09 relogin.
+      - "127.0.0.1:6090:6080"
     depends_on:
       - warp-proxy
     healthcheck:
@@ -2314,7 +2330,14 @@ services:
     build:
       context: ./facebook-browser-sidecar
       dockerfile: Dockerfile
-    container_name: facebook-browser-sidecar
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: facebook-browser-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d facebook-browser-sidecar` from this dir bypasses the profile
+    # gate and steals the prod container_name under project cu130-slim
+    # (2026-12-09: facebook+linkedin theft — heal lanes then re-own to
+    # the wrong project and sessions strand on the wrong volume).
+    container_name: dev-facebook-browser-sidecar
     init: true  # browser processes spawn zombies
     networks:
       - backend
@@ -2346,7 +2369,14 @@ services:
     build:
       context: ./messenger-sidecar
       dockerfile: Dockerfile
-    container_name: messenger-sidecar
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: messenger-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d messenger-sidecar` from this dir bypasses the profile
+    # gate and steals the prod container_name under project cu130-slim
+    # (2026-12-09: facebook+linkedin theft — heal lanes then re-own to
+    # the wrong project and sessions strand on the wrong volume).
+    container_name: dev-messenger-sidecar
     init: true  # browser processes spawn zombies
     networks:
       - backend
@@ -2398,6 +2428,8 @@ services:
       - |
         fails=0
         last_started=""
+        wedge_ticks=0
+        last_unload_tick=-60
         echo "[dmr-watchdog] watching http://host.docker.internal:12435/engines/v1/models"
 
         # Canonical configs mirror _BEST_PRACTICE_CONFIGS in
@@ -2494,6 +2526,33 @@ services:
               fails=0
             fi
           fi
+
+          # Queued-load wedge (seen 2026-12-09): a model stuck in 'Loading...'
+          # that cannot fit VRAM head-of-line blocks EVERY inference request
+          # while /engines/v1/models and /api/ps both stay 200 — invisible to
+          # the probes above. /api/ps marks queued loads with an epoch-0
+          # expires_at. If such an entry persists >3min while other models
+          # are resident, evict all runners: the queued load then either
+          # completes or its owning client's timeout cancels it (loader.go).
+          # 30-tick (~5min) cooldown prevents unload storms.
+          ps_json=$$(wget -q -O - -T 5 http://host.docker.internal:12435/api/ps 2>/dev/null)
+          queued=$$(printf '%s' "$$ps_json" | grep -o '"expires_at":"0001-01-01' | wc -l)
+          resident=$$(printf '%s' "$$ps_json" | grep -o '"expires_at":"20' | wc -l)
+          if [ "$$queued" -gt 0 ] && [ "$$resident" -gt 0 ]; then
+            wedge_ticks=$$((wedge_ticks+1))
+          else
+            wedge_ticks=0
+          fi
+          if [ "$$wedge_ticks" -ge 18 ] && [ $$((tick - last_unload_tick)) -gt 30 ]; then
+            echo "[dmr-watchdog] queued load wedged >3min behind $$resident resident runner(s) — unloading all"
+            wget -q -O /dev/null -T 15 --header "Content-Type: application/json" \
+              --post-data '{"all":true}' http://host.docker.internal:12435/engines/unload \
+              && echo "[dmr-watchdog] runners unloaded — queue should drain" \
+              || echo "[dmr-watchdog] unload call failed"
+            wedge_ticks=0
+            last_unload_tick=$$tick
+          fi
+
           # 10s tick: after a runner restart the in-memory model configs are
           # gone; loads in the window before apply_configs run at GGUF-default
           # ctx (262144 on the 4B -> KV-alloc failures). Tight cadence keeps

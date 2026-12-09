@@ -25,6 +25,8 @@ celery_app = Celery(
         "app.worker.tasks.workflows",
         "app.worker.tasks.analytics",
         "app.worker.tasks.digest",
+        "app.worker.tasks.talk_digest",
+        "app.worker.tasks.talk_anomaly_alerter",
         "app.worker.tasks.media",
         "app.worker.tasks.avatar_video",
         "app.worker.tasks.media_enhance",
@@ -394,6 +396,8 @@ celery_app.conf.update(
         "app.worker.tasks.digest.send_daily_slack_digest": {"queue": "reports"},
         "app.worker.tasks.digest.send_weekly_slack_digest": {"queue": "reports"},
         "app.worker.tasks.digest.send_daily_strategy_report": {"queue": "reports"},
+        "app.worker.tasks.talk_digest.send_talk_datalake_digest": {"queue": "reports"},
+        "app.worker.tasks.talk_anomaly_alerter.run_talk_anomaly_alerts": {"queue": "reports"},
         "app.worker.tasks.promo_scan.run_promo_scan": {"queue": "reports"},
         "app.worker.tasks.linkedin_ads_report.send_linkedin_ads_report": {"queue": "reports"},
         "app.worker.tasks.funnel_reports.run_exec_digest": {"queue": "reports"},
@@ -515,6 +519,17 @@ celery_app.conf.update(
         "weekly-analytics-digest": {
             "task": "app.worker.tasks.notebooks.run_weekly_analytics",
             "schedule": crontab(day_of_week="mon", hour=8, minute=0),
+        },
+        # Datalake → Talk digest — funnel/engagement/channel analytics into
+        # the Nextcloud Talk ops room (owner directive 2026-12-09: reports
+        # delivered where the owner reads them).
+        "talk-datalake-digest": {
+            "task": "app.worker.tasks.talk_digest.send_talk_datalake_digest",
+            "schedule": crontab(hour=7, minute=45),
+        },
+        "talk-anomaly-alerts": {
+            "task": "app.worker.tasks.talk_anomaly_alerter.run_talk_anomaly_alerts",
+            "schedule": crontab(minute="*/30"),
         },
         # Human-gate watcher: sidecar checkpoints (LinkedIn 2FA, Meta
         # restriction) → ops nudge, deduped 6h per gate in Redis.

@@ -24,8 +24,5 @@
       "groupName": "docker major updates",
       "schedule": ["before 6am on monday"]
     }
-  ],
-  "docker-compose": {
-    "managerFilePatterns": ["/(^|/)docker-compose\\.ya?ml$/"]
-  }
+  ]
 }

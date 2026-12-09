@@ -12,6 +12,8 @@ Commands (message text, case-insensitive):
     digest               trigger the daily digest task
     retry <queue_id>     re-queue a failed publish-queue item
     skip <queue_id>      cancel a pending publish-queue item
+    analytics            live funnel/engagement numbers (datalake digest inline)
+    report               trigger the datalake digest task into this room
 
 Bot install (on omv):
     docker exec -u www-data nextcloud php occ talk:bot:install \
@@ -45,7 +47,9 @@ _HELP = (
     "• heal — run the session-heal sweep\n"
     "• digest — send the daily digest now\n"
     "• retry <queue_id> — re-queue a failed publish\n"
-    "• skip <queue_id> — cancel a pending publish"
+    "• skip <queue_id> — cancel a pending publish\n"
+    "• analytics — live funnel/engagement numbers now\n"
+    "• report — trigger the datalake digest into this room"
 )
 
 
@@ -201,6 +205,23 @@ async def _run_command(text: str) -> str:
             kwargs={"days": 1},
         )
         return "Daily digest queued."
+    if cmd == "analytics":
+        from sqlalchemy import select as _sel
+
+        from app.models.user import Team
+        from app.services.talk_digest import collect_digest_data, render_digest
+
+        async with async_session_maker() as db:
+            team_id = (await db.execute(_sel(Team.id).limit(1))).scalar()
+            if team_id is None:
+                return "No team yet."
+            data = await collect_digest_data(db, team_id)
+        return render_digest(data)
+    if cmd == "report":
+        from app.worker.celery_app import celery_app
+
+        celery_app.send_task("app.worker.tasks.talk_digest.send_talk_datalake_digest")
+        return "Datalake digest queued for this room."
     if cmd in ("retry", "skip") and args:
         return await _queue_action(args[0], cmd)
     return ""  # not a command — stay silent

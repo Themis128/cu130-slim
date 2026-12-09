@@ -51,10 +51,11 @@ gone.
   lane. Migration = launch debug chrome via patchright (persistent
   profile) rather than vanilla — keeps CDP access for qualtrics-ops/
   consent-root flows.
-- [ ] cloudless-gr-live (265081467): Live Events = FORM state (verified
-  live via CDP :9229, 2026-11-07) — fill via `li_devapp_ops.py fill-form
-  <Q_DL>` with a fresh app-bound Q_DL link from the products page
-  (qualtrics-ops). All other products still REQ.
+- [x] cloudless-gr-live (265081467): Live Events — RESOLVED-AS-FILED
+  2026-12-09: the FORM state lapsed to "Access denied" (21-day window
+  expired ~Nov 28). Reopen case filed via LinkedIn Developer Support:
+  **CAS-12610427-K1G2P9** (full use-case + business verification included).
+  Watch gmail for the reply; when lane reopens, fill the form fast.
 - [x] `linkedin-access-forms` SKILL.md update (app creds + probe pointer)
   — verified 2026-11-09: SKILL.md already carries the confirmed app creds
   table + li_scope_probe/li_products_matrix/li_consent_trim pointers.
@@ -7220,3 +7221,13 @@ required checks green. Also verified `infrastructure`/`kubernetes` MCPs
 are healthy (their earlier "failing" probe readings were the
 stdin-EOF bug fixed by #3249, not real outages); they just aren't
 mounted in this session's server list.
+
+## Recovered 2026-12-09 — LinkedIn access rejections (4x, all "insufficient details")
+- Resubmit Matched Audiences for app 227354605 (CRM:015285039822106, rejected 12-08) with full use-case detail — lane: linkedin-access-forms/qualtrics-ops + CDP portal drive. Also apps 265077368, 265077464, 264925843 (see serena memory linkedin-access-rejections-2026-12-09).
+
+## 2026-12-09 — LinkedIn access-case filings (serena: linkedin-access-rejections-2026-12-09)
+
+- [ ] `watch:` 227354605 Matched Audiences — reapplied in-portal 19:00 EET; survey link arrives by email (21d window); use-case text ready in serena memory. Fill fast when it lands.
+- [ ] `watch:` MA appeals — 264925843 CAS-12610168-B9D2K5 · 265077368 CAS-12610212-Y3D9F1 — replies by email 1-5 business days.
+- [ ] `watch:` 265077464 Member DP (3rd Party) reopen — CAS-12610269-F6N2G0. Bonus lane: (Member) variant modal still open in-portal.
+- [ ] `watch:` cloudless-gr-live Live Events reopen — CAS-12610427-K1G2P9.

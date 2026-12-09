@@ -7,6 +7,14 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    // CI on the self-hosted runners shares an 11GB host with the browser
+    // estate + up to 3 parallel runner jobs; unbounded forks (one per CPU,
+    // each a full jsdom node process) starve the host and vitest fails with
+    // "Timeout waiting for worker to respond" (flake class 2026-12-09).
+    // Cap worker fan-out in CI only — local dev keeps full parallelism.
+    ...(process.env.CI
+      ? { pool: 'forks' as const, maxWorkers: 2, minWorkers: 1 }
+      : {}),
     setupFiles: ['./vitest.setup.tsx'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     coverage: {

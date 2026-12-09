@@ -4737,7 +4737,7 @@ async function handleNewsletterPublish(body) {
     ],
     { timeout: 10000 },
   );
-  if (!titleInput) throw new Error("Could not locate the title field");
+  if (!titleInput) throw new Error("Could not locate the title field [steps: " + steps.join(">") + " @ " + page.url().slice(0, 90) + "]");
   await titleInput.click();
   await page.keyboard.type(title, { delay: 12 });
   step("title-filled");
@@ -5063,7 +5063,7 @@ async function handleNewsletterPublish(body) {
     ],
     { timeout: 10000 },
   );
-  if (!nextBtn) throw new Error("Could not find the Next/publish button");
+  if (!nextBtn) throw new Error("Could not find the Next/publish button [steps: " + steps.join(">") + " @ " + page.url().slice(0, 90) + "]");
   // An un-dismissed media editor re-arms a confirm dialog on navigation —
   // clear overlays before the click and retry once if it pops mid-click.
   await dismissMediaEditorBlockers();

@@ -61,7 +61,62 @@ owner explicitly approves** — capabilities must fit inside existing services.
 - **Docker MCP toolkit servers** — random-named containers (`<adj>_<noun>`) spawned on demand by the DD MCP gateway; they belong to the operator's toolbox and respawn when called. Not junk — do not mass-delete.
 - **CI-runner containers** — hash-prefixed (`<hex>_<name>`) redis/postgres on `github_network_*`; owned by live CI jobs. Never touch while CI runs.
 - **buildx builders** — image-build infrastructure, recreated automatically per build wave.
-- **Retired**: ollama (2026-12-09 — zero models, DMR is the serving layer via dmr-lan-proxy:11434), linkedin-browser-sidecar (2026-12-08 — superseded lanes).
+- **Retired**: ollama (2026-12-09 — zero models, DMR is the serving layer via dmr-lan-proxy:11434).
+- **Resurrected**: linkedin-browser-sidecar (2026-12-09) — the retirement premise was wrong:
+  newsletter issues carrying media attachments REQUIRE the sidecar; the bridge fallback refuses
+  media (`LinkedInNewsletterBridgeError: newsletter media attachments need the dedicated LinkedIn
+  sidecar`). Runs outside the compose projects via `sidecar-standalone.yml` (host-only overlay,
+  not committed — the checkout auto-sync would not revert it, but master carries the service in
+  the `dev` profile at docker-compose.yml ~line 2123 as the durable definition). Persistent
+  chrome profile on the preserved `linkedin_browser_data` volume — session survives
+  retire/resurrect cycles. caps: 2048m / 1.0 cpu.
+
+## Sidecar circuit forensics (2026-12-09 incident)
+
+Reading `chrome-error://chromewebdata/` pages correctly — the error text is IN
+the DOM (`document.body.innerText` via `/debug/eval`, zero navigation, zero
+circuit risk):
+- "HTTP ERROR 429" = REAL LinkedIn-side throttle of the session fingerprint —
+  respect the cooldown fully; every probe re-trips and extends it. wget/curl
+  inside the same container can still return rc=0 because they carry no
+  session cookies — a clean wget does NOT disprove a real 429.
+- DNS/connection error text = container/engine networking failure — check the
+  docker engine first (wedged-engine nights produce exactly this).
+- The sidecar's own stdout carries only startup lines; runtime truth lives in
+  `/health` fields + the error-page DOM. `page_ok:true` can be stale — trust
+  the DOM text over the flag.
+- POST /session/clear-rate-limit is legitimate ONLY after the throttle's cause
+  is verified gone — clearing while LinkedIn still 429s burns a fresh trip.
+
+## Nextcloud Talk surface (2026-12-09)
+
+- Serena owns ALL Talk infrastructure: HPB signaling (`signal.cloudless.gr`, v2.1.1),
+  STUN chain (nextcloud+cloudflare, RFC5389-verified), notify-push, spreed config, the
+  omv docker services. Standing gap: no external TURN — symmetric-NAT media fails until
+  ISP public IPv4.
+- The **talk-bridge is IN-PROCESS** (never a container): `app/services/talk_bridge.py` +
+  beat tasks (`talk-bridge-sync`/`talk-call-ingest`/`talk-meeting-notes`) inside the
+  existing workers — mirrors FB/IG/LinkedIn DM threads into per-contact Talk rooms.
+  Enabled 2026-12-09 via `TALK_BRIDGE_ENABLED=true` in the standalone .env — the
+  November deployment had every piece provisioned except the flag (defaults false).
+  IntraVox (omv Nextcloud) is the company intranet; Talk is its comms layer.
+- Env changes in the standalone project REQUIRE `docker compose up -d` recreate —
+  `docker restart` reuses create-time env and silently ignores .env edits.
+
+## Disk governance (2026-12-09 incident + fix)
+
+- The docker vhdx growth on the C: drive is the Docker Desktop crash-loop root cause class:
+  vhdx grew 132→142GB in hours on a 96%-full drive; backend dies under disk pressure while the
+  WSL VM + containers survive (fast pipe recoveries). Owner directive: **C: under 70% always**.
+- Volume orphan accumulation is the growth engine: container recreate waves leak anonymous
+  volumes (176 volumes/41GB measured, 26GB orphaned). The safe prune lane deletes ONLY
+  hex-anonymous + dead buildx `_state` volumes — NEVER named ones blindly: orphaned session
+  volumes (`*_browser_data`, `*_browser_profile*`) carry live login sessions (the linkedin
+  resurrection depended on exactly this), `docker-model-runner-models` is DMR's model store
+  though invisible to container mount audits, `*_social_*`/`*_redis_*` superseded copies need
+  review before deletion.
+- `WSL-Sparse-Nightly` (04:00) reclaims vhdx slack — it must run AFTER prune passes to
+  materialize host-level savings. Never sparse-convert the vhdx manually.
 
 ## Failure modes that are now impossible-by-design
 

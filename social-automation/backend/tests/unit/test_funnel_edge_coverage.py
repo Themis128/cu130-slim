@@ -342,6 +342,9 @@ class TestApplyPostgresSkips:
                 "proposals": [],
                 "projects": [],
                 "recipient_emails": {},
+                "site_intents": [],
+                "wa_inbound": [],
+                "inbox_threads": [],
             },
         )
         p = people["email:a@b.c"]
@@ -362,6 +365,9 @@ class TestApplyPostgresSkips:
                 "proposals": [],
                 "projects": [],
                 "recipient_emails": {},
+                "site_intents": [],
+                "wa_inbound": [],
+                "inbox_threads": [],
             },
         )
         p = people["email:au@b.c"]

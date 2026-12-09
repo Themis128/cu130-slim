@@ -14,9 +14,24 @@
   when the estate or process changes — docs are part of the change, not optional.
 - **Cost rule** — the owner does not want to pay money: free tier / self-hosted
   / zero-cost always wins; flag any pick that incurs cost before executing.
+- **Personal Instagram stays private** — `t_baltzakis` (the owner's personal IG)
+  must never be used, linked, or demonstrated on any business-facing surface:
+  no App Review demos/screencasts/instructions, no publish or engagement
+  automation, no account-connect flows, no test/reviewer material. The only
+  business-facing identity is `cloudless.gr` (business portfolio
+  `1558125105019725`, business IG `@cloudless.gr`).
 - **Cloudflare-first** — the cloud provider is Cloudflare; advantage every free
   CF solution (R2, Workers, Workers AI, Tunnel, Pages, D1, CDN, Email Routing)
   before any other provider or new infra.
+
+- **Datalake → Talk reporting** — `talk-datalake-digest` beat (07:45 daily,
+  reports queue) posts the funnel/engagement/channel digest into the
+  Nextcloud Talk ops room (`app/services/talk_digest.py` — pure renderer +
+  async collectors; anomalies always carry data backing + drill-down links,
+  never fabricated metrics). Public customer room
+  `https://cloud.cloudless.gr/call/7837402089` is the customer contact lane;
+  propagation state per platform lives in serena memory
+  `talk-link-in-profiles.md`.
 
 ## Persistent backlog (read first, update last)
 
@@ -174,6 +189,19 @@ grounded in `services/ops_runbooks.py` → whitelisted reruns
 - If `:5555` refuses, wireless debugging reverted to TLS-pairing: run `adb mdns services` and connect to the `_adb-tls-connect._tcp` endpoint (port rotates per session, e.g. `:46439`). USB fallback: `/mnt/c/Users/tbaltzakis/AppData/Local/Android/Sdk/platform-tools/adb.exe` via interop. Termux SSH `:8022` (`u0_a357`) is the no-ADB fallback.
 - SMS-OTP automation: `human-gate-bridges/scripts/wa_verify.py`, `phone-2fa-ops/scripts/fb_code.py`, `phone_gmail_otp.py` poll `content://sms/inbox` over adb (+ doveadm mail fallback). Workers have the phone RSA key mounted at `/run/li-adb-keys` (compose `LINKEDIN_ADB_KEY_DIR`) — container-side SMS reads verified. UI automation: `phone-access` skill (`scripts/phone-mcp-server.py`).
 - **Phone rules (user-stated)** — prefer the user's phone for account flows when it's easier ("use the accounts at my mobile"). Instagram, Facebook, TikTok and all Meta platform drives (logins, OAuth consents, verifications) run ONLY through the official apps on the phone — NEVER any browser (desktop or phone), and never phone-browser login forms. If an official app is missing, install it via the Play Store autonomously first. This scopes interactive account drives — unattended session healer/recovery lanes (`session_healer`, session-ops sweeps, whether scheduled or agent-triggered) keep their existing lanes until the user says otherwise.
+
+## LinkedIn newsletter media lane (2026-12-09)
+
+- Newsletter issues carrying media attachments REQUIRE the linkedin-browser-sidecar —
+  the bridge fallback refuses media by design. The sidecar was retired 2026-12-08 and
+  resurrected 2026-12-09 via `sidecar-standalone.yml` (host overlay; durable service
+  definition in master compose `dev` profile). Its persistent chrome profile lives on
+  the `linkedin_browser_data` volume — NEVER prune it in volume cleanups even when it
+  shows orphaned; same class for `*_browser_data` / `*_browser_profile*` volumes.
+- Cold-start navigations can trip a spurious `navigation_http_error` circuit — verify
+  `page_ok:true` before treating it as a real LinkedIn restriction; the canonical tool
+  is `.devin/skills/linkedin-newsletter-ops/scripts/newsletter_recover.py` which
+  auto-clears expired circuits and requeues/dispatches/watches.
 
 ## Compose project topology — READ BEFORE ANY docker compose COMMAND (2026-12-06)
 
