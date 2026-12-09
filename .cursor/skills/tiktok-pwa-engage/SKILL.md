@@ -71,22 +71,30 @@ tt_pwa_engage.py [--likes N] [--comments N] [--follows N]
 ```
 
 Same pool semantics as `tiktok_phone_engage.py` — pick one query and
-one comment text per pass, rotate pools across runs. Logs JSONL to
-`~/logs/tiktok-pwa-engage.jsonl` (`TIKTOK_PWA_LOG`), suggestion
-harvest to `~/logs/tiktok-search-suggestions.jsonl`
-(`TIKTOK_SUGGESTIONS_LOG`).
+one comment text per pass, rotate pools across runs. The script runs
+ON Windows so its JSONL lands in `C:\Users\tbaltzakis\logs\
+(tiktok-pwa-engage.jsonl)` unless `TIKTOK_PWA_LOG`/`TIKTOK_SUGGESTIONS_LOG`
+are set; the WSL-side wrapper log is `~/logs/tiktok-pwa-engage.log`.
 
-## Scheduling
+## Scheduling (live 2026-12-10)
 
-Not yet on cron — bring-up verified 2026-12-09/10 with manual
-winps invocations (likes/comments/follows all confirmed on
-'cloud costs', 'digital marketing', 'cloud computing'). When wiring
-a schedule, reuse `tiktok_engage_pass.sh` patterns (flock, query
-rotation, `tg_alert.py` deduped alerts, ops_watchers registration)
-with a Windows-side trigger or a WSL cron calling `winps`. NOTE: the
-PWA shares the Windows desktop — a pass steals the user's mouse
-focus briefly per click; keep `--max-seconds` modest and prefer
-idle hours.
+`scripts/tiktok_pwa_engage_pass.sh` wraps the driver for cron:
+flock `/tmp/tiktok-pwa-engage-pass.lock`, same query/comment pools,
+hidden-console invocation (`pythonw.exe` + `mcp-hide.pyw` — `timeout`
+can't exec the `winps` bash function), logs to
+`~/logs/tiktok-pwa-engage.log`, TG #ops alert deduped 20h via
+`tg_alert.py`. Host crontab runs it 3×/day at 11:53 / 18:17 / 23:41
+(local), offset from the phone lane's 09:23 / 15:41 / 21:07.
+Registered in ops control plane as `cron-tiktok-pwa-engage-pass-sh`
+(external watcher, freshness via `tiktok-pwa-engage-cron.log`).
+Env knobs: `TIKTOK_PWA_LIKES/_COMMENTS/_FOLLOWS`,
+`TIKTOK_PWA_MAX_SECONDS`, `TIKTOK_PWA_DRY=1`.
+
+NOTE: the PWA shares the Windows desktop — a pass steals the user's
+mouse focus briefly per click; the 11:53/18:17/23:41 slots target
+idle hours and `--max-seconds` stays at 420. Do NOT run this lane
+and the phone-ADB lane at the same time (double-act spam risk on
+one account).
 
 ## Gotchas
 

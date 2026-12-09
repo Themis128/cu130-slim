@@ -342,9 +342,13 @@ def follow_author(w, dry: bool) -> bool:
                 n = c.Name or ""
                 r = c.BoundingRectangle
                 # author handle links sit above the action rail
-                if r.top > 500 and "@" not in n and \
-                        "watch more" not in n.lower() and \
-                        "category" not in n.lower() and len(n) < 60:
+                badge = {"live", "shop", "series", "events", "following",
+                         "for you", "explore", "following"}
+                if r.top > 500 and "@" not in n and len(n) < 60 and \
+                        n.strip().lower() not in badge and \
+                        not any(b in n.lower() for b in
+                                ("watch more", "category", "sound",
+                                 "hashtag", "location")):
                     author = c
                     break
         except Exception:
