@@ -70,7 +70,7 @@ jobs:
     # queue:max keeps every PR's required check waiting FIFO instead of the
     # newest pending job cancelling older pending required checks.
     concurrency:
-      group: ci-heavy-cu130-slim
+      group: ci-heavy-cu130-slim-v2
       queue: max
     needs: changes
     if: needs.changes.outputs.relevant == 'true'
