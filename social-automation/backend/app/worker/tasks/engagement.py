@@ -165,11 +165,14 @@ async def _run(limit: int):
             gated_comments = (
                 (
                     await db.execute(
-                        select(EngagementAction).where(
+                        select(EngagementAction)
+                        .where(
                             EngagementAction.status == "pending_human_gate",
                             EngagementAction.action == "comment",
                             EngagementAction.comment_draft.isnot(None),
-                        ).order_by(EngagementAction.created_at.asc()).limit(int(os.environ.get("ENGAGE_SERENA_REVIEW_BATCH", "12")))
+                        )
+                        .order_by(EngagementAction.created_at.asc())
+                        .limit(int(os.environ.get("ENGAGE_SERENA_REVIEW_BATCH", "12")))
                     )
                 )
                 .scalars()
