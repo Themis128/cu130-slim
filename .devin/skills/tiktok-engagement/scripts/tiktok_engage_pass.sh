@@ -45,4 +45,18 @@ timeout "$(( ${TIKTOK_ENGAGE_MAX_SECONDS:-600} + 120 ))" \
   >>"$LOG" 2>&1
 rc=$?
 echo "$(date -Is) pass end rc=$rc" >>"$LOG"
+
+# alert on failure, deduped to one ops alert per 20h
+if [ "$rc" -ne 0 ] && [ "${TIKTOK_ENGAGE_DRY:-0}" != "1" ]; then
+  STAMP="$HOME/logs/.tiktok-engage-alerted"
+  now=$(date +%s)
+  last=$(cat "$STAMP" 2>/dev/null || echo 0)
+  if [ $((now - last)) -gt 72000 ]; then
+    echo "$now" >"$STAMP"
+    tail -5 "$LOG" | tr '\n' ' ' | cut -c1-400 > /tmp/tt-engage-alert.txt
+    python3 "$HOME/cu130-slim/.devin/skills/telegram-alert-ops/scripts/tg_alert.py" \
+      ops "tiktok-engage pass failed rc=$rc serial=$SERIAL — $(cat /tmp/tt-engage-alert.txt)" \
+      >>"$LOG" 2>&1 || true
+  fi
+fi
 exit $rc
