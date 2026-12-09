@@ -191,7 +191,7 @@ async def post_talk_digest(db: AsyncSession, team_id: UUID) -> dict[str, Any]:
 
 async def run_talk_digest_for_all_teams(db: AsyncSession) -> list[dict[str, Any]]:
     """Fan-out over teams — mirrors the other digest lanes."""
-    from app.models.team import Team
+    from app.models.user import Team
 
     teams = (await db.execute(select(Team.id))).scalars().all()
     results = []
