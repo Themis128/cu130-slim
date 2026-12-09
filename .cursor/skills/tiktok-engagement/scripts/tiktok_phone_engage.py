@@ -374,9 +374,16 @@ def main() -> int:
         return 3
 
     if args.search:
-        if not run_search(d, args.search):
-            print("search did not produce results", file=sys.stderr)
+        print(f"search query: {args.search}")
+        if not ensure_feed(d, args.serial):
+            print("could not reach feed before search", file=sys.stderr)
             return 4
+        if not run_search(d, args.search):
+            # stale surface (results grid/inbox) — reseed and retry once
+            ensure_feed(d, args.serial)
+            if not run_search(d, args.search):
+                print("search did not produce results", file=sys.stderr)
+                return 4
         print(f"search '{args.search}' -> results")
 
     deadline = time.time() + args.max_seconds
