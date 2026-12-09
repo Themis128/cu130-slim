@@ -179,3 +179,25 @@ async def test_run_for_all_teams_fans_out_and_tolerates_team_failure():
     assert results[0]["posted"] is True
     assert results[1]["posted"] is False
     assert "error" in results[1]
+def test_send_talk_datalake_digest_task_wrapper(monkeypatch):
+    import asyncio
+
+    import app.services.talk_digest as SVC
+    import app.worker.tasks.talk_digest as TD
+
+    class _FakeSession:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *a):
+            return False
+
+    async def _fake_run_all(db):
+        return [{"posted": True}, {"posted": False}, {}]
+
+    monkeypatch.setattr(TD, "run_async", lambda c: asyncio.run(c))
+    monkeypatch.setattr(TD, "task_session", lambda: _FakeSession())
+    monkeypatch.setattr(SVC, "run_talk_digest_for_all_teams", _fake_run_all)
+
+    out = TD.send_talk_datalake_digest()
+    assert out == {"teams": 3, "posted": 1, "results": [{"posted": True}, {"posted": False}, {}]}
