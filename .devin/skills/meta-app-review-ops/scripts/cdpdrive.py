@@ -10,9 +10,11 @@ Usage:
     tab.click_text('In 1 use case')
     tab.evaluate('location.href')
 """
-import json, time, urllib.request, websocket
+import json, os, time, urllib.request, websocket
 
-HOST = '192.168.96.1:9229'
+# Tailscale CGNAT survives the host's vSwitch subnet churn (192.168.x moved
+# before); override with CDP_HOST if the LAN bind is preferred.
+HOST = os.environ.get('CDP_HOST', '100.83.120.93:9229')
 
 def tabs(retries=4):
     for i in range(retries):
