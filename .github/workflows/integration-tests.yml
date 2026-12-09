@@ -72,7 +72,6 @@ jobs:
     # reachable by label hostname without publishing host ports.
     container:
       image: python:3.11-bookworm
-      options: --memory=8g --cpus=2
     defaults:
       run:
         # Container jobs default `run` steps to sh — the /dev/tcp readiness
