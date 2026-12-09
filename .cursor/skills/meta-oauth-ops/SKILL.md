@@ -13,6 +13,19 @@ description: Re-authenticate Meta-platform SocialAuto accounts (facebook, instag
 Source of truth for how each `social_accounts` row heals. Verified live
 2026-11-13/14 after a Meta password change revoked all four rows.
 
+
+## Preferred drive lane (2026-12-09 — VERIFIED end-to-end)
+
+When the user's Win11 host is reachable: **the Edge-PWA lane beats every other
+drive surface.** The Meta PWAs are Edge apps sharing the Edge default-profile
+cookie jar — if any PWA already carries the right account session, launching
+`msedge.exe --new-window <authorize_url>` renders the consent screen
+pre-authenticated; one `win_uia.py` click on "Continue As <account>" completes
+the callback. No password, no 2FA, no phone, no CDP. The CDP debug Chrome
+(:9229) is a separate chrome-debug-profile — personal sessions do NOT exist
+there. Full procedure + hazards: `win-meta-pwa-ops/SKILL.md` → "OAuth consent
+lane". Cloudless.gr Threads connected this way in <3 min unattended.
+
 ## 1. Where each platform connects
 
 | Row | Lane | Notes |
