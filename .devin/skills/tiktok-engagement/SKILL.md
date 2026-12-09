@@ -68,13 +68,18 @@ First live-verify descs on a new build (same caveat as IG/Threads).
   SMB-fit. Prefer Greek queries (`τεχνητή νοημοσύνη`,
   `επιχειρήσεις`, `τεχνολογία`) for persona density.
 
-## Scheduled passes (added 2026-12-09)
+## Scheduled passes (added 2026-12-09; PWA is now MAIN 2026-12-10)
+
+Owner directive 2026-12-10: the Windows PWA lane
+(`tiktok-pwa-engage`) is the primary engagement surface — this
+phone-ADB lane is backup only, reduced to 1×/day (21:07; the 09:23
+and 15:41 crons are commented `# PAUSED-PWA-MAIN`).
 
 `scripts/tiktok_engage_pass.sh` wraps the driver for cron: auto-detects
 the phone serial, rotates an 8-query niche pool (`--searches`) and an
 8-comment pool (`--comment-texts`) so passes don't look templated,
 flock-guarded, logs to `~/logs/tiktok-engage.log`. Host crontab runs it
-3×/day (09:23 / 15:41 / 21:07) via `bash <path>` (committed 100644 —
+1×/day (21:07) via `bash <path>` (committed 100644 —
 never rely on the exec bit). Non-zero exits alert TG #ops through
 `tg_alert.py`, deduped to one alert per 20h (`~/logs/.tiktok-engage-alerted`).
 Registered in the ops control plane as `cron-tiktok-engage-pass-sh`
@@ -86,6 +91,17 @@ likes), TikTok search rewards long-tail local/Greek queries, reply to
 comments in the first hour — never engagement pods (TikTok's Sept-2026
 integrity policy bans inauthentic automation; keep comments genuine
 and per-post).
+
+## Second surface: Windows TikTok PWA (2026-12-10)
+
+`tiktok-pwa-engage` skill — `tt_pwa_engage.py` drives the Windows 11
+TikTok PWA (Edge minimal-ui, `BytedancePte.Ltd.TikTok`) over UIA from
+WSL via `winps`. Same `--searches`/`--comment-texts` pool semantics,
+no phone foreground contention, no adb dependency. Deployed to
+`C:\Users\tbaltzakis\devin-scripts\tt_pwa_engage.py`; logs to
+`~/logs/tiktok-pwa-engage.jsonl`. Use it when the phone is busy or
+ADB is down; do not run both lanes simultaneously on the same
+account (double-act spam risk).
 
 ## Ops gotchas
 

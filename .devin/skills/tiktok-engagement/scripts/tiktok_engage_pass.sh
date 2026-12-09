@@ -40,10 +40,18 @@ ARGS=(--likes "${TIKTOK_ENGAGE_LIKES:-5}"
 [ "${TIKTOK_ENGAGE_DRY:-0}" = "1" ] && ARGS+=(--dry)
 
 echo "$(date -Is) pass start serial=$SERIAL dry=${TIKTOK_ENGAGE_DRY:-0}" >>"$LOG"
-timeout "$(( ${TIKTOK_ENGAGE_MAX_SECONDS:-600} + 120 ))" \
-  env PHONE_SERIAL="$SERIAL" "$PY" "$HERE/tiktok_phone_engage.py" "${ARGS[@]}" \
-  >>"$LOG" 2>&1
-rc=$?
+rc=0
+# rc=4 (search surface unreachable) is usually transient foreground theft
+# by other phone crons — retry once after a pause. rc=3 (dead session)
+# is a human gate, never retry.
+for attempt in 1 2; do
+  timeout "$(( ${TIKTOK_ENGAGE_MAX_SECONDS:-600} + 120 ))" \
+    env PHONE_SERIAL="$SERIAL" "$PY" "$HERE/tiktok_phone_engage.py" "${ARGS[@]}" \
+    >>"$LOG" 2>&1
+  rc=$?
+  [ "$rc" -ne 4 ] && break
+  [ "$attempt" -eq 1 ] && { echo "$(date -Is) rc=4 — retrying in 90s" >>"$LOG"; sleep 90; }
+done
 echo "$(date -Is) pass end rc=$rc" >>"$LOG"
 
 # alert on failure, deduped to one ops alert per 20h

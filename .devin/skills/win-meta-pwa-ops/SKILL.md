@@ -114,6 +114,37 @@ Key history (verified live 2026-12-04):
    Personal profile, IG PWA + Threads login via FB/IG session without
    any password.
 
+
+## OAuth consent lane (VERIFIED 2026-12-09 — the canonical mint path)
+
+The Meta PWAs on this host are **Edge** apps (MS Store wrappers) sharing the
+**Edge default profile** cookie jar — NOT the CDP debug Chrome (:9229 is a
+separate `chrome-debug-profile`; personal sessions do not exist there).
+The Threads PWA session was found already logged in as `@cloudless.gr`.
+
+To complete any Meta-platform OAuth consent (threads/instagram/facebook):
+
+1. Mint the authorize URL in social-api (docker cp script + exec — never
+   heredoc-through-docker-exec stdin, it mangles).
+2. Launch Edge with it: `Start-Process msedge.exe -ArgumentList '--new-window "<url>"'`
+   — same profile as the PWA, so the consent screen resolves the correct
+   account session with zero credentials.
+3. Click `Continue As <account>` via `win_uia.py` (dump → rect center → click).
+4. The callback writes the social_accounts row; verify by decrypting with
+   `app.core.security.decrypt_token` + a live `graph.threads.net/v1.0/me` call.
+
+Verified end-to-end: cloudless.gr Threads connected (row active, 60-day token,
+me-endpoint identity match) in under 3 minutes unattended.
+
+**Hazards:**
+- `ctrl+l` does NOT focus an omnibox inside a PWA — typed text lands in the
+  post composer (near-leak of the authorize URL into a draft). NEVER type
+  URLs into a PWA; launch Edge with the URL instead.
+- If a draft accident happens: composer Cancel → "Don't save" discards it.
+- The desktop device-based OIDC chain (IG chooser → facebook.com/login/
+  device-based/oidc) is a dead lane ("Sorry, something went wrong") — do not
+  retry it; this Edge lane replaces it.
+
 ## Checkpoint handling
 
 - A `VALID_GATED` probe means password is right — next page is push-2FA
