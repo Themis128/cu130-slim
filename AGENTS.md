@@ -14,6 +14,12 @@
   when the estate or process changes — docs are part of the change, not optional.
 - **Cost rule** — the owner does not want to pay money: free tier / self-hosted
   / zero-cost always wins; flag any pick that incurs cost before executing.
+- **Personal Instagram stays private** — `t_baltzakis` (the owner's personal IG)
+  must never be used, linked, or demonstrated on any business-facing surface:
+  no App Review demos/screencasts/instructions, no publish or engagement
+  automation, no account-connect flows, no test/reviewer material. The only
+  business-facing identity is `cloudless.gr` (business portfolio
+  `1558125105019725`, business IG `@cloudless.gr`).
 - **Cloudflare-first** — the cloud provider is Cloudflare; advantage every free
   CF solution (R2, Workers, Workers AI, Tunnel, Pages, D1, CDN, Email Routing)
   before any other provider or new infra.
