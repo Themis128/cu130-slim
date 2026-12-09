@@ -27,6 +27,15 @@ are scheduled for permanent deletion (30-day window, cancels if logged
 into before Dec 30, 2026). Flow + the throwaway password now on that
 account: `meta-profile-deletion-ops` SKILL.md.
 
+## Personal IG stays private (owner directive 2026-12-09)
+
+- `t_baltzakis` (IG + Threads) is the owner's **personal** profile —
+  it stays private and must never appear on any business-facing surface:
+  no App Review demos/screencasts/instructions, no publish or engagement
+  automation, no account-connect, no reviewer/test material.
+- The only business-facing identity is `cloudless.gr` (business
+  portfolio `1558125105019725`, IG `@cloudless.gr`).
+
 ## The one password rule
 
 - The **Meta Account password** is a single owner-set credential for
