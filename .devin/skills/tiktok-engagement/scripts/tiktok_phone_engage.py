@@ -283,15 +283,56 @@ def follow_author(d, dry: bool) -> bool:
     return ok
 
 
-def run_search(d, query: str) -> bool:
-    """Bottom-nav Search -> type query -> tap Search button."""
-    info = d.dump_hierarchy()
-    m = re.search(r'(?:text|content-desc)="Search"[^>]*'
-                  r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', info)
+def go_home(d) -> bool:
+    """Tap the bottom-nav Home tab. Profile/inbox/search surfaces share
+    the tab bar (so _feed_visible passes there) but have no Search bar —
+    run_search needs the For-You feed. Returns True if Home was tapped
+    or we are already on a feed surface."""
+    h = d.dump_hierarchy()
+    m = re.search(
+        r'(?:text|content-desc)="Home"[^>]*'
+        r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', h)
     if not m:
-        return False
+        return _feed_visible(d)
     x1, y1, x2, y2 = map(int, m.groups())
-    d.click((x1 + x2) // 2, (y1 + y2) // 2)
+    cy = (y1 + y2) // 2
+    if cy < 1800:  # not the bottom-nav Home (e.g. a 'Home' label up top)
+        return _feed_visible(d)
+    joined = " | ".join(dump_texts(d))
+    if "For You" in joined or "Following" in joined:
+        return True  # already on the feed
+    d.click((x1 + x2) // 2, cy)
+    time.sleep(3)
+    return _feed_visible(d)
+
+
+NODE = (r'<node[^>]*?(?:text|content-desc)="{label}"[^>]*?'
+        r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*>')
+
+
+def _pick_node(info: str, label: str, topmost: bool = False):
+    """Bounds of a clickable node labelled `label`. Feed captions can
+    contain the same words — restrict to clickable=true and prefer the
+    topmost match (chrome sits above content)."""
+    best = None
+    for m in re.finditer(NODE.format(label=re.escape(label)), info):
+        node = m.group(0)
+        if 'clickable="true"' not in node:
+            continue
+        x1, y1, x2, y2 = map(int, m.groups()[-4:])
+        key = y1 if topmost else -y1
+        if best is None or key < best[0]:
+            best = (key, (x1 + x2) // 2, (y1 + y2) // 2)
+    return (best[1], best[2]) if best else None
+
+
+def run_search(d, query: str) -> bool:
+    """Top search affordance -> type query -> tap Search button."""
+    info = d.dump_hierarchy()
+    pt = _pick_node(info, "Search", topmost=True)
+    if not pt:
+        return False
+    d.click(*pt)
     time.sleep(4)
     # clear any existing text: tap clear affordance if present
     info = d.dump_hierarchy()
@@ -309,12 +350,40 @@ def run_search(d, query: str) -> bool:
             time.sleep(0.15)
     time.sleep(1.0)
     info = d.dump_hierarchy()
-    m = re.search(r'text="Search"[^>]*'
-                  r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', info)
-    if not m:
+    # harvest "Related to your search" suggestions before submitting —
+    # feeds search-driven content mining (trendwatch lane). Collect
+    # texts that follow the first "related" header in dump order.
+    ordered = re.findall(
+        r'(?:text|content-desc)="([^"]{2,80})"', info)
+    sugg = []
+    seen_related = False
+    skip = {"see more", "down", "refresh", "more", "close", "search"}
+    for t in ordered:
+        low = t.strip().lower()
+        if "related to your search" in low or "others searched" in low:
+            seen_related = True
+            continue
+        if (seen_related and low not in skip
+                and not low.startswith("@") and t.strip() not in sugg):
+            sugg.append(t.strip())
+        if len(sugg) >= 20:
+            break
+    if sugg:
+        out = Path(os.environ.get(
+            "TIKTOK_SUGGESTIONS_LOG",
+            os.path.expanduser("~/logs/tiktok-search-suggestions.jsonl")))
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with out.open("a") as f:
+                f.write(json.dumps({
+                    "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                    "query": query, "suggestions": sugg[:20]}) + "\n")
+        except OSError:
+            pass
+    pt = _pick_node(info, "Search", topmost=True)
+    if not pt:
         return False
-    x1, y1, x2, y2 = map(int, m.groups())
-    d.click((x1 + x2) // 2, (y1 + y2) // 2)
+    d.click(*pt)
     time.sleep(6)
     return query[:12] in " | ".join(dump_texts(d)) or \
         "Videos" in " | ".join(dump_texts(d))
@@ -375,6 +444,7 @@ def main() -> int:
 
     if args.search:
         print(f"search query: {args.search}")
+        go_home(d)  # profile/inbox surfaces have no Search bar
         if not ensure_feed(d, args.serial):
             print("could not reach feed before search", file=sys.stderr)
             return 4
