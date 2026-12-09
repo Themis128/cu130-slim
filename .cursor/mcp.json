@@ -86,6 +86,13 @@
         "--static-oauth-client-info",
         "{\"client_id\":\"1601185624273.8899143856786\",\"redirect_uris\":[\"http://localhost:3119/callback\",\"http://127.0.0.1:3119/callback\"]}"
       ]
+    },
+    "serena": {
+      "command": "bash",
+      "args": [
+        "-c",
+        "for d in \"$PWD\" /home/ubuntu/repos/cu130-slim /home/tbaltzakis/cu130-slim; do if [ -x \"$d/.devin/skills/serena-ops/scripts/serena-mcp-launcher.sh\" ]; then exec \"$d/.devin/skills/serena-ops/scripts/serena-mcp-launcher.sh\"; fi; done; echo 'serena-mcp-launcher.sh not found' >&2; exit 1"
+      ]
     }
   }
 }
