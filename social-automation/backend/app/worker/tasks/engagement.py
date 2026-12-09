@@ -194,7 +194,8 @@ async def _run(limit: int):
                     "(2) ends conversation-forward (question or invitation) in the 3C style; "
                     "(3) no invented facts, numbers, or claims absent from the post; "
                     "(4) no LLM slop (delve, leverage, showcasing, 'in today\\'s fast-paced world'); "
-                    "(5) reads like a sharp human peer, not a brand shilling itself. "
+                    "(5) reads like a sharp human peer, not a brand shilling itself; "
+                    "(6) REJECT jargon injection — tech buzzphrases (edge-data sync, D1/R2, cold layout, latency floors) shoehorned into posts whose topic has nothing to do with that infrastructure (verified pattern 2026-12-09: motorcycle/kindness posts getting edge-sync questions — instant bot smell). "
                     "Answer EXACTLY one word: APPROVE, REJECT, or ESCALATE."
                 )
                 prompt = f"ORIGINAL POST:\n{source_text[:1200]}\n\nCOMMENT DRAFT:\n{(a.comment_draft or '')[:600]}"
