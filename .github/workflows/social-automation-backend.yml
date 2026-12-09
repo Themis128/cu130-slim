@@ -64,8 +64,19 @@ jobs:
   test:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+    # Heavy pytest job stays GitHub-hosted: the self-hosted 12GB WSL VM also
+    # runs the production browser estate and cannot collect this suite reliably.
     timeout-minutes: 30
     runs-on: ubuntu-24.04
+    # Container job: service containers join the job's private network and are
+    # reachable by label hostname without publishing host ports.
+    container:
+      image: python:3.11-bookworm
+    defaults:
+      run:
+        # Container jobs default `run` steps to sh — the /dev/tcp readiness
+        # probes and bash-isms below need bash.
+        shell: bash
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:16-alpine
@@ -73,8 +84,6 @@ jobs:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
           POSTGRES_DB: social_test
-        ports:
-          - 5432:5432
         options: >-
           --health-cmd="pg_isready -U test"
           --health-interval=10s
@@ -82,8 +91,6 @@ jobs:
           --health-retries=5
       redis:
         image: mirror.gcr.io/library/redis:7-alpine
-        ports:
-          - 6379:6379
         options: >-
           --health-cmd="redis-cli ping"
           --health-interval=10s
@@ -98,13 +105,10 @@ jobs:
       - name: Trust workspace gitdir (self-hosted runner ownership)
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
+      # No setup-python: the job container IS python:3.11-bookworm, and the
+      # self-hosted toolcache's cached interpreter breaks inside containers
+      # (spawn pip ENOENT — host-installed toolcache binaries aren't
+      # container-safe).
       - name: Cache Python dependencies
         uses: actions/cache@v6
         with:
@@ -116,7 +120,11 @@ jobs:
       - name: Install dependencies
         run: |
           cd social-automation/backend
-          pip install -e ".[dev]"
+          # uv installs the fat [dev] set ~10x faster and with a fraction of
+          # pip's RSS — two container jobs pip-installing in parallel OOM'd
+          # the shared docker-desktop VM (exit 137 @4g cap, exit 255 @8g).
+          pip install uv
+          uv pip install --system -e ".[dev]"
 
       - name: Run linting
         run: |
@@ -163,8 +171,15 @@ jobs:
             --lines 99.0 --branches 95.3
         env:
           CI: "true"
-          DATABASE_URL: postgresql+asyncpg://test:test@localhost:5432/social_test
-          REDIS_URL: redis://localhost:6379/0
+          DATABASE_URL: postgresql+asyncpg://test:test@postgres:5432/social_test
+          REDIS_URL: redis://redis:6379/0
+          MESSENGER_REDIS_URL: redis://redis:6379/1
+          # Dead-end local model endpoints so tests use their CI fixtures/mocks.
+          DMR_URL: http://127.0.0.1:1/engines/llama.cpp/v1
+          DMR_BASE_URL: http://127.0.0.1:1
+          DMR_VLLM_URL: http://127.0.0.1:1/engines/vllm/v1
+          LOCAL_NIM_URL: http://127.0.0.1:1/v1/infer
+          TELEGRAM_MCP_URL: http://127.0.0.1:1/mcp
           SECRET_KEY: test-secret-key-for-testing-only
           ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef
           JWT_SECRET_KEY: test-jwt-secret-key-for-testing-only

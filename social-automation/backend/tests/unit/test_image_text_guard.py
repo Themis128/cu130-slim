@@ -194,6 +194,10 @@ class TestMonetizationGarbleFallback:
             patch("app.services.comfyui_image.generate_image", new=gen),
             patch("app.services.gpu_arbiter.media_gpu_lock", new=_fake_gpu_lock),
             patch("app.services.image_text_guard.check_image_text", new=fake_check),
+            # infographic overlay hits live DMR/PIL on self-hosted runners —
+            # pin it to a pass-through so persisted bytes stay flux-png
+            patch("app.services.infographic_renderer.generate_infographic_content", new=AsyncMock(return_value={"headline": "t"})),
+            patch("app.services.infographic_renderer.render_infographic", new=MagicMock(side_effect=lambda _c, png: png)),
             patch("app.services.media_storage.persist_generated_image", new=persist),
         ):
             team = SimpleNamespace(id=uuid.uuid4())

@@ -63,7 +63,7 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
 }
 
-const FILE = new File(['x'], 'f.png')
+const FILE = { name: 'f.png' } as unknown as File
 
 // [label, render hook, apiGroup.method, expected args]
 const QUERY_CASES: Array<[string, () => unknown, string, string, unknown[]?]> = [
