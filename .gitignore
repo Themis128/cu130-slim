@@ -171,7 +171,7 @@ run_pw_e2e.sh
 .docker-bin/
 
 # Serena MCP project state (per-machine)
-.serena/
+.serena/*
 !.serena/project.yml
 !.serena/memories/
 !.serena/memories/**

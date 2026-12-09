@@ -49,3 +49,21 @@
   java-gap-hackers-use-enter-company-systems published): xvfb repair →
   session health check → memory gate open → clear circuit → requeue →
   fire → watch. Encoded in `newsletter_diag_fire.sh`.
+
+## Unattended-publish automation (owner directive 2026-12-09)
+
+"Next time the newsletter must automatically follow the right path and be
+published directly." The automation now carries:
+
+- `memory_floor_watchdog.sh` — WSL cron every 5 min (INSTALLED
+  2026-12-09): pauses ollama + tiktok-browser-sidecar below 1200 MB free,
+  restores above 2000 MB. Continuous — no publish-window manual gate
+  needed. Worker containers cannot manage host memory; only a host cron
+  can. Never remove this cron entry.
+- Xvfb self-healing supervisors in the sidecar image (start.sh) —
+  container restarts self-repair the display; no manual intervention.
+- Step traces on publish-flow throws — first failure is self-diagnosing.
+- `_ensure_sidecar_ready` preflight already probes session+throttle before
+  publishing; combined with the above, the only remaining non-automatable
+  step is the once-per-months noVNC relogin when LinkedIn expires the
+  session (fingerprint-native sessions last months, not days).
