@@ -62,25 +62,14 @@ jobs:
           echo "new_app_files=$added" >> "$GITHUB_OUTPUT"
 
   test:
-    # Serialize fat container jobs fleet-wide across both backend CI
-    # workflows: concurrency groups are repository-scoped, so the PR number
-    # must NOT be part of this key. The self-hosted runners share one ~12GB
-    # WSL VM with the production browser estate; concurrent 8g job containers
-    # plus services OOM/restart it (silent docker exec death, exit 255).
-    # queue:max keeps every PR's required check waiting FIFO instead of the
-    # newest pending job cancelling older pending required checks.
-    concurrency:
-      group: ci-heavy-cu130-slim-v2
-      queue: max
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    # Self-hosted container job shares the loaded 12GB WSL VM — headroom over
-    # the GH-hosted baseline for pytest under CI load.
-    timeout-minutes: 90
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || fromJSON('["self-hosted","Linux","X64","cu130-slim"]') }}
+    # Heavy pytest job stays GitHub-hosted: the self-hosted 12GB WSL VM also
+    # runs the production browser estate and cannot collect this suite reliably.
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
     # Container job: service containers join the job's private network and are
-    # reachable by label hostname — no host ports are published, so concurrent
-    # self-hosted jobs can't collide on 5432/6379 with each other or prod.
+    # reachable by label hostname without publishing host ports.
     container:
       image: python:3.11-bookworm
       options: --memory=8g --cpus=2
