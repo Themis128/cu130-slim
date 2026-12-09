@@ -328,7 +328,7 @@ async def test_dispatch_normalizes_and_posts_wrapped_draft(monkeypatch):
         meta_data={"approved_via": "autopilot"},
     )
     cand = _row_cand(platform="linkedin", post_id="p1", post_text="serverless edge chat")
-    _use_db(monkeypatch, _TDB([[], [], [], [], [], [wrapped], [cand], []]))
+    _use_db(monkeypatch, _TDB([[], [], [], [], [wrapped], [cand], []]))
     await ENG._run(5)
     assert wrapped.status == "acted"
     assert wrapped.comment_draft == "nice grounded reply"
@@ -347,7 +347,7 @@ async def test_dispatch_skips_ungrounded_stored_draft(monkeypatch):
         meta_data={"approved_via": "human"},
     )
     cand = _row_cand(platform="linkedin", post_id="p1", post_text=SOURCE_POST)
-    _use_db(monkeypatch, _TDB([[], [], [], [], [], [bad], [cand], []]))
+    _use_db(monkeypatch, _TDB([[], [], [], [], [bad], [cand], []]))
     out = await ENG._run(5)
     assert bad.status == "skipped"
     assert bad.comment_draft is None
@@ -364,7 +364,7 @@ async def test_dispatch_bounces_unapproved_gated_action(monkeypatch):
     monkeypatch.delenv("COMMENT_REQUIRE_APPROVAL", raising=False)
     _patch_actors(monkeypatch, {"linkedin": {"ok": True}})
     row = _row_action(platform="linkedin", action="comment", status="pending", target_post_id="p1", comment_draft="nice take")
-    _use_db(monkeypatch, _TDB([[], [], [], [], [], [row], [], []]))
+    _use_db(monkeypatch, _TDB([[], [], [], [], [row], [], []]))
     await ENG._run(5)
     assert row.status == "pending_human_gate"
 
@@ -382,7 +382,7 @@ async def test_dispatch_human_approved_comment_reaches_actor(monkeypatch):
         meta_data={"approved_via": "human"},
     )
     cand = _row_cand(platform="linkedin", post_id="p1", post_text="endpointing tweak notes")
-    _use_db(monkeypatch, _TDB([[], [], [], [], [], [row], [cand], []]))
+    _use_db(monkeypatch, _TDB([[], [], [], [], [row], [cand], []]))
     out = await ENG._run(5)
     assert row.status == "acted"
     assert out["dispatched"] == ["linkedin:comment@h"]

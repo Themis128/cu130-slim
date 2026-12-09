@@ -54,12 +54,18 @@ class _Res:
 
 
 class _DB:
-    def __init__(self, results=()):
+    def __init__(self, results=(), counts=()):
         self.results = list(results)
+        self.counts = list(counts)
         self.added = []
         self.commits = 0
 
     async def execute(self, stmt):
+        # COUNT selects (e.g. the unmarked-approved probe ahead of dispatch)
+        # are served from a separate queue so their result never shifts the
+        # positional row results the tests queue.
+        if "count(" in str(stmt) and "group by" not in str(stmt).lower():
+            return _Res([self.counts.pop(0) if self.counts else 0])
         r = self.results.pop(0) if self.results else []
         return r if isinstance(r, _Res) else _Res(r)
 
@@ -84,6 +90,9 @@ class _ACM:
 def _use_db(monkeypatch, db):
     monkeypatch.setattr(SESSION, "async_session_maker", lambda: _ACM(db))
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
+    # serena_review runs an extra gated-comments select the legacy fixtures
+    # never queued a slot for — off by default; tests opt back in per-test.
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "0")
     return db
 
 
@@ -240,7 +249,6 @@ async def test_dispatch_full_sweep(monkeypatch):
                 [],  # hi-score repost query (none in this fixture)
                 [drafted, long_draft, no_cand, empty],
                 [cand_li, cand_m, cand_t],  # single cand_by_post prefetch
-                [],  # unmarked-'approved' count query
                 [ok_like, skip_like, fail_like, no_actor],
             ]
         ),
@@ -422,7 +430,6 @@ async def test_gate_ping_skips_undrafted_and_truncates(monkeypatch):
                     _row_cand(platform="linkedin", post_id="p1"),
                     _row_cand(platform="linkedin", post_id="p2"),
                 ],  # single cand_by_post prefetch
-                [],  # unmarked-'approved' count query
                 [],
             ]
         ),
@@ -1595,7 +1602,7 @@ async def test_dispatch_approved_needs_human_marker(monkeypatch):
     _patch_actors(monkeypatch, {"linkedin": {"ok": True}})
     human = _row_action(platform="linkedin", action="like", status="approved", meta_data={"approved_via": "human"})
     bare = _row_action(platform="linkedin", action="like", status="approved", target_author="stranded", meta_data={})
-    _use_db(monkeypatch, _DB([[], [], [], [], [], [human, bare]]))
+    _use_db(monkeypatch, _DB([[], [], [], [], [human, bare]]))
     out = await ENG._run(5)
     assert human.status == "acted"
     assert bare.status == "approved"  # inert — never reached the actor
@@ -1607,7 +1614,7 @@ async def test_dispatch_warns_once_on_unmarked_approved(monkeypatch, caplog):
     import logging
 
     _patch_actors(monkeypatch, {})
-    _use_db(monkeypatch, _DB([[], [], [], [], [8], []]))
+    _use_db(monkeypatch, _DB([[], [], [], [], []], counts=[8]))
     with caplog.at_level(logging.WARNING, logger="app.worker.tasks.engagement"):
         await ENG._run(5)
     hits = [r for r in caplog.records if "approved" in r.getMessage() and "human" in r.getMessage()]
@@ -1627,7 +1634,7 @@ async def test_dispatch_records_redacted_last_error(monkeypatch):
     )
     fb = _row_action(platform="facebook", action="like", status="pending", target_author="fb")
     ig = _row_action(platform="instagram", action="like", status="pending", target_author="ig")
-    _use_db(monkeypatch, _DB([[], [], [], [], [], [fb, ig]]))
+    _use_db(monkeypatch, _DB([[], [], [], [], [fb, ig]]))
     await ENG._run(5)
     assert fb.status == "failed"
     le = fb.meta_data["last_error"]
