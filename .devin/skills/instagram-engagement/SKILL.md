@@ -196,3 +196,13 @@ Cadence note: the full session ran ~20 min for 4 acts — this is the correct pa
 - Live UI fix: the profile tab can be labelled `Profile, updates`, not just
   `Profile`; `ig_phone_engage.py` now accepts the suffix. Dry-run follow
   counting was also corrected to respect the requested target.
+
+## Scheduled passes (added 2026-12-10)
+
+`scripts/ig_engage_pass.sh` wraps `ig_phone_engage.py` for cron:
+flock `/tmp/ig-engage-pass.lock`, serial auto-detect, TG #ops alert
+deduped 20h. Host crontab 1×/day. Meta engagement stays phone-ADB —
+the Windows Meta PWAs expose only browser chrome to UIA (no page
+DOM), verified 2026-12-10; see tiktok-pwa-engage SKILL.md gotchas.
+Env knobs: `IG_SERIAL`, `IG_ENGAGE_LIKES/_FOLLOW_BACKS/_DRY`,
+`IG_ENGAGE_MAX_SECONDS`.

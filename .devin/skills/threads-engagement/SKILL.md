@@ -88,3 +88,12 @@ github, forbes) + the Greek AI-for-business cluster above.
   immediately if a call/launcher is foreground.
 - Reply text must be genuine and per-post — generic praise is
   spam-flag bait. Pace ≥30s between replies, 15–35s between follows.
+
+## Scheduled passes (added 2026-12-10)
+
+`scripts/threads_engage_pass.sh` wraps `threads_phone_engage.py` for
+cron: flock `/tmp/threads-engage-pass.lock`, serial auto-detect, TG
+#ops alert deduped 20h. Host crontab 1×/day. Meta engagement stays
+phone-ADB — the Windows Meta PWAs expose only browser chrome to UIA
+(no page DOM), verified 2026-12-10. Env knobs: `THREADS_SERIAL`,
+`THREADS_ENGAGE_LIKES/_REPLIES/_DRY`, `THREADS_ENGAGE_MAX_SECONDS`.
