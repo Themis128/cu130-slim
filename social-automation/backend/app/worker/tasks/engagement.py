@@ -494,9 +494,13 @@ async def _run(limit: int):
                     failed.append(f"{r.platform}:no-actor")
                     continue
                 # Human gate: with COMMENT_REQUIRE_APPROVAL on (default), gated
-                # actions only reach an actor when a human approved them via
-                # POST /engagement/{id}/approve (stamps meta_data.approved_via).
-                if comment_require_approval() and r.action in ("comment", "repost", "duet_flag") and (r.meta_data or {}).get("approved_via") != "human":
+                # actions only reach an actor when approved — human via
+                # POST /engagement/{id}/approve (meta_data.approved_via='human')
+                # or the serena_review rubric lane ('serena_review'). Without
+                # the second lane an APPROVE'd row would re-gate every sweep
+                # and loop forever burning a DMR call each pass.
+                approved_via = (r.meta_data or {}).get("approved_via")
+                if comment_require_approval() and r.action in ("comment", "repost", "duet_flag") and approved_via not in ("human", "serena_review"):
                     r.status = "pending_human_gate"
                     continue
                 # 'approved' is human-only — belt-and-braces guard behind the

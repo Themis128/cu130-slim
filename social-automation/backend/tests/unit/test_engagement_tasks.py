@@ -1644,6 +1644,121 @@ async def test_dispatch_records_redacted_last_error(monkeypatch):
     assert ig.meta_data["skip_count"] == 1
 
 
+# ── serena_review gate lane ────────────────────────────────────────────
+
+
+def _gated_comment(**kw):
+    base = dict(
+        platform="linkedin",
+        action="comment",
+        status="pending_human_gate",
+        comment_draft="nice take on the endpointing tweak",
+        meta_data={},
+        score=9.0,
+    )
+    base.update(kw)
+    return _row_action(**base)
+
+
+@pytest.mark.asyncio
+async def test_serena_review_approve_promotes_and_dispatches(monkeypatch):
+    """APPROVE + score>=7 promotes to 'pending' (approved_via='serena_review')
+    and the dispatch gate accepts the lane — the comment acts the same sweep."""
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {"linkedin": {"ok": True}})
+    a = _gated_comment()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="endpointing tweak notes")
+    _use_db(monkeypatch, _DB([[], [], [], [a], [cand], [cand], [], [a], [cand]]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    dmr = AsyncMock(return_value={"text": "APPROVE"})
+    monkeypatch.setattr(DMR, "call_dmr_chat", dmr)
+    out = await ENG._run(5)
+    assert a.status == "acted"
+    assert a.meta_data["approved_via"] == "serena_review"
+    assert "linkedin:comment@h" in out["dispatched"]
+
+
+@pytest.mark.asyncio
+async def test_serena_review_reject_parks_skipped(monkeypatch):
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_comment()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="endpointing tweak notes")
+    _use_db(monkeypatch, _DB([[], [], [], [a], [cand], [cand], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setattr(DMR, "call_dmr_chat", AsyncMock(return_value={"text": "REJECT"}))
+    await ENG._run(5)
+    assert a.status == "skipped"
+    assert a.meta_data["skip_reason"] == "serena_review: rejected by brand-voice rubric"
+
+
+@pytest.mark.asyncio
+async def test_serena_review_escalate_stays_gated(monkeypatch):
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_comment()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="endpointing tweak notes")
+    _use_db(monkeypatch, _DB([[], [], [], [a], [cand], [cand], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setattr(DMR, "call_dmr_chat", AsyncMock(return_value={"text": "ESCALATE"}))
+    await ENG._run(5)
+    assert a.status == "pending_human_gate"
+
+
+@pytest.mark.asyncio
+async def test_serena_review_low_score_approve_stays_gated(monkeypatch):
+    """APPROVE below ENGAGE_SERENA_APPROVE_MIN_SCORE keeps the row for a human."""
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_comment(score=5.0)
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="endpointing tweak notes")
+    _use_db(monkeypatch, _DB([[], [], [], [a], [cand], [cand], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setattr(DMR, "call_dmr_chat", AsyncMock(return_value={"text": "APPROVE"}))
+    await ENG._run(5)
+    assert a.status == "pending_human_gate"
+
+
+@pytest.mark.asyncio
+async def test_serena_review_dmr_error_leaves_gated(monkeypatch, caplog):
+    """DMR down → break out, everything stays gated for the next sweep."""
+    import logging
+
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_comment()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="endpointing tweak notes")
+    _use_db(monkeypatch, _DB([[], [], [], [a], [cand], [cand], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setattr(DMR, "call_dmr_chat", AsyncMock(side_effect=RuntimeError("dmr down")))
+    with caplog.at_level(logging.WARNING, logger="app.worker.tasks.engagement"):
+        await ENG._run(5)
+    assert a.status == "pending_human_gate"
+    assert any("serena_review dmr error" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_serena_review_malformed_draft_preflight_skips(monkeypatch):
+    """A stored draft that fails preflight parks as skipped without a DMR call."""
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_comment(comment_draft='{"broken":')
+    _use_db(monkeypatch, _DB([[], [], [], [a], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    dmr = AsyncMock()
+    monkeypatch.setattr(DMR, "call_dmr_chat", dmr)
+    await ENG._run(5)
+    assert a.status == "skipped"
+    assert a.meta_data["skip_reason"].startswith("serena_review preflight:")
+    assert dmr.await_count == 0
+
+
 def test_redact_error_unit():
     assert ENG._redact_error(None) == ""
     assert ENG._redact_error("") == ""
