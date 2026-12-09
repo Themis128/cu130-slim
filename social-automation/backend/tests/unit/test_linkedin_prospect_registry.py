@@ -40,12 +40,18 @@ class _Res:
 
 
 class _DB:
-    def __init__(self, results=()):
+    def __init__(self, results=(), counts=()):
         self.results = list(results)
+        self.counts = list(counts)
         self.added = []
         self.commits = 0
 
     async def execute(self, stmt):
+        # COUNT selects (e.g. the unmarked-approved probe ahead of dispatch)
+        # are served from a separate queue so their result never shifts the
+        # positional row results the tests queue.
+        if "count(" in str(stmt) and "group by" not in str(stmt).lower():
+            return _Res([self.counts.pop(0) if self.counts else 0])
         r = self.results.pop(0) if self.results else []
         return r if isinstance(r, _Res) else _Res(r)
 
@@ -486,6 +492,9 @@ def _li_surface_sidecar(monkeypatch):
     # off the real bridge (CI has no browser-novnc — a resolved name
     # returns non-JSON garbage through evaluate).
     monkeypatch.setenv("LI_SCOUT_SURFACE", "sidecar")
+    # serena_review runs an extra gated-comments select the legacy fixtures
+    # never queued a slot for — off by default; tests opt back in per-test.
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "0")
 
 
 def _li_http(monkeypatch, handler):
@@ -1124,7 +1133,7 @@ async def test_dispatch_linkedin_act_bumps_prospect(monkeypatch):
 
     monkeypatch.setattr(SE, "bump_prospect_engaged", _bump)
     # empty drafts_needed → no cand prefetch query → acted rows are slot 6
-    db = _DB([[], [], [], [], [], [a]])
+    db = _DB([[], [], [], [], [a]])
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
     monkeypatch.setattr(SESSION, "async_session_maker", lambda: _ACM(db))
     monkeypatch.setattr(LA, "act", AsyncMock(return_value={"ok": True}))
@@ -1190,7 +1199,7 @@ async def test_dispatch_linkedin_act_bump_exception_swallowed(monkeypatch):
         raise RuntimeError("registry gone")
 
     monkeypatch.setattr(SE, "bump_prospect_engaged", _boom)
-    db = _DB([[], [], [], [], [], [a]])
+    db = _DB([[], [], [], [], [a]])
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
     monkeypatch.setattr(SESSION, "async_session_maker", lambda: _ACM(db))
     monkeypatch.setattr(LA, "act", AsyncMock(return_value={"ok": True}))
