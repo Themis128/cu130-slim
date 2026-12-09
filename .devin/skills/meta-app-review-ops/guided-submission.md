@@ -42,3 +42,15 @@ Everything below is prepared. You only click through Meta's wizard, paste, and u
   The workspace shows the connected Facebook Pages and Instagram professional
   accounts of the cloudless.gr business. Inbox shows unified messaging,
   Analytics shows engagement reporting, Posts shows the publishing pipeline."
+
+## Automation state (2026-12-09 evening drive)
+
+**Critical CDP discovery: the debug-Chrome window has zero height** (`window.innerHeight === 0` when minimized/occluded). Every coordinate click lands in a degenerate viewport and scrolling never happens. Fix per tab before ANY driving:
+`Emulation.setDeviceMetricsOverride {width:1280, height:900, deviceScaleFactor:1, mobile:false}` — reapply after every navigation.
+Section expansion mechanic: real-click the section header TEXT element itself (e.g. the div whose stripped innerText === 'Data handling'); there is no separate chevron button. Strip zero-width chars (\u200b\u200e\u200f\ufeff) before matching.
+The cdp relay chokes on large payloads: Page.captureScreenshot always times out; document.body.innerText on big pages can too — read in slices. Never enable Page.enable (event floods).
+
+**Completion state verified by audit:**
+- Allowed usage: 21/23 permissions fully answered (description ~1205 chars, screencast uploaded, compliance checked). Stragglers: instagram_business_manage_comments (extra tech-provider questions + requires instagram_business_basic ordering) and leads_retrieval (row not rendering in DOM — possibly lazy-render or not staged). Meta banner still reads "Complete all allowed usage steps" because of these.
+- Data handling / Reviewer instructions: not yet completed; reviewer-instructions textareas accept the mp4 upload (`input[type=file]` present, drag-drop or choose-files).
+- submission_id 2047300442565813 auto-saves everything.
