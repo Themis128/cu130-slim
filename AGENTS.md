@@ -175,6 +175,19 @@ grounded in `services/ops_runbooks.py` → whitelisted reruns
 - SMS-OTP automation: `human-gate-bridges/scripts/wa_verify.py`, `phone-2fa-ops/scripts/fb_code.py`, `phone_gmail_otp.py` poll `content://sms/inbox` over adb (+ doveadm mail fallback). Workers have the phone RSA key mounted at `/run/li-adb-keys` (compose `LINKEDIN_ADB_KEY_DIR`) — container-side SMS reads verified. UI automation: `phone-access` skill (`scripts/phone-mcp-server.py`).
 - **Phone rules (user-stated)** — prefer the user's phone for account flows when it's easier ("use the accounts at my mobile"). Instagram, Facebook, TikTok and all Meta platform drives (logins, OAuth consents, verifications) run ONLY through the official apps on the phone — NEVER any browser (desktop or phone), and never phone-browser login forms. If an official app is missing, install it via the Play Store autonomously first. This scopes interactive account drives — unattended session healer/recovery lanes (`session_healer`, session-ops sweeps, whether scheduled or agent-triggered) keep their existing lanes until the user says otherwise.
 
+## LinkedIn newsletter media lane (2026-12-09)
+
+- Newsletter issues carrying media attachments REQUIRE the linkedin-browser-sidecar —
+  the bridge fallback refuses media by design. The sidecar was retired 2026-12-08 and
+  resurrected 2026-12-09 via `sidecar-standalone.yml` (host overlay; durable service
+  definition in master compose `dev` profile). Its persistent chrome profile lives on
+  the `linkedin_browser_data` volume — NEVER prune it in volume cleanups even when it
+  shows orphaned; same class for `*_browser_data` / `*_browser_profile*` volumes.
+- Cold-start navigations can trip a spurious `navigation_http_error` circuit — verify
+  `page_ok:true` before treating it as a real LinkedIn restriction; the canonical tool
+  is `.devin/skills/linkedin-newsletter-ops/scripts/newsletter_recover.py` which
+  auto-clears expired circuits and requeues/dispatches/watches.
+
 ## Compose project topology — READ BEFORE ANY docker compose COMMAND (2026-12-06)
 
 TWO complementary compose projects share this host — using the wrong one

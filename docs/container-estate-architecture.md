@@ -61,7 +61,30 @@ owner explicitly approves** — capabilities must fit inside existing services.
 - **Docker MCP toolkit servers** — random-named containers (`<adj>_<noun>`) spawned on demand by the DD MCP gateway; they belong to the operator's toolbox and respawn when called. Not junk — do not mass-delete.
 - **CI-runner containers** — hash-prefixed (`<hex>_<name>`) redis/postgres on `github_network_*`; owned by live CI jobs. Never touch while CI runs.
 - **buildx builders** — image-build infrastructure, recreated automatically per build wave.
-- **Retired**: ollama (2026-12-09 — zero models, DMR is the serving layer via dmr-lan-proxy:11434), linkedin-browser-sidecar (2026-12-08 — superseded lanes).
+- **Retired**: ollama (2026-12-09 — zero models, DMR is the serving layer via dmr-lan-proxy:11434).
+- **Resurrected**: linkedin-browser-sidecar (2026-12-09) — the retirement premise was wrong:
+  newsletter issues carrying media attachments REQUIRE the sidecar; the bridge fallback refuses
+  media (`LinkedInNewsletterBridgeError: newsletter media attachments need the dedicated LinkedIn
+  sidecar`). Runs outside the compose projects via `sidecar-standalone.yml` (host-only overlay,
+  not committed — the checkout auto-sync would not revert it, but master carries the service in
+  the `dev` profile at docker-compose.yml ~line 2123 as the durable definition). Persistent
+  chrome profile on the preserved `linkedin_browser_data` volume — session survives
+  retire/resurrect cycles. caps: 2048m / 1.0 cpu.
+
+## Disk governance (2026-12-09 incident + fix)
+
+- The docker vhdx growth on the C: drive is the Docker Desktop crash-loop root cause class:
+  vhdx grew 132→142GB in hours on a 96%-full drive; backend dies under disk pressure while the
+  WSL VM + containers survive (fast pipe recoveries). Owner directive: **C: under 70% always**.
+- Volume orphan accumulation is the growth engine: container recreate waves leak anonymous
+  volumes (176 volumes/41GB measured, 26GB orphaned). The safe prune lane deletes ONLY
+  hex-anonymous + dead buildx `_state` volumes — NEVER named ones blindly: orphaned session
+  volumes (`*_browser_data`, `*_browser_profile*`) carry live login sessions (the linkedin
+  resurrection depended on exactly this), `docker-model-runner-models` is DMR's model store
+  though invisible to container mount audits, `*_social_*`/`*_redis_*` superseded copies need
+  review before deletion.
+- `WSL-Sparse-Nightly` (04:00) reclaims vhdx slack — it must run AFTER prune passes to
+  materialize host-level savings. Never sparse-convert the vhdx manually.
 
 ## Failure modes that are now impossible-by-design
 
