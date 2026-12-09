@@ -164,6 +164,8 @@ async def test_autopilot_full_run(monkeypatch):
     monkeypatch.setattr(A, "generate_on_brand_content", gen)
     scores = iter([{"score": 5}, {"score": 2}])
     monkeypatch.setattr(A, "score_brand_compliance", AsyncMock(side_effect=lambda **kw: next(scores)))
+    # eval_post_async hits live DMR on self-hosted runners — pin the score
+    monkeypatch.setattr("app.services.content_eval.eval_post_async", AsyncMock(return_value=9))
 
     out = await A.run_autopilot(db, uuid.uuid4(), uuid.uuid4())
     assert out["created_count"] == 1
