@@ -1,3 +1,14 @@
+## Lane priority (owner directive 2026-12-10)
+
+**The Windows 11 Threads PWA is first in line for engagement acts; the
+Android phone app is secondary/fallback.** Contrary to the earlier fleet
+note, the Threads PWA DOES expose the full page DOM to UIA — verified
+2026-12-09: the nav rail, composer and buttons are all readable and
+clickable through `win_uia.py` on the OFFICE host. Prefer the PWA lane
+whenever the PC is up; fall back to phone-ADB (`threads_phone_engage.py`)
+for acts the PWA cannot perform, and always keep the business-account
+gate (`verify_business_account`) active on the phone lane.
+
 # Threads engagement ops
 
 Feed likes/replies/reposts + niche follows on the Galaxy S22+ Threads
@@ -94,6 +105,6 @@ github, forbes) + the Greek AI-for-business cluster above.
 `scripts/threads_engage_pass.sh` wraps `threads_phone_engage.py` for
 cron: flock `/tmp/threads-engage-pass.lock`, serial auto-detect, TG
 #ops alert deduped 20h. Host crontab 1×/day. Meta engagement stays
-phone-ADB — the Windows Meta PWAs expose only browser chrome to UIA
+phone-ADB — most Windows Meta PWAs expose only browser chrome to UIA — the Threads PWA is the verified exception (full page DOM, 2026-12-09)
 (no page DOM), verified 2026-12-10. Env knobs: `THREADS_SERIAL`,
 `THREADS_ENGAGE_LIKES/_REPLIES/_DRY`, `THREADS_ENGAGE_MAX_SECONDS`.

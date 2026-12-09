@@ -1,5 +1,13 @@
 # Threads engagement strategy — @cloudless.gr (2026-12-09)
 
+> **Owner directive (2026-12-10) — lane priority: the Windows 11 PWA
+> app is ALWAYS first in line for engagement acts; the Android phone app
+> is the secondary/fallback lane.** The Threads PWA exposes the full page
+> DOM to Windows UIA (verified 2026-12-09 — nav rail, composer, buttons
+> all readable and clickable via `win_uia.py`), so likes/replies/follows
+> run on the PC whenever it is up; phone-ADB only fills acts the PWA
+> genuinely cannot perform. This inverts the earlier phone-first default.
+
 The "who and why" layer for the Threads engagement lane, modeled on
 `LINKEDIN_STRATEGY.md`. Machinery lives in `engagement-ops` (pipeline/gates),
 `threads-engagement` (phone-ADB lane), `threads-ops` / `threads-content-ops`
@@ -63,11 +71,11 @@ targeting = search → profile → follow → engage inside their posts.
 
 | Act | Cadence | Lane | Notes |
 |---|---|---|---|
-| Replies inside niche conversations | ~10/day, paced ≥30s apart | phone-ADB (`threads_phone_engage.py`) + API reply loop on own threads | \#1 ranking signal; genuine per-post text only — generic praise is spam-flag bait |
+| Replies inside niche conversations | ~10/day, paced ≥30s apart | **PWA first** (`win_uia.py` on the Threads Win11 app), phone-ADB fallback (`threads_phone_engage.py`) + API reply loop on own threads | \#1 ranking signal; genuine per-post text only — generic praise is spam-flag bait |
 | Own posts | 3–5/day, text-first | SocialAuto pipeline (`threads-content-ops` two-step container API) | one topic tag per post (`cloud computing`, `AI automation`, `small business`); never hashtag-stack |
-| Follows (niche accounts) | 5–10/day, 15–35s apart | phone-ADB only | re-dump before tapping — follow-button bounds shift after scroll |
-| Likes | opportunistic, low-value | phone-ADB | filler act, never the strategy |
-| Reposts | rare, high-selectivity | phone-ADB | only content our ICP genuinely benefits from |
+| Follows (niche accounts) | 5–10/day, 15–35s apart | PWA first, phone-ADB fallback | re-dump before tapping — follow-button bounds shift after scroll |
+| Likes | opportunistic, low-value | PWA first, phone-ADB fallback | filler act, never the strategy |
+| Reposts | rare, high-selectivity | PWA first, phone-ADB fallback | only content our ICP genuinely benefits from |
 
 ## Voice
 
