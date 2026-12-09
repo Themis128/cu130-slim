@@ -39,7 +39,7 @@ TEST_URL = f"https://developers.facebook.com/apps/{APP}/test?business_id={BIZ}"
 WIZARD_URL = f"https://developers.facebook.com/apps/{APP}/app-review/submissions/?submission_id=2047300442565813&business_id={BIZ}"
 STATE = Path.home() / ".local/state/app-review-submit/state.json"
 TG = Path(__file__).resolve().parents[2] / "telegram-alert-ops/scripts/tg_alert.py"
-KEEPAWAKE = "http://127.0.0.1:8002/api/v1/idle-sleep/keepawake"
+KEEPAWAKE = "http://127.0.0.1:8787/keepawake/facebook-browser-sidecar?ttl=7200"
 
 ZW = "​‎‏⁠"
 
@@ -117,9 +117,7 @@ def _save_state(s: dict) -> None:
 
 def _keepawake() -> None:
     try:
-        body = json.dumps({"hours": 2}).encode()
-        req = urllib.request.Request(KEEPAWAKE, data=body,
-                                     headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(KEEPAWAKE, data=b"", method="POST")
         urllib.request.urlopen(req, timeout=10)
     except Exception:
         pass
