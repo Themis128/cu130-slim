@@ -79,7 +79,12 @@ def test_public_url_rejects_private_and_loopback():
     assert R._public_url("javascript:alert(1)") is None
 
 
-def test_public_url_accepts_real_host():
+def test_public_url_accepts_real_host(monkeypatch):
+    monkeypatch.setattr(
+        R.socket,
+        "getaddrinfo",
+        lambda *a, **k: [(2, 1, 6, "", ("93.184.216.34", 0))],
+    )
     assert R._public_url("example.com") == "https://example.com"
     assert R._public_url("https://example.com/a?b=1") == "https://example.com/a?b=1"
 
