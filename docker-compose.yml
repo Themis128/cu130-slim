@@ -2151,6 +2151,11 @@ services:
       - LINKEDIN_USER_DATA_DIR=${LINKEDIN_USER_DATA_DIR:-/data/chrome-profile}
     volumes:
       - linkedin_browser_data:/data
+    ports:
+      # noVNC human-relogin lane — baked into the image (start.sh); one
+      # click at http://localhost:6090/vnc.html?autoconnect=1&resize=scale
+      # replaces the injection surgery of the 2026-12-09 relogin.
+      - "127.0.0.1:6090:6080"
     depends_on:
       - warp-proxy
     healthcheck:
