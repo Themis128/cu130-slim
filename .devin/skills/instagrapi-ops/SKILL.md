@@ -118,6 +118,19 @@ cl.dump_settings(path)                # persist session blob
 - **Sidecar**: aiograpi-rest at `:8011` — session stored in
   `social_accounts.meta_data.private_api_session_id` /
   `private_api_settings`, restorable via `PATCH /auth/settings`.
+  Image is BUILT locally (`instagram-private-api/Dockerfile`, tagged
+  `subzeroid/aiograpi-rest:latest`) with aiograpi>=2.1.23 + socksio —
+  do NOT let compose pull the upstream `:latest` (it ships aiograpi
+  1.0.9 whose password login crashes on the retired `qe/sync/`
+  endpoint). Rebuild via
+  `docker compose -f deploy/socialauto-standalone/docker-compose.yml build instagram-private-api`
+  from the `cu130-slim-deploy` checkout, then `up -d --no-deps`.
+  The old container-local `mixins/password.py` plaintext-fallback
+  patch (`#PWD_INSTAGRAM_BROWSER:10:` when `ig-set-password-encryption-key-id`
+  headers are absent) is NOT baked — if password login ever hits that
+  crash on 2.x, re-apply it inside the container or extend the
+  Dockerfile. Note: account-wide private-API login is currently
+  hard-gated (CAA/bloks) — sessionid import is the working lane.
 - Fallback chain in `_publish_instagram`: instagrapi → web API
   (`sessionid` direct) → sidecar → Graph API.
 
