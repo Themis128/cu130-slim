@@ -26,3 +26,14 @@ images once merged — no new env slots needed (reuses NEXTCLOUD_TALK_ROOM).
 STILL OPEN: interactive analytics queryability through Talk (bot command
 replies — the inbound webhook lane exists in talk_bridge but no query
 commands yet); the anomaly real-time alerter beyond the digest section.
+
+## Anomaly alerter + bot queryability 2026-12-09 (PR #3301, stacked)
+
+`app/services/talk_anomaly_alerter.py` — real-time lane: engagement failure
+spikes (last-hour >= 5 AND >= 3x trailing-24h hourly baseline) + publish
+failure bursts (>= 3/hr); Redis-deduped 6h per signature (fails open);
+posts into the Talk ALERTS room via post_to_talk(purpose="alerts") with
+counts + drill-down links. Beat `talk-anomaly-alerts` */30min on reports
+queue. Bot commands: `analytics` renders the live digest inline as the bot
+reply (true queryability), `report` queues the digest task. Team model is
+`app.models.user.Team` — there is NO app.models.team module.
