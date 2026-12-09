@@ -220,5 +220,8 @@ if __name__ == "__main__":
     if cmd == "links-account" and len(sys.argv) > 3:
         links(sys.argv[3], sys.argv[2])
         sys.exit(0)
+    if cmd == "search":
+        search(" ".join(sys.argv[2:]))
+        sys.exit(0)
     {"login": login, "login-admin": login_admin, "enable": enable_gmail}.get(
         cmd, lambda: search(" ".join(sys.argv[1:])))()
