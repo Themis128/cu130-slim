@@ -22,6 +22,46 @@ accounts. IG-side mechanics live in `instagram-engagement`; account
 switching in `ig-account-switch-ops` (Threads shares the IG account
 switcher — long-press Profile tab).
 
+## PWA lane (FIRST IN LINE — driver live + battle-tested 2026-12-10)
+
+`scripts/threads_pwa_engage.py` — runs ON Windows against the Win11
+Threads PWA (`Instagram.ThreadsanInstagramapp_j6x8nmkwhnr18!App`),
+deployed copy `C:\Users\tbaltzakis\devin-scripts\threads_pwa_engage.py`.
+Verified live: full feed DOM through UIA — nav rail, composer, per-post
+`Like N`/`Reply N`/`Repost N`/`Share` buttons with counts, `Follow`
+buttons beside non-followed avatars, search surface with Top/Recent/
+Profiles tabs. Battle test 2026-12-10 ~01:40 EET: niche query
+"AI automation for small business" → real like landed on
+@iamangelabee's Business Threads post (verified visually — filled red
+heart, count 2).
+
+`scripts/threads_pwa_engage_pass.sh` — the cron wrapper that EXPRESSES
+the lane priority: PWA pass first, falls back to
+`threads_engage_pass.sh` (phone) only when the PWA is unreachable
+(exit 2 — PC off/asleep). flock-guarded, TG #ops alert deduped 20h,
+same hidden-console invocation as the tiktok PWA lane. Registered in
+the host crontab through `engagement_daily_vary.py` (the
+`threads-engage-pass` target points here).
+
+Facts and hazards:
+
+- Author resolution excludes the nav rail by position (x<100) AND name
+  — nav labels are plain alphanumeric words that otherwise match the
+  author regex (first dry run caught `Notifications` as an "author").
+- Own posts are never liked/followed (author == cloudless.gr skipped).
+- Like verification compares before/after counts at the same position;
+  the deck can reflow making verification "uncertain" — the act itself
+  still lands (visual confirmation in the battle test).
+- **Replies are gated OFF in the wrapper** (`THREADS_PWA_REPLIES:-0`)
+  until the reply-composer surface is verified in a supervised daytime
+  pass — the strategy is reply-first but a mistyped reply is worse
+  than none. Enable per-pass with `THREADS_PWA_REPLIES` +
+  `THREADS_PWA_REPLY_TEXTS` once verified.
+- Identity gate: refuses (exit 7) when the cloudless.gr deck identity
+  is not visible — logged-out or wrong-account states never act.
+- UIA clicks move the real cursor — idle hours only, never concurrent
+  with the phone lane.
+
 ## Why Threads (strategy, researched 2026-11-30)
 
 - **Replies are the #1 ranking signal** — reply-first beats
