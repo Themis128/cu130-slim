@@ -976,7 +976,6 @@ async def generate_image(request: GenerateImageRequest, team_id: TeamId, current
             source="ai-generated",
         )
 
-
     # ── Media quality pipeline: spellcheck + NLP + SEO on associated text.
     # Image bytes are never touched; only prompt/caption/alt_text/tags.
     quality_report = None
@@ -2851,7 +2850,6 @@ async def generate_carousel_pipeline(
         sofia_score=sofia_score,
     )
 
-
     return pipeline_response
 
 
@@ -2903,7 +2901,6 @@ async def run_carousel_and_publish(
         custom_caption=request.custom_caption,
         custom_hashtags=request.custom_hashtags,
     )
-
 
     return result
 
