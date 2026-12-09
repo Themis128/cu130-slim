@@ -559,7 +559,13 @@ async def _heal_facebook_sidecar(stats: dict) -> None:
                 cookies = (await client.get(f"{FACEBOOK_SIDECAR_URL}/profile/cookies")).json()
             jar = cookies.get("cookies", cookies)
             if isinstance(jar, dict) and jar:
-                cookie_list = [{"name": n, "value": v, "domain": ".facebook.com", "path": "/", "secure": True, "sameSite": "Lax"} for n, v in jar.items()]
+                # Never persist i_user — it is Facebook's "acting as Page"
+                # switch cookie. If the live browser happens to be in Page
+                # context at heal time, syncing it back makes every later
+                # set_session restore land on the Page: personal-profile
+                # posts then compose as the Page and fail personal-feed
+                # verification (2026-12-09 incident).
+                cookie_list = [{"name": n, "value": v, "domain": ".facebook.com", "path": "/", "secure": True, "sameSite": "Lax"} for n, v in jar.items() if n != "i_user"]
                 slot["accounts_synced"] = await _sync_storage_state("facebook", {"cookies": cookie_list, "origins": []})
             await _alert_recovered("facebook_sidecar", "*Facebook sidecar session is back* — logged in again.")
             return
