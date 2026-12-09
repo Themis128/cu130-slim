@@ -30,6 +30,29 @@ PORT = int(os.environ.get("CDP_PORT", "9555"))
 BASE = f"http://127.0.0.1:{PORT}"
 
 _serial_cache: list = []
+_adb_bin_cache: list = []
+
+
+def resolve_adb_bin() -> str:
+    """Resolve the adb binary: PATH first, then the WSL platform-tools
+    install (~/.local/platform-tools/adb) — bare `adb` is not in the WSL
+    cron PATH, which silently killed phone lanes. Last resort the Windows
+    adb.exe over interop."""
+    if _adb_bin_cache:
+        return _adb_bin_cache[0]
+    import shutil
+    on_path = shutil.which("adb")
+    cands = ([on_path] if on_path else []) + [
+        os.path.expanduser("~/.local/platform-tools/adb"),
+        "/usr/local/bin/adb",
+        "/mnt/c/Users/tbaltzakis/AppData/Local/Android/Sdk/platform-tools/adb.exe",
+    ]
+    for c in cands:
+        if c and os.path.isfile(c):
+            _adb_bin_cache.append(c)
+            return c
+    _adb_bin_cache.append("adb")
+    return "adb"
 
 
 def resolve_serial() -> str | None:
@@ -40,7 +63,7 @@ def resolve_serial() -> str | None:
     if _serial_cache:
         return _serial_cache[0]
     try:
-        r = subprocess.run(["adb", "devices"], capture_output=True,
+        r = subprocess.run([resolve_adb_bin(), "devices"], capture_output=True,
                            text=True, timeout=15)
     except Exception:
         return None
@@ -62,7 +85,7 @@ def resolve_serial() -> str | None:
 
 def adb(*args):
     serial = resolve_serial()
-    cmd = ["adb"] + (["-s", serial] if serial else []) + list(args)
+    cmd = [resolve_adb_bin()] + (["-s", serial] if serial else []) + list(args)
     return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
 
 
