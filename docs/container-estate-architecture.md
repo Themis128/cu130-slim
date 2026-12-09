@@ -71,6 +71,23 @@ owner explicitly approves** — capabilities must fit inside existing services.
   chrome profile on the preserved `linkedin_browser_data` volume — session survives
   retire/resurrect cycles. caps: 2048m / 1.0 cpu.
 
+## Sidecar circuit forensics (2026-12-09 incident)
+
+Reading `chrome-error://chromewebdata/` pages correctly — the error text is IN
+the DOM (`document.body.innerText` via `/debug/eval`, zero navigation, zero
+circuit risk):
+- "HTTP ERROR 429" = REAL LinkedIn-side throttle of the session fingerprint —
+  respect the cooldown fully; every probe re-trips and extends it. wget/curl
+  inside the same container can still return rc=0 because they carry no
+  session cookies — a clean wget does NOT disprove a real 429.
+- DNS/connection error text = container/engine networking failure — check the
+  docker engine first (wedged-engine nights produce exactly this).
+- The sidecar's own stdout carries only startup lines; runtime truth lives in
+  `/health` fields + the error-page DOM. `page_ok:true` can be stale — trust
+  the DOM text over the flag.
+- POST /session/clear-rate-limit is legitimate ONLY after the throttle's cause
+  is verified gone — clearing while LinkedIn still 429s burns a fresh trip.
+
 ## Nextcloud Talk surface (2026-12-09)
 
 - Serena owns ALL Talk infrastructure: HPB signaling (`signal.cloudless.gr`, v2.1.1),
