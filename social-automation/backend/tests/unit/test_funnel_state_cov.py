@@ -103,6 +103,9 @@ def _pg_bundle(**over):
         "proposals": [],
         "projects": [],
         "recipient_emails": {},
+        "site_intents": [],
+        "wa_inbound": [],
+        "inbox_threads": [],
     }
     pg.update(over)
     return pg
@@ -512,6 +515,9 @@ class TestStageEnteredAt:
                 [],
                 [],
                 [],
+                [],  # site_intents
+                [],  # wa_inbound
+                [],  # inbox_threads
                 [
                     ("email:a@x.io", FunnelStage.lead_nurtured, old_same),
                     ("email:b@x.io", "audience", old_other),
