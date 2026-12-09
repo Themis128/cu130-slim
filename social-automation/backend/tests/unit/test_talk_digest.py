@@ -1,8 +1,17 @@
 """Unit tests for the Talk datalake digest renderer (pure-function core)."""
 
+import uuid
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from app.services.talk_digest import render_digest
+import pytest
+
+from app.services.talk_digest import (
+    collect_digest_data,
+    post_talk_digest,
+    render_digest,
+    run_talk_digest_for_all_teams,
+)
 
 NOW = datetime(2026, 12, 9, 7, 45, tzinfo=UTC)
 
@@ -58,17 +67,6 @@ def test_render_failure_cap_at_five():
 
 
 # --- async collector coverage (diff-coverage gate) -------------------------
-
-import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
-
-import pytest
-
-from app.services.talk_digest import (
-    collect_digest_data,
-    post_talk_digest,
-    run_talk_digest_for_all_teams,
-)
 
 
 def _result(rows=None, scalar=None):
@@ -164,7 +162,9 @@ async def test_run_for_all_teams_fans_out_and_tolerates_team_failure():
 
     async def execute(stmt, params=None):
         sql = str(stmt)
-        if "team" not in (params or {}) and "SELECT" in sql.upper() and "follower" not in sql and "engagement" not in sql and "posts" not in sql and "publish_queue" not in sql:
+        is_select = "SELECT" in sql.upper()
+        is_data_query = any(k in sql for k in ("follower", "engagement", "posts", "publish_queue"))
+        if "team" not in (params or {}) and is_select and not is_data_query:
             return _result(rows=[team_a, team_b])
         return await real_execute(stmt, params)
 
