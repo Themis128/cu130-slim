@@ -1,5 +1,23 @@
 # Agent working notes for cu130-slim / SocialAuto
 
+
+## Standing owner directives (2026-12-09)
+
+- **Serena is the command hub for the MCP fleet** — all code navigation/analysis
+  passes through serena (never grep-first for code); agents read orders/routing
+  from serena memories before acting and write findings back (closed-loop C2).
+- **Always create skills and tools when needed** — never improvise one-off
+  scripts that die in-session; if a capability is missing, build it as a skill
+  under `.devin/skills/` (+ `.cursor` mirror) and register MCP servers in
+  `.devin/mcp_config.json`, verifying live before reporting done.
+- **Always update AGENTS.md + memory + architecture artifacts + documentation**
+  when the estate or process changes — docs are part of the change, not optional.
+- **Cost rule** — the owner does not want to pay money: free tier / self-hosted
+  / zero-cost always wins; flag any pick that incurs cost before executing.
+- **Cloudflare-first** — the cloud provider is Cloudflare; advantage every free
+  CF solution (R2, Workers, Workers AI, Tunnel, Pages, D1, CDN, Email Routing)
+  before any other provider or new infra.
+
 ## Persistent backlog (read first, update last)
 
 `.devin/BACKLOG.md` is the living to-do list across sessions. Every session MUST:
