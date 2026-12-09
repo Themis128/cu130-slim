@@ -173,6 +173,8 @@ run_pw_e2e.sh
 # Serena MCP project state (per-machine)
 .serena/
 !.serena/project.yml
+!.serena/memories/
+!.serena/memories/**
 
 # mautrix-meta bridge runtime state (config, db, logs — contains tokens)
 matrix/
