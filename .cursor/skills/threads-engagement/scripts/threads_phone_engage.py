@@ -355,6 +355,42 @@ def scroll_feed(d):
     time.sleep(random.uniform(1.5, 3.0))
 
 
+
+def verify_business_account(d) -> str:
+    """Open the own-profile tab and read whose account is live.
+
+    Returns "cloudless" / "personal" / "unknown". Owner directive
+    2026-12-09: business engagement acts must NEVER run as the personal
+    t_baltzakis profile — the pass aborts unless the business account is
+    confirmed live on the phone app.
+    """
+    try:
+        profile = d(description="Profile") or d(text="Profile")
+        if not profile.exists:
+            return "unknown"
+        profile.click()
+        time.sleep(4)
+        texts = " | ".join(dump_texts(d))
+        handle_area = texts.lower()
+        if "cloudless.gr" in handle_area or "cloudless" in handle_area:
+            d.press("back")
+            time.sleep(2)
+            return "cloudless"
+        if "t_baltzakis" in handle_area or "themistoklis" in handle_area:
+            d.press("back")
+            time.sleep(2)
+            return "personal"
+        d.press("back")
+        time.sleep(2)
+        return "unknown"
+    except Exception:
+        try:
+            d.press("back")
+        except Exception:
+            pass
+        return "unknown"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--serial", default=ADB_SERIAL_DEFAULT)
@@ -378,6 +414,18 @@ def main() -> int:
     if not ensure_feed(d, args.serial):
         print("feed markers never appeared — aborting", file=sys.stderr)
         return 3
+
+    if not args.dry:
+        who = verify_business_account(d)
+        if who != "cloudless":
+            print("account gate: phone Threads app is %s, not cloudless.gr — "
+                  "refusing business acts on the wrong account" % who,
+                  file=sys.stderr)
+            return 7
+        print("account gate: cloudless.gr confirmed live")
+        if not ensure_feed(d, args.serial):
+            print("feed lost after account check — aborting", file=sys.stderr)
+            return 3
 
     deadline = time.time() + args.max_seconds
     likes = replies = reposts = follows = 0
