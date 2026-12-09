@@ -55,7 +55,7 @@ jobs:
           # opened/ready/reopened only — NOT synchronize: treadmill force-pushes
           # would burn the monthly Copilot premium-review quota (owner cost rule).
           gh api "repos/$GITHUB_REPOSITORY/pulls/$n/requested_reviewers" \
-            -f "reviewers[]=copilot-pull-request-reviewer[bot]" -silent \
+            -f "reviewers[]=copilot-pull-request-reviewer[bot]" --silent \
             && echo "copilot review requested for #$n" \
             || echo "copilot request skipped for #$n (already reviewed or unavailable)"
 
