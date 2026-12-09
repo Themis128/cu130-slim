@@ -18,6 +18,15 @@
   CF solution (R2, Workers, Workers AI, Tunnel, Pages, D1, CDN, Email Routing)
   before any other provider or new infra.
 
+- **Datalake → Talk reporting** — `talk-datalake-digest` beat (07:45 daily,
+  reports queue) posts the funnel/engagement/channel digest into the
+  Nextcloud Talk ops room (`app/services/talk_digest.py` — pure renderer +
+  async collectors; anomalies always carry data backing + drill-down links,
+  never fabricated metrics). Public customer room
+  `https://cloud.cloudless.gr/call/7837402089` is the customer contact lane;
+  propagation state per platform lives in serena memory
+  `talk-link-in-profiles.md`.
+
 ## Persistent backlog (read first, update last)
 
 `.devin/BACKLOG.md` is the living to-do list across sessions. Every session MUST:
