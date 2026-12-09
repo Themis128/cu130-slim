@@ -71,6 +71,21 @@ owner explicitly approves** — capabilities must fit inside existing services.
   chrome profile on the preserved `linkedin_browser_data` volume — session survives
   retire/resurrect cycles. caps: 2048m / 1.0 cpu.
 
+## Nextcloud Talk surface (2026-12-09)
+
+- Serena owns ALL Talk infrastructure: HPB signaling (`signal.cloudless.gr`, v2.1.1),
+  STUN chain (nextcloud+cloudflare, RFC5389-verified), notify-push, spreed config, the
+  omv docker services. Standing gap: no external TURN — symmetric-NAT media fails until
+  ISP public IPv4.
+- The **talk-bridge is IN-PROCESS** (never a container): `app/services/talk_bridge.py` +
+  beat tasks (`talk-bridge-sync`/`talk-call-ingest`/`talk-meeting-notes`) inside the
+  existing workers — mirrors FB/IG/LinkedIn DM threads into per-contact Talk rooms.
+  Enabled 2026-12-09 via `TALK_BRIDGE_ENABLED=true` in the standalone .env — the
+  November deployment had every piece provisioned except the flag (defaults false).
+  IntraVox (omv Nextcloud) is the company intranet; Talk is its comms layer.
+- Env changes in the standalone project REQUIRE `docker compose up -d` recreate —
+  `docker restart` reuses create-time env and silently ignores .env edits.
+
 ## Disk governance (2026-12-09 incident + fix)
 
 - The docker vhdx growth on the C: drive is the Docker Desktop crash-loop root cause class:
