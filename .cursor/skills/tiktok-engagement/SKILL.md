@@ -87,6 +87,17 @@ comments in the first hour — never engagement pods (TikTok's Sept-2026
 integrity policy bans inauthentic automation; keep comments genuine
 and per-post).
 
+## Second surface: Windows TikTok PWA (2026-12-10)
+
+`tiktok-pwa-engage` skill — `tt_pwa_engage.py` drives the Windows 11
+TikTok PWA (Edge minimal-ui, `BytedancePte.Ltd.TikTok`) over UIA from
+WSL via `winps`. Same `--searches`/`--comment-texts` pool semantics,
+no phone foreground contention, no adb dependency. Deployed to
+`C:\Users\tbaltzakis\devin-scripts\tt_pwa_engage.py`; logs to
+`~/logs/tiktok-pwa-engage.jsonl`. Use it when the phone is busy or
+ADB is down; do not run both lanes simultaneously on the same
+account (double-act spam risk).
+
 ## Ops gotchas
 
 - **ADB serial churns**: wireless debugging rebinds a random port —
