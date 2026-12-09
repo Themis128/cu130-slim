@@ -82,6 +82,9 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://test:test@postgres:5432/social_test
       REDIS_URL: redis://redis:6379/0
       MESSENGER_REDIS_URL: redis://redis:6379/1
+      # The job container is not the social-api container; docs-surface tests
+      # must target the uvicorn instance started inside this job container.
+      API_URL: http://localhost:8083
       # Dead-end local model endpoints so tests use their CI fixtures/mocks.
       DMR_URL: http://127.0.0.1:1/engines/llama.cpp/v1
       DMR_BASE_URL: http://127.0.0.1:1
