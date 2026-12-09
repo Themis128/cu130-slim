@@ -51,7 +51,7 @@ def test_render_failure_cap_at_five():
         ]
     }
     out = render_digest(data, now=NOW)
-    anomaly_lines = [l for l in out.splitlines() if l.startswith("- ")]
+    anomaly_lines = [line for line in out.splitlines() if line.startswith("- ")]
     assert len(anomaly_lines) == 5
     # sorted by count desc — p0 (100) first
     assert anomaly_lines[0].startswith("- p0")

@@ -13,14 +13,13 @@ Pure-function core (``render_digest``) is unit-testable without a DB;
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -174,8 +173,8 @@ async def collect_digest_data(db: AsyncSession, team_id: UUID) -> dict[str, Any]
 async def post_talk_digest(db: AsyncSession, team_id: UUID) -> dict[str, Any]:
     """Collect, render, post to the Talk ops room. Never raises — the digest
     is advisory and must never take down the beat."""
-    from app.services.nextcloud_talk import post_to_room, talk_enabled
     from app.core.config import get_settings
+    from app.services.nextcloud_talk import post_to_room, talk_enabled
 
     if not talk_enabled():
         return {"posted": False, "reason": "talk disabled"}
