@@ -50,7 +50,7 @@ CELERY_LANES: list[tuple[str, int, int, str, int, int]] = [
 CRON_LANES: list[tuple[str, int, int, int, int, str]] = [
     # name, runs_per_day, window_start, window_end, minute, command label
     ("ig-engage-pass", 1, 8, 22, 23, "instagram-engagement/scripts/ig_engage_pass.sh"),
-    ("threads-engage-pass", 1, 8, 22, 47, "threads-engagement/scripts/threads_engage_pass.sh"),
+    ("threads-engage-pass", 1, 8, 22, 47, "threads-engagement/scripts/threads_pwa_engage_pass.sh"),
     ("tiktok-engage-pass", 1, 8, 22, 7, "tiktok-engagement/scripts/tiktok_engage_pass.sh"),
     ("tiktok-pwa-engage", 3, 8, 22, 41, "tiktok-pwa-engage/scripts/tiktok_pwa_engage_pass.sh"),
     ("bluesky-engage-pass", 2, 8, 22, 17, "bluesky-ops/scripts/bluesky_engage_pass.sh"),
