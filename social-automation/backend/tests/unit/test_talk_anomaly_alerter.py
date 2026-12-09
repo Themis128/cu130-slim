@@ -1,5 +1,6 @@
 """Unit tests for the Talk anomaly alerter pure cores."""
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -148,3 +149,58 @@ async def test_dedup_fails_open_without_redis():
 
     with patch("app.core.config.get_settings", side_effect=RuntimeError("no settings")):
         assert await _dedup_check_and_mark("sig") is True
+
+
+@pytest.mark.asyncio
+async def test_dedup_redis_marks_and_blocks_repeat():
+    import redis.asyncio as aioredis
+
+    from app.services.talk_anomaly_alerter import _dedup_check_and_mark
+
+    store = {}
+    closed = []
+
+    class _Redis:
+        async def get(self, key):
+            return store.get(key)
+
+        async def set(self, key, value, ex=None):
+            store[key] = value
+
+        async def aclose(self):
+            closed.append(True)
+
+    with (
+        patch.object(aioredis, "from_url", return_value=_Redis()),
+        patch(
+            "app.core.config.get_settings",
+            return_value=SimpleNamespace(REDIS_URL="redis://fake"),
+        ),
+    ):
+        assert await _dedup_check_and_mark("sig-a") is True
+        assert await _dedup_check_and_mark("sig-a") is False
+    assert closed == [True, True]
+
+
+def test_run_talk_anomaly_alerts_task_wrapper(monkeypatch):
+    import asyncio
+
+    import app.services.talk_anomaly_alerter as SVC
+    import app.worker.tasks.talk_anomaly_alerter as TD
+
+    class _FakeSession:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *a):
+            return False
+
+    async def _fake_check(db):
+        return {"posted": 2, "skipped_dedup": 1, "detected": 3}
+
+    monkeypatch.setattr(TD, "run_async", lambda c: asyncio.run(c))
+    monkeypatch.setattr(TD, "task_session", lambda: _FakeSession())
+    monkeypatch.setattr(SVC, "run_anomaly_alert_check", _fake_check)
+
+    out = TD.run_talk_anomaly_alerts()
+    assert out == {"posted": 2, "skipped_dedup": 1, "detected": 3}
