@@ -11,7 +11,7 @@ import hmac
 import json
 import uuid
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -1007,3 +1007,51 @@ async def test_rename_room_success_failure_and_guardrails():
     with patch.object(TALK, "get_settings", return_value=_settings(NEXTCLOUD_TALK_NOTIFY=False)):
         with patch.object(TALK.httpx, "AsyncClient", _Witness):
             assert await TALK.rename_room("abc123xy", "x") is False
+
+
+# ── analytics / report command coverage (diff-coverage gate) ──────────
+
+
+class _ScalarDB:
+    """async_session stub for the /analytics command — execute().scalar() only."""
+
+    def __init__(self, team_id):
+        self._team_id = team_id
+
+    async def execute(self, stmt):
+        return SimpleNamespace(scalar=lambda: self._team_id)
+
+
+@pytest.mark.asyncio
+async def test_analytics_command_renders_digest():
+    team_id = uuid.uuid4()
+    with (
+        patch.object(BOT, "async_session_maker", _session_maker(_ScalarDB(team_id))),
+        patch(
+            "app.services.talk_digest.collect_digest_data",
+            new=AsyncMock(return_value={"k": 1}),
+        ) as collect,
+        patch("app.services.talk_digest.render_digest", return_value="DIGEST-BODY"),
+    ):
+        assert await BOT._run_command("analytics") == "DIGEST-BODY"
+    collect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_analytics_command_no_team():
+    with patch.object(BOT, "async_session_maker", _session_maker(_ScalarDB(None))):
+        assert await BOT._run_command("analytics") == "No team yet."
+
+
+@pytest.mark.asyncio
+async def test_report_command_queues_talk_digest():
+    sent = []
+
+    class _Celery:
+        def send_task(self, name, kwargs=None):
+            sent.append((name, kwargs))
+
+    with patch("app.worker.celery_app.celery_app", _Celery()):
+        out = await BOT._run_command("report")
+    assert out == "Datalake digest queued for this room."
+    assert sent == [("app.worker.tasks.talk_digest.send_talk_datalake_digest", None)]

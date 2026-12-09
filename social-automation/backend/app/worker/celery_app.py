@@ -26,6 +26,7 @@ celery_app = Celery(
         "app.worker.tasks.analytics",
         "app.worker.tasks.digest",
         "app.worker.tasks.talk_digest",
+        "app.worker.tasks.talk_anomaly_alerter",
         "app.worker.tasks.media",
         "app.worker.tasks.avatar_video",
         "app.worker.tasks.media_enhance",
@@ -396,6 +397,7 @@ celery_app.conf.update(
         "app.worker.tasks.digest.send_weekly_slack_digest": {"queue": "reports"},
         "app.worker.tasks.digest.send_daily_strategy_report": {"queue": "reports"},
         "app.worker.tasks.talk_digest.send_talk_datalake_digest": {"queue": "reports"},
+        "app.worker.tasks.talk_anomaly_alerter.run_talk_anomaly_alerts": {"queue": "reports"},
         "app.worker.tasks.promo_scan.run_promo_scan": {"queue": "reports"},
         "app.worker.tasks.linkedin_ads_report.send_linkedin_ads_report": {"queue": "reports"},
         "app.worker.tasks.funnel_reports.run_exec_digest": {"queue": "reports"},
@@ -524,6 +526,10 @@ celery_app.conf.update(
         "talk-datalake-digest": {
             "task": "app.worker.tasks.talk_digest.send_talk_datalake_digest",
             "schedule": crontab(hour=7, minute=45),
+        },
+        "talk-anomaly-alerts": {
+            "task": "app.worker.tasks.talk_anomaly_alerter.run_talk_anomaly_alerts",
+            "schedule": crontab(minute="*/30"),
         },
         # Human-gate watcher: sidecar checkpoints (LinkedIn 2FA, Meta
         # restriction) → ops nudge, deduped 6h per gate in Redis.
