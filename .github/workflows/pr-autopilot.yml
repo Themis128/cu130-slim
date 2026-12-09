@@ -46,6 +46,19 @@ jobs:
           gh pr merge "$n" --squash --delete-branch --auto \
             && echo "armed #$n" || echo "arm skipped for #$n (may already be armed)"
 
+      - name: Request Copilot code review on newly opened PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          n=${{ github.event.pull_request.number }}
+          # opened/ready/reopened only — NOT synchronize: treadmill force-pushes
+          # would burn the monthly Copilot premium-review quota (owner cost rule).
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$n/requested_reviewers" \
+            -f "reviewers[]=copilot-pull-request-reviewer[bot]" -silent \
+            && echo "copilot review requested for #$n" \
+            || echo "copilot request skipped for #$n (already reviewed or unavailable)"
+
       - name: Merge any CLEAN PRs after a required-check run completes
         if: github.event_name == 'workflow_run'
         env:
