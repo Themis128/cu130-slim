@@ -37,3 +37,13 @@ counts + drill-down links. Beat `talk-anomaly-alerts` */30min on reports
 queue. Bot commands: `analytics` renders the live digest inline as the bot
 reply (true queryability), `report` queues the digest task. Team model is
 `app.models.user.Team` — there is NO app.models.team module.
+
+## Terminal verdicts on owner-gated propagation items (2026-12-09)
+
+Verified-terminal after full automation attempts — do NOT re-burn time re-attempting these lanes:
+
+- **LinkedIn org-page description paste** (Talk guest link): NOT automatable in practice. Probed 8 iterations through the linkedin sidecar (`/admin/edit` SPA): the dashboard rendered fully once (Edit link found at `/company/108614163/admin/edit`) but the edit SPA never boots — blank body (1378 chars) on direct nav, thin renders on retries; chromium degrades under the host RAM ceiling and the SPA boot is the first casualty. The paste is a 60-second owner action: Edit page → Description → `Direct line to the team (no account needed): https://cloud.cloudless.gr/call/7837402089`.
+- **Meta App Review wizard**: React-internal routing resists scripted driving even with working CDP real-input. Fully packaged instead: `.devin/skills/meta-app-review-ops/` (use-case texts + click-path + 74s platform demo mp4, PR #3306). ~15 min owner finish.
+- **TikTok captcha**: anti-automation by design, zero accessibility nodes in the WebView. Owner tap, period.
+
+Root cause of the day's infrastructure degradation chain (docker engine death, CI runner flakes, renderer deaths, vsock decay): 12GB host RAM running ~45 containers + browsers + Ollama at ~90% steady-state. The memory_floor watchdog covers publish windows; a general host governor is the open durable fix.
