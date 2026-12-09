@@ -307,7 +307,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: social-media-comfyui-gpu
+    container_name: dev-social-media-comfyui-gpu
     init: true  # reaps zombie PIDs — the 2026-10-06 FLUX job left the container unkillable
     networks:
       - backend
@@ -356,7 +356,7 @@ services:
   n8n:
     profiles: ["dev"]
     image: n8nio/n8n:2.47.0
-    container_name: n8n
+    container_name: dev-n8n
     # Run as root: the ./n8n-data bind mount flips between uid 1000/1001
     # ownership depending on which checkout (WSL vs Windows) last wrote it,
     # which crash-looped n8n with EACCES on config twice on 2026-11-10.
@@ -522,7 +522,7 @@ services:
     profiles: ["dev"]
     image: n8nio/runners:2.47.0
     pull_policy: if_not_present
-    container_name: n8n-task-runner
+    container_name: dev-n8n-task-runner
     init: true
     networks:
       - backend
@@ -561,7 +561,7 @@ services:
     profiles: ["dev"]
     image: nginx:1.27-alpine
     pull_policy: if_not_present
-    container_name: n8n-metrics
+    container_name: dev-n8n-metrics
     networks:
       - backend
     ports:
@@ -609,7 +609,7 @@ services:
     restart: unless-stopped
   postgres:
     image: postgres:16-alpine
-    container_name: postgres
+    container_name: dev-postgres
     networks:
       - db
     environment:
@@ -821,7 +821,7 @@ services:
   flower:
     profiles: ["dev"]
     image: mher/flower:2.1.0
-    container_name: flower
+    container_name: dev-flower
     networks:
       - backend
       - db
@@ -913,7 +913,7 @@ services:
     # cu130-slim_social_postgres_data kept intact as rollback).
     # n8n 2.43+ requires PG17 (PG16 was compat-only).
     image: postgres:17-alpine
-    container_name: social-postgres
+    container_name: dev-social-postgres
     networks:
       - db
       - socialauto-standalone
@@ -938,7 +938,7 @@ services:
   redis:
     profiles: ["dev"]
     image: redis:7-alpine
-    container_name: redis
+    container_name: dev-redis
     networks:
       - db
     ports:
@@ -974,7 +974,7 @@ services:
       target: api
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-api
+    container_name: dev-social-api
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1311,7 +1311,7 @@ services:
     profiles: ["dev"]
     image: nginx:1.27-alpine
     pull_policy: if_not_present
-    container_name: social-metrics
+    container_name: dev-social-metrics
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1337,7 +1337,7 @@ services:
   api-gateway:
     image: nginx:1.27-alpine
     pull_policy: if_not_present
-    container_name: social-api-gateway
+    container_name: dev-social-api-gateway
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1385,7 +1385,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-publishing
+    container_name: dev-social-worker-publishing
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1437,7 +1437,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-media
+    container_name: dev-social-worker-media
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1493,7 +1493,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-media-fast
+    container_name: dev-social-worker-media-fast
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1540,7 +1540,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-default
+    container_name: dev-social-worker-default
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1591,7 +1591,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-messenger
+    container_name: dev-social-worker-messenger
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1643,7 +1643,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-meta
+    container_name: dev-social-worker-meta
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1696,7 +1696,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: social-worker-reports
+    container_name: dev-social-worker-reports
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1755,7 +1755,7 @@ services:
       target: worker
       additional_contexts:
         browser: ./browser-novnc
-    container_name: celery-beat
+    container_name: dev-celery-beat
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     networks:
@@ -1804,7 +1804,7 @@ services:
       dockerfile: Dockerfile.cloudflared
       args:
         ALPINE_IMAGE: ${ALPINE_BASE_IMAGE:-mirror.gcr.io/library/alpine:3.20}
-    container_name: social-cloudflared
+    container_name: dev-social-cloudflared
     networks:
       - backend
       - default
@@ -1842,7 +1842,7 @@ services:
       dockerfile: Dockerfile
       args:
         NODE_IMAGE: ${NODE_BASE_IMAGE:-mirror.gcr.io/library/node:22-alpine}
-    container_name: social-frontend
+    container_name: dev-social-frontend
     labels:
       - autoheal=true  # opt-in: autoheal restarts it when its healthcheck goes unhealthy
     command: ["node", "novnc-server.cjs"]
@@ -1884,7 +1884,7 @@ services:
     build:
       context: ./instagram-private-api
       dockerfile: Dockerfile
-    container_name: instagram-private-api
+    container_name: dev-instagram-private-api
     networks:
       - backend
     environment:
