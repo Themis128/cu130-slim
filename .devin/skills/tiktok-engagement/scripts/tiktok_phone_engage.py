@@ -347,11 +347,22 @@ def main() -> int:
     ap.add_argument("--follows", type=int, default=1)
     ap.add_argument("--search", default=None,
                     help="run a TikTok search query first")
+    ap.add_argument("--searches", default=None,
+                    help="pipe-separated query pool — one picked per run")
     ap.add_argument("--comment-text",
                     default="Interesting — following this space closely")
+    ap.add_argument("--comment-texts", default=None,
+                    help="pipe-separated comment pool — one picked per comment")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--max-seconds", type=int, default=600)
     args = ap.parse_args()
+
+    if args.searches:
+        args.search = random.choice(
+            [q.strip() for q in args.searches.split("|") if q.strip()])
+    comment_pool = ([c.strip() for c in args.comment_texts.split("|")
+                     if c.strip()]
+                    if args.comment_texts else [args.comment_text])
 
     preflight_u2_agent(args.serial)
     d = connect(args.serial)
@@ -396,7 +407,7 @@ def main() -> int:
 
         acted = False
         if comments < args.comments and random.random() < 0.5:
-            if comment_video(d, args.comment_text, args.dry):
+            if comment_video(d, random.choice(comment_pool), args.dry):
                 comments += 1
                 acted = True
         if not acted and likes < args.likes:
