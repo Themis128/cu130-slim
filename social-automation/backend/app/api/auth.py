@@ -329,6 +329,8 @@ PLATFORM_SCOPES: dict[str, list[str]] = {
         "pages_manage_engagement",
         "pages_manage_metadata",
         "pages_messaging",
+        "pages_manage_ads",
+        "leads_retrieval",
         "read_insights",
         "instagram_basic",
         "instagram_manage_insights",

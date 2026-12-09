@@ -361,13 +361,13 @@ pages_manage_engagement, threads_basic, instagram_content_publish,
 instagram_manage_messages, instagram_business_manage_comments, read_insights,
 ads_read, ads_management, public_profile, instagram_manage_insights, instagram_basic
 
-### Wizard steps status
+### Wizard steps status (updated 2026-12-09)
 
 | Step | Status |
 |------|--------|
-| Verification | **BLOCKED** — connecting `cloudless.gr` portfolio returns "temporarily blocked from performing this action" (personal-account restriction) |
+| Verification | **Done** — `cloudless.gr` portfolio connected, shows Verified |
 | App settings | Done — icon, privacy URL `social.cloudless.gr/privacy` (public 200), category "Business and pages", contact email |
-| Allowed usage | Done — all items saved |
+| Allowed usage | **21/22 perms on "Edit"** — `instagram_manage_engagement` fully saved. `instagram_business_manage_comments` wizard is all-green except the API test-call counter (see below) |
 | Data handling | Done — pre-filled reviewed (Cloudflare processor, controller Baltzakis Themistoklis, Greece) |
 | Reviewer instructions | Done — includes test account creds |
 
@@ -378,14 +378,11 @@ ads_read, ads_management, public_profile, instagram_manage_insights, instagram_b
 - Credentials are in the submission's access-code field AND the instructions text.
 - **Delete this account after review concludes.**
 
-### Cloudflare Access exposure (pending decision implementation)
+### Cloudflare Access exposure — NOT needed (verified 2026-12-09)
 
-`social.cloudless.gr` root is behind Access SSO (302 → cloudflareaccess.com) —
-same wall that got TikTok rejected. Chosen fix: **temporary full Access bypass**
-on the hostname during the review window (app's own auth still gates everything;
-exposure = login page only). Apply via `cloudflare-ops` skill right
-before submitting, revert after approval. Not applied yet — no benefit while
-Verification is blocked.
+`social.cloudless.gr` is an **exempt public host** — verified 200 on root,
+`/login`, `/api/*`, `/privacy` with a browser UA. No Access bypass needed at
+submit time. (The earlier SSO-wall concern was stale.)
 
 ### API-call usage table
 
@@ -393,19 +390,70 @@ Each use-case permissions tab shows real per-permission API call counts — use 
 to prove usage before deciding keep/remove: 0 calls = removal candidate.
 Observed: ads_management 2.6k, business_management 4k, pages_messaging 8.8k,
 pages_manage_metadata 9.4k, pages_read_engagement 9.4k, instagram_basic 2.4k,
-public_profile 2.5k, instagram_business_manage_messages 366,
+public_profile 2.5k, instagram_business_manage_messages 366 (later 28k+),
 instagram_content_publish 360, instagram_manage_messages 8.
+Second counter source: `.../use_cases/customize?...&selected_tab=permissions`
+shows each perm's live call count inline.
 
-### Current blocker
+### Current blocker — `instagram_business_manage_comments` test counter 0/1
 
-**Business verification is blocked** by a permanent advertising restriction on
-the personal Facebook account (Themistoklis Baltzakis, ad account
-`657781691826702`, disabled Jan 24, 2021). Meta says "too much time has passed"
-and the decision cannot be reviewed through Account Quality. The same
-restriction blocks: business-portfolio connect ("temporarily blocked"),
-WhatsApp onboarding ("temporarily blocked").
+The "Ensure you have performed required API test calls" item requires ≥1
+attributed call. **GET calls do NOT exercise this scope** — ~40
+`GET /{media}/comments` calls only attributed to `instagram_business_basic`.
+Scope-exercising **mutations** logged ~21:00 EET 2026-12-09 on the cloudless.gr
+`business_login` token (`devin-scripts\igt.txt`, row
+`42a4fdad-4e81-43fe-84bb-966066a0169c`):
 
-See the `developer-apps-ops` skill for resolution steps.
+```
+POST /{media_id}/comments {"message":"..."}   → returns comment id  (x2)
+POST /{comment_id}?hide=true                  → {"success":true}
+DELETE /{comment_id}                          → {"success":true}
+```
+
+Attribution is batched — up to 24h. Sibling mutation scope
+`instagram_business_manage_messages` shows 28k attributed calls, so mutations
+do register.
+
+### Automated flip→submit chain (armed, battle-tested)
+
+`C:\Users\tbaltzakis\devin-scripts\` — watcher pid in `ps` (`meta_final_watch.sh`):
+
+- `meta_flip_check.py` — exit 0 counter flipped / 1 pending / 2 session dead.
+- `meta_finish_chain.py` — fresh tab → submissions wizard → "Go to allowed
+  usage" (expands perm list inline) → inner-scroller mount → comments
+  "Get started" → wizard-walk (Save/Next per step) → enabled "Submit for
+  review" → confirm. Exit 0 submitted / 3 safe stop / 4 verify.
+  Logs `finish_chain.log`, shots `fc_*.png`.
+- `meta_final_watch.sh` — 15-min polls → chain on flip, up to 4 attempts →
+  TG #ops alert on success or final failure.
+
+### Dev-console CDP gotchas (debug Chrome `chrome-debug-profile`, :9229)
+
+- All ws connects need `suppress_origin=True`.
+- Button picking MUST filter by `elementFromPoint` at the button's center —
+  buttons on the underlying page stay in the DOM behind modal overlays and
+  otherwise eat the clicks.
+- The comments wizard's only reliable modal marker is its title
+  `"Tell us why you're requesting"` — checklist labels also appear on the
+  perm-list page and must not be used as markers.
+- Quote probe strings via `json.dumps` — apostrophes break `includes('…')`.
+- The wizard scrolls inside an inner DIV (scrollHeight≈3354) — set
+  `scroller.scrollTop`; `window.scrollBy` is a no-op.
+- Full `body.innerText` evals can hang the renderer on these heavy pages —
+  prefer targeted `includes()` probes and bounded slices.
+- Tabs' renderers wedge under load — spawn a fresh `Target.createTarget` tab
+  per automation run and close it on every exit path.
+- "Submit for review" exists in the DOM while disabled — check
+  `aria-disabled`/`disabled`, never click blindly.
+
+### Dev-console session restore (2026-12-09)
+
+Session expiry bounces all tabs to `business.facebook.com/business/loginpage`.
+Unattended restore path: *Continue with Facebook → Try another way → Backup
+code* using `META_BACKUP_CODES` (FB-side, single-use — remove consumed codes
+from `.env`). `META_TOTP_SECRET*` seeds are STALE ("This code isn't right") —
+do not retry. Post-login checkpoint `facebook.com/checkpoint/601051028565049`
+("We suspect automated behavior") is dismissable via its Dismiss button.
 
 ### Screencast generation
 

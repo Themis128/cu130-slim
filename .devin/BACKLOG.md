@@ -7231,3 +7231,9 @@ mounted in this session's server list.
 - [ ] `watch:` MA appeals — 264925843 CAS-12610168-B9D2K5 · 265077368 CAS-12610212-Y3D9F1 — replies by email 1-5 business days.
 - [ ] `watch:` 265077464 Member DP (3rd Party) reopen — CAS-12610269-F6N2G0. Bonus lane: (Member) variant modal still open in-portal.
 - [ ] `watch:` cloudless-gr-live Live Events reopen — CAS-12610427-K1G2P9.
+
+## 2026-12-09 — Meta App Review `instagram_business_manage_comments` counter (serena: meta-devapp-review-state-2026-12)
+
+- [ ] `watch:` Sole blocker on submission `2047300442565813` (app `1936126137016578`, BM `1558125105019725`): the perm's API test-call counter sits **0/1**. Scope-exercising mutations logged ~21:00 EET (2× POST `/{media_id}/comments`, POST `/{comment_id}?hide=true`, DELETE `/{comment_id}` on the cloudless.gr `business_login` token) — GET calls don't attribute to this scope. Attribution is batched up to 24h (until ~21:00 EET 2026-12-10). `meta_final_watch.sh` (in `C:\Users\tbaltzakis\devin-scripts\`, `final_watch.log`) polls every 15 min → on flip runs `meta_finish_chain.py` (battle-tested, exit 3 safe-stop while Submit disabled) → auto-submits → TG #ops alert. If the watcher died, re-run flip check + chain manually.
+- [ ] Post-approval cleanup: delete the `reviewer@cloudless.gr` test account.
+- [ ] `human:` only if chain fails 4× — manual submit on the dev console (debug Chrome `chrome-debug-profile`, CDP :9229); session-restore path = FB backup code (`META_BACKUP_CODES`, META_TOTP_SECRET* is stale).

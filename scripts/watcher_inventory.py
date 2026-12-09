@@ -89,6 +89,8 @@ def _cron_interval(fields: list[str]) -> int:
         return int(m[2:]) * 60
     if h == "*" and m.isdigit():
         return 3600
+    if h.isdigit():
+        return 86400  # fixed daily time(s)
     if dom != "*" or mon != "*" or dow != "*":
         return 86400
     return 3600  # hourly-ish default
