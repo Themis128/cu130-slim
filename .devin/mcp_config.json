@@ -214,22 +214,11 @@
       "cwd": "/home/tbaltzakis/cu130-slim"
     },
     "serena": {
-      "command": "uvx",
+      "command": "bash",
       "args": [
-        "--from",
-        "git+https://github.com/oraios/serena",
-        "serena",
-        "start-mcp-server",
-        "--context",
-        "ide-assistant",
-        "--project",
-        "/home/tbaltzakis/cu130-slim",
-        "--open-web-dashboard",
-        "false"
-      ],
-      "env": {
-        "PATH": "/home/tbaltzakis/.local/node/v22.23.5/bin:/home/tbaltzakis/.local/bin:/home/tbaltzakis/.local/share/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-      }
+        "-c",
+        "for d in \"$PWD\" /home/ubuntu/repos/cu130-slim /home/tbaltzakis/cu130-slim; do if [ -x \"$d/.devin/skills/serena-ops/scripts/serena-mcp-launcher.sh\" ]; then exec \"$d/.devin/skills/serena-ops/scripts/serena-mcp-launcher.sh\"; fi; done; echo 'serena-mcp-launcher.sh not found' >&2; exit 1"
+      ]
     },
     "serena-cloudless": {
       "command": "uvx",

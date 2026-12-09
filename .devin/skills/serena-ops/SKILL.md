@@ -4,6 +4,24 @@ Query the Serena code-intelligence index for `cu130-slim` from scripts and
 agents — symbol search, pattern search, callers — when the MCP server is
 down or a quick one-off lookup beats a full REPL session.
 
+
+## Native MCP lane (2026-12-09) — preferred when available
+
+Serena is registered as a first-class MCP server in `.devin/mcp_config.json`
+(and mirrored to `.cursor/mcp.json`) via
+`.devin/skills/serena-ops/scripts/serena-mcp-launcher.sh` — a self-locating
+launcher that works on the office host WSL checkout, Devin VM checkouts and
+worktrees. Sessions on this repo get the serena tools natively; use them
+instead of the facade/REPL bridges below whenever the MCP server is connected.
+
+Canonical install (per serena docs — never the marketplace/git-main lane):
+`uv tool install -p 3.13 serena-agent` → the `serena` binary the launcher
+prefers; falls back to `uvx --from serena-agent serena`.
+
+Project config is versioned at `.serena/project.yml` (gitignore carve-out):
+python+typescript language servers, LF line endings, tools interface, and
+indexing exclusions for node_modules/dist/lake/caches — the startup-cost lever.
+
 ## When to use
 
 - Locate which file defines a string, symbol, or regex (e.g. "where does
