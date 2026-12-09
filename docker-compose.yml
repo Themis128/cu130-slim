@@ -2084,13 +2084,17 @@ services:
     build:
       context: ./tiktok-browser-sidecar
       dockerfile: Dockerfile
-    container_name: tiktok-browser-sidecar
-    init: true  # browser processes spawn zombies
-    # Live owner is deploy/socialauto-standalone (master-deploy-watch). A
-    # root-project copy with the same container_name ends up hash-renamed
-    # (<id>_tiktok-browser-sidecar) on cu130-backend, where workers resolve it
-    # ahead of the standalone one, against a different session volume.
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: tiktok-browser-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d tiktok-browser-sidecar` from this dir bypasses the
+    # profile gate and steals the prod container_name under project cu130-slim,
+    # hash-renamed on cu130-backend where workers resolve it ahead of the
+    # standalone one, against a different session volume (2026-12-09:
+    # facebook+linkedin theft — heal lanes then re-own to the wrong project).
     # Run explicitly: docker compose --profile root-tiktok-sidecar up -d tiktok-browser-sidecar
+    container_name: dev-tiktok-browser-sidecar
+    init: true  # browser processes spawn zombies
     profiles:
       - root-tiktok-sidecar
     networks:
@@ -2126,7 +2130,14 @@ services:
     build:
       context: ./linkedin-browser-sidecar
       dockerfile: Dockerfile
-    container_name: linkedin-browser-sidecar
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: linkedin-browser-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d linkedin-browser-sidecar` from this dir bypasses the profile
+    # gate and steals the prod container_name under project cu130-slim
+    # (2026-12-09: facebook+linkedin theft — heal lanes then re-own to
+    # the wrong project and sessions strand on the wrong volume).
+    container_name: dev-linkedin-browser-sidecar
     init: true  # browser processes spawn zombies
     networks:
       - backend
@@ -2319,7 +2330,14 @@ services:
     build:
       context: ./facebook-browser-sidecar
       dockerfile: Dockerfile
-    container_name: facebook-browser-sidecar
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: facebook-browser-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d facebook-browser-sidecar` from this dir bypasses the profile
+    # gate and steals the prod container_name under project cu130-slim
+    # (2026-12-09: facebook+linkedin theft — heal lanes then re-own to
+    # the wrong project and sessions strand on the wrong volume).
+    container_name: dev-facebook-browser-sidecar
     init: true  # browser processes spawn zombies
     networks:
       - backend
@@ -2351,7 +2369,14 @@ services:
     build:
       context: ./messenger-sidecar
       dockerfile: Dockerfile
-    container_name: messenger-sidecar
+    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
+    # deploy/socialauto-standalone — it pins container_name: messenger-sidecar.
+    # This copy must NEVER take that name: an explicit
+    # `docker compose up -d messenger-sidecar` from this dir bypasses the profile
+    # gate and steals the prod container_name under project cu130-slim
+    # (2026-12-09: facebook+linkedin theft — heal lanes then re-own to
+    # the wrong project and sessions strand on the wrong volume).
+    container_name: dev-messenger-sidecar
     init: true  # browser processes spawn zombies
     networks:
       - backend
