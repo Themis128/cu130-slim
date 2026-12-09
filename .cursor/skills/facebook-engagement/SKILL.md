@@ -62,6 +62,16 @@ the FB sidecar (see `session-ops`).
   INSTALL_FAILED_VERIFICATION_FAILURE and leaves the device agentless
   (hit 2026-11-29).
 
+## Scheduled passes (2026-12-10)
+
+`fb_engage_pass.sh` wraps `fb_phone_engage.py` for cron: flock,
+serial auto-detect, likes-only scheduling, TG #ops alerts deduped 20h.
+Comments stay disabled until they are generated per post and pass the
+engagement grounding/voice gates. Runs through `~/scripts/engagement_daily_vary.py
+fb-engage-pass` — 1 pass/day at a rotated hour inside 08:00–22:00
+(same contract as the other engagement lanes; slots must stay in sync
+with `engagement_report.py::CRON_LANES`). Log `~/logs/fb-engage.log`.
+
 ## Professional dashboard via the mobile app (2026-11-29)
 
 The web `/professional_dashboard` path needs the sidecar (dead while
