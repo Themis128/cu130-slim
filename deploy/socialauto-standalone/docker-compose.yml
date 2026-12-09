@@ -64,7 +64,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-frontend-latest
     mem_limit: 512m
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8083/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8083/ || exit 1"]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -86,7 +86,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -127,7 +127,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 1g
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -170,7 +170,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -214,7 +214,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -262,7 +262,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 512m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -305,7 +305,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -351,7 +351,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 768m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -401,7 +401,7 @@ services:
     image: ghcr.io/themis128/cu130-slim:social-backend-latest
     mem_limit: 256m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f celery >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "python3 -c \"import os,sys;sys.exit(0 if any(open('/proc/'+p+'/comm').read().strip()=='celery' for p in os.listdir('/proc') if p.isdigit()) else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -487,7 +487,7 @@ services:
     image: cu130-slim-messenger-sidecar:latest
     mem_limit: 512m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f node >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9230/health || exit 1"]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -511,7 +511,7 @@ services:
     image: cu130-slim-tiktok-browser-sidecar:latest
     mem_limit: 768m
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f node >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "for p in /proc/[0-9]*/comm; do c=$$(cat $$p 2>/dev/null); [ \"$$c\" = node ] && exit 0; done; exit 1"]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -827,7 +827,7 @@ services:
     image: nginx:1.27-alpine
     mem_limit: 256m
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8000/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/metrics || exit 1"]
       interval: 60s
       timeout: 10s
       retries: 3
