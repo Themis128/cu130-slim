@@ -155,6 +155,82 @@ async def _run(limit: int):
                 a.meta_data = md
             await db.commit()
 
+        # 1b. serena gate review — DMR-powered review of pending_human_gate
+        # comment actions so the queue drains without a human click. Strict
+        # rubric: grounded in the post (re-verified), on-voice for the brand,
+        # conversational 3C form, no invented facts. High-confidence approvals
+        # promote to 'pending' (approved_via='serena_review'); clear failures
+        # park as 'skipped'; anything uncertain stays gated for a human.
+        if os.environ.get("ENGAGE_SERENA_REVIEW", "1") not in ("0", "false", "off"):
+            gated_comments = (
+                (
+                    await db.execute(
+                        select(EngagementAction).where(
+                            EngagementAction.status == "pending_human_gate",
+                            EngagementAction.action == "comment",
+                            EngagementAction.comment_draft.isnot(None),
+                        ).order_by(EngagementAction.created_at.asc()).limit(int(os.environ.get("ENGAGE_SERENA_REVIEW_BATCH", "12")))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            reviewed = 0
+            for a in gated_comments:
+                preflight = await _preflight_comment(a, db)
+                if preflight:
+                    a.status = "skipped"
+                    md = dict(a.meta_data or {})
+                    md["skip_reason"] = f"serena_review preflight: {preflight}"
+                    a.meta_data = md
+                    reviewed += 1
+                    continue
+                cand = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == a.target_post_id))).scalars().first()
+                source_text = (cand.post_text if cand else "") or ""
+                rubric_system = (
+                    "You are the strict brand-voice reviewer for Cloudless social engagement. "
+                    "Review the comment draft against the original post. Criteria: "
+                    "(1) references something SPECIFIC from the post — no generic praise; "
+                    "(2) ends conversation-forward (question or invitation) in the 3C style; "
+                    "(3) no invented facts, numbers, or claims absent from the post; "
+                    "(4) no LLM slop (delve, leverage, showcasing, 'in today\\'s fast-paced world'); "
+                    "(5) reads like a sharp human peer, not a brand shilling itself. "
+                    "Answer EXACTLY one word: APPROVE, REJECT, or ESCALATE."
+                )
+                prompt = f"ORIGINAL POST:\n{source_text[:1200]}\n\nCOMMENT DRAFT:\n{(a.comment_draft or '')[:600]}"
+                verdict = None
+                try:
+                    resp = await call_dmr_chat(
+                        prompt,
+                        system=rubric_system,
+                        max_tokens=8,
+                        temperature=0.1,
+                        timeout=45,
+                    )
+                    text_out = (resp.get("text") or resp.get("content") or "").strip().upper()
+                    for v in ("APPROVE", "REJECT", "ESCALATE"):
+                        if v in text_out:
+                            verdict = v
+                            break
+                except Exception as exc:  # DMR down — leave everything gated
+                    logger.warning("serena_review dmr error: %s", _redact_error(exc))
+                    break
+                md = dict(a.meta_data or {})
+                if verdict == "APPROVE" and (a.score or 0) >= float(os.environ.get("ENGAGE_SERENA_APPROVE_MIN_SCORE", "7")):
+                    a.status = "pending"
+                    md["approved_via"] = "serena_review"
+                    a.meta_data = md
+                    reviewed += 1
+                elif verdict == "REJECT":
+                    a.status = "skipped"
+                    md["skip_reason"] = "serena_review: rejected by brand-voice rubric"
+                    a.meta_data = md
+                    reviewed += 1
+                # ESCALATE / unreadable verdict / low score — stays gated
+            if reviewed:
+                await db.commit()
+                logger.info("serena_review: %d gated comments resolved", reviewed)
+
         # 2. draft 3C comments for gated comment actions. Gated reposts are
         # pulled in the same query (comments sort first so they can't be
         # crowded out): they carry no draft, so without this the ping loop
