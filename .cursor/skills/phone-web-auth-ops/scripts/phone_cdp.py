@@ -29,10 +29,41 @@ ADB_SERIAL = os.environ.get("ADB_SERIAL", "RFCTA0AEKZP")
 PORT = int(os.environ.get("CDP_PORT", "9555"))
 BASE = f"http://127.0.0.1:{PORT}"
 
+_serial_cache: list = []
+
+
+def resolve_serial() -> str | None:
+    """Auto-resolve the adb serial: env/default first, else the single
+    connected device (wireless endpoints rotate ports, USB serials vanish
+    when the phone is on wifi-debugging). Returns None when nothing or
+    multiple ambiguous devices are connected."""
+    if _serial_cache:
+        return _serial_cache[0]
+    try:
+        r = subprocess.run(["adb", "devices"], capture_output=True,
+                           text=True, timeout=15)
+    except Exception:
+        return None
+    live = [ln.split()[0] for ln in r.stdout.splitlines()
+            if "\tdevice" in ln]
+    if ADB_SERIAL in live:
+        _serial_cache.append(ADB_SERIAL)
+        return ADB_SERIAL
+    if len(live) == 1:
+        _serial_cache.append(live[0])
+        return live[0]
+    # prefer a tailnet/wireless endpoint when several devices exist
+    for dev in live:
+        if dev.startswith("100."):
+            _serial_cache.append(dev)
+            return dev
+    return live[0] if live else None
+
 
 def adb(*args):
-    return subprocess.run(["adb", "-s", ADB_SERIAL, *args],
-                          capture_output=True, text=True, timeout=30)
+    serial = resolve_serial()
+    cmd = ["adb"] + (["-s", serial] if serial else []) + list(args)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=30)
 
 
 def forward():
