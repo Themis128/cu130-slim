@@ -68,6 +68,20 @@ First live-verify descs on a new build (same caveat as IG/Threads).
   SMB-fit. Prefer Greek queries (`τεχνητή νοημοσύνη`,
   `επιχειρήσεις`, `τεχνολογία`) for persona density.
 
+## Scheduled passes (added 2026-12-09)
+
+`scripts/tiktok_engage_pass.sh` wraps the driver for cron: auto-detects
+the phone serial, rotates an 8-query niche pool (`--searches`) and an
+8-comment pool (`--comment-texts`) so passes don't look templated,
+flock-guarded, logs to `~/logs/tiktok-engage.log`. Host crontab runs it
+3×/day (09:23 / 15:41 / 21:07). Env knobs: `PHONE_SERIAL`,
+`TIKTOK_ENGAGE_LIKES/_COMMENTS/_FOLLOWS`, `TIKTOK_ENGAGE_DRY=1`.
+Research basis: FYP is interest-graph (watch time + saves/shares >
+likes), TikTok search rewards long-tail local/Greek queries, reply to
+comments in the first hour — never engagement pods (TikTok's Sept-2026
+integrity policy bans inauthentic automation; keep comments genuine
+and per-post).
+
 ## Ops gotchas
 
 - **ADB serial churns**: wireless debugging rebinds a random port —
