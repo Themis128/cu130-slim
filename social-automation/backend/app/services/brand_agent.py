@@ -204,8 +204,8 @@ async def run_autopilot(
             try:
                 from app.services.content_eval import eval_post_async
 
-                score = await eval_post_async(content, db)
-                if score < 6:
+                eval_score = await eval_post_async(content, db)
+                if eval_score < 6:
                     skipped_count += 1
                     continue
             except Exception:
