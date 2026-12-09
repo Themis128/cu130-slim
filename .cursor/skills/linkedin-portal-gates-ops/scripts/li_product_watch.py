@@ -241,11 +241,18 @@ def diff_alerts(old: dict, new: dict) -> list[str]:
             prev = old_prods.get(name)
             if prev == st:
                 continue
-            arrow = f"{prev or '?'} -> {st}"
             if prev is None:
-                alerts.append(f"LinkedIn app {app}: product '{name[:38]}' "
-                              f"first seen as {st}")
-            elif RANK.get(st, -1) > RANK.get(prev, -1):
+                # Silent when the app has no baseline at all (first
+                # successful probe after flaky lanes) — otherwise every
+                # recovery re-alerts the whole product table as
+                # "first seen". A genuinely NEW card on a known app
+                # still alerts.
+                if old_prods:
+                    alerts.append(f"LinkedIn app {app}: new product "
+                                  f"'{name[:38]}' first seen as {st}")
+                continue
+            arrow = f"{prev} -> {st}"
+            if RANK.get(st, -1) > RANK.get(prev, -1):
                 alerts.append(f"LinkedIn app {app}: '{name[:38]}' improved "
                               f"{arrow} — grant may be live")
             else:
@@ -276,6 +283,13 @@ def main():
         print(json.dumps(state, indent=1))
         return 0
     old = _load_state()
+    # Keep the previous baseline for apps whose probe returned no
+    # products — a flaky-lane run must not wipe the app's state, or the
+    # next success re-alerts every product as "first seen".
+    old_apps = (old.get("apps") or {})
+    for app, res in (state.get("apps") or {}).items():
+        if not (res.get("products") or {}) and app in old_apps:
+            state["apps"][app] = old_apps[app]
     _save_state(state)
     alerts = diff_alerts(old, state)
     for a in alerts:
