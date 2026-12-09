@@ -54,7 +54,8 @@ CRON_LANES: list[tuple[str, int, int, int, int, str]] = [
     ("tiktok-engage-pass", 1, 8, 22, 7, "tiktok-engagement/scripts/tiktok_engage_pass.sh"),
     ("tiktok-pwa-engage", 3, 8, 22, 41, "tiktok-pwa-engage/scripts/tiktok_pwa_engage_pass.sh"),
     ("bluesky-engage-pass", 2, 8, 22, 17, "bluesky-ops/scripts/bluesky_engage_pass.sh"),
-    ("fb-engage-pass", 1, 8, 22, 53, "facebook-engagement/scripts/fb_engage_pass.sh"),
+    # fb-engage-pass removed 2026-12-10 — owner reverted the FB scheduled
+    # engagement lane (cu130-slim PR #3347 closed unmerged).
 ]
 
 WATCHER_NAMES = [n for n, *_ in CELERY_LANES] + [n for n, *_ in CRON_LANES]
