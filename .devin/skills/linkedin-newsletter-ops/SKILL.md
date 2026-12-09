@@ -229,3 +229,24 @@ verdict:
   - `/article/manage/drafts/` = the draft manager.
   - Do NOT navigate the sidecar page while a publish is in-flight —
     `page.goto` aborts the handler's evaluate calls and can kill the run.
+
+## Publish failure-class toolkit (validated 2026-12-09)
+
+Fourteen failed attempts on one issue resolved into exactly three root
+causes — never debug outside this list first:
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| `Could not locate the title field` / `Could not find the Next/publish button` at random stages | Host memory pressure kills renderers mid-flow | `scripts/publish_memory_gate.sh open` before firing |
+| noVNC "failed to connect" / empty RFB banner | Xvfb zombie (pgrep alive, display dead) | `scripts/xvfb_repair.sh` |
+| `logged_in:false` after li_at injection, `device_approval` that never reaches the phone | li_at is fingerprint-bound; reCAPTCHA wall misclassified as device approval | Manual noVNC login once — session persists in `/data/chrome-profile` across restarts |
+
+**`scripts/newsletter_diag_fire.sh <issue-uuid>`** — the full chain:
+xvfb repair → session check → memory gate open → clear circuit → requeue →
+fire → watch until `article_url` or failure. On failure, `last_error` carries
+the step trace `[steps: newsletter-scope>cover>title>… @ url]` — read it
+before theorizing. Every blind probe against a 429 wall extends the throttle.
+
+Memory-gate strategy (serena directive 2026-12-09): reserve resources
+proactively around publish windows — pause `ollama` + `tiktok-browser-sidecar`
+(~1.4 GB), verify 1500 MB floor, restore after. Floor miss = warn, not block.
