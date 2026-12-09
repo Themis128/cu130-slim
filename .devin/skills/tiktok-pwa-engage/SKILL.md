@@ -98,6 +98,16 @@ one account).
 
 ## Gotchas
 
+- **SendKeys syntax is `{Ctrl}a`, NOT `^a`** — caret sequences type
+  literally (user saw "^a^v" in the search field). Same for all
+  modifiers: `{Ctrl}`, `{Alt}`, `{Shift}`, `{Win}`, `{Enter}`,
+  `{BrowserBack}`, `{PageDown}`, `{Esc}`.
+- **Own-profile trap**: the profile page's Videos tab also shows
+  `Watch in full screen` buttons and a `Videos` tab — `_on_results`
+  and `run_search` both exclude surfaces with an `Edit profile`
+  button, and the main loop refuses to act there. `For You` is a
+  ButtonControl on profile pages (Hyperlink elsewhere) — recovery
+  accepts both.
 - "no video results" flake: masonry lazy-load — the script now
   scrolls up to ~20s post-search and re-scrolls once on first
   failure before giving up (rc 0 with `videos: 0`).

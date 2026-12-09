@@ -14,7 +14,7 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-REPO="$(cd "$HERE/../../.." && pwd)"
+REPO="$(cd "$HERE/../../../.." && pwd)"
 # win-hidden.sh vars (winps itself is a bash function — `timeout` can't
 # exec functions, so we call pythonw.exe + mcp-hide.pyw directly, the
 # same hidden-console path winrun uses).

@@ -168,9 +168,9 @@ def type_text(w, text: str):
         return False
     click_ctrl(fld)
     time.sleep(0.6)
-    auto.SendKeys("^a")
+    auto.SendKeys("{Ctrl}a")
     time.sleep(0.2)
-    auto.SendKeys("^v")
+    auto.SendKeys("{Ctrl}v")
     time.sleep(0.8)
     return True
 
@@ -243,8 +243,10 @@ def run_search(w, query: str, dry: bool) -> bool:
         auto.SendKeys("{PageDown}")
         time.sleep(2.5)
     jt = joined_texts(w)
-    return "videos" in jt.lower() or query[:12].lower() in jt.lower() \
-        or _on_results(w)
+    return _on_results(w) or (
+        not find_named(w, r"edit profile", kinds={"ButtonControl"})
+        and ("videos" in jt.lower()
+             or query[:12].lower() in jt.lower()))
 
 
 def open_video_result(w, index: int) -> bool:
@@ -319,9 +321,9 @@ def comment_video(w, text: str, dry: bool) -> bool:
     time.sleep(0.5)
     try:
         auto.SetClipboardText(text)
-        auto.SendKeys("^a")
+        auto.SendKeys("{Ctrl}a")
         time.sleep(0.2)
-        auto.SendKeys("^v")
+        auto.SendKeys("{Ctrl}v")
     except Exception:
         fld.SendKeys(text, interval=0.02)
     time.sleep(0.8)
@@ -376,6 +378,10 @@ def follow_author(w, dry: bool) -> bool:
 
 
 def _on_results(w) -> bool:
+    # own profile also shows 'Watch in full screen' buttons on the
+    # Videos tab — never treat it as a results surface
+    if find_named(w, r"edit profile", kinds={"ButtonControl"}):
+        return False
     return bool(find_named(w, r"watch in full screen",
                            kinds={"ButtonControl"}))
 
@@ -394,7 +400,11 @@ def back_to_results(w):
             click_ctrl(back)
             time.sleep(2.5)
         else:
-            break
+            # no on-page Back — browser-back key (VK_BROWSER_BACK)
+            auto.SendKeys("{BrowserBack}")
+            time.sleep(2.5)
+            if not _on_results(w):
+                break
     if _on_results(w):
         auto.SendKeys("{PageDown}")
         time.sleep(2)
@@ -427,8 +437,10 @@ def main() -> int:
     time.sleep(2)
 
     # stranded on profile/video page? get back to a surface with search
+    # ('For You' is a ButtonControl on the profile page, Hyperlink on feed)
     if not find_named(w, r"^Search$", kinds={"EditControl"}):
-        fy = find_named(w, r"for you", kinds={"HyperlinkControl"})
+        fy = find_named(w, r"for you",
+                        kinds={"HyperlinkControl", "ButtonControl"})
         if fy:
             click_ctrl(fy)
             time.sleep(3)
@@ -447,20 +459,31 @@ def main() -> int:
     while (time.time() < deadline and videos < max_videos
            and (likes < args.likes or comments < args.comments
                 or follows < args.follows)):
-        if not open_video_result(w, videos):
-            if videos == 0 and query:
-                # maybe already on a result video — try rail presence
-                if "like video" not in joined_texts(w).lower():
-                    # last resort: re-scroll the masonry once
-                    back_to_results(w)
-                    auto.SendKeys("{PageDown}")
-                    time.sleep(3)
-                    if not open_video_result(w, 0) and \
-                            "like video" not in joined_texts(w).lower():
-                        print("no video results", file=sys.stderr)
-                        break
-            else:
+        # never act on our own profile surface
+        if find_named(w, r"edit profile", kinds={"ButtonControl"}):
+            fy = find_named(w, r"for you",
+                            kinds={"HyperlinkControl", "ButtonControl"})
+            if fy:
+                click_ctrl(fy)
+                time.sleep(3)
+            if find_named(w, r"edit profile",
+                          kinds={"ButtonControl"}):
+                print("stuck on own profile — abort", file=sys.stderr)
                 break
+        if not open_video_result(w, videos):
+            # already on a result video? rail presence counts as opened
+            if "like video" in joined_texts(w).lower():
+                pass
+            else:
+                # recover to the masonry and retry once before giving up
+                back_to_results(w)
+                auto.SendKeys("{PageDown}")
+                time.sleep(2)
+                if not open_video_result(w, videos) and \
+                        "like video" not in joined_texts(w).lower():
+                    if videos == 0 and query:
+                        print("no video results", file=sys.stderr)
+                    break
         videos += 1
 
         acted = False
