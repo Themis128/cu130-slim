@@ -39,7 +39,11 @@ REPLIES="${THREADS_PWA_REPLY_TEXTS:-}"
 
 MAX="${THREADS_PWA_MAX_SECONDS:-420}"
 NREPLIES="${THREADS_PWA_REPLIES:-0}"
-ARGS="--likes ${THREADS_PWA_LIKES:-4} --replies $NREPLIES --follows ${THREADS_PWA_FOLLOWS:-2} --searches \"$QUERIES\" --reply-texts \"$REPLIES\" --max-seconds $MAX"
+ARGS="--likes ${THREADS_PWA_LIKES:-4} --replies $NREPLIES --follows ${THREADS_PWA_FOLLOWS:-2} --searches \"$QUERIES\" --max-seconds $MAX"
+# empty reply pool must OMIT the flag — the nested PowerShell quoting
+# layer eats empty-string arguments (verified 2026-12-10: argparse
+# "expected one argument" on --reply-texts "")
+[ -n "$REPLIES" ] && ARGS="$ARGS --reply-texts \"$REPLIES\""
 [ "${THREADS_PWA_DRY:-0}" = "1" ] && ARGS="$ARGS --dry"
 
 echo "$(date -Is) pwa pass start dry=${THREADS_PWA_DRY:-0}" >>"$LOG"
