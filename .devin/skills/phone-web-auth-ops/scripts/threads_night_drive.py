@@ -127,9 +127,23 @@ def main() -> int:
     log(f"ig session state: {state} :: {detail[:180]}")
 
     if state != "cloudless":
-        log("cloudless.gr not live on phone Chrome — evidence captured, "
-            "needs supervised login pass (ig_phone_login lane)")
-        return 3
+        log("cloudless.gr not live — attempting unattended credential login "
+            "(ig_chrome_cred_login)")
+        r = subprocess.run(
+            [sys.executable, os.path.join(HERE, "ig_chrome_cred_login.py"),
+             "cloudless.gr"],
+            capture_output=True, text=True, timeout=600)
+        tail = " | ".join((r.stdout or "").splitlines()[-8:])
+        log(f"login rc={r.returncode}: {tail[:400]}")
+        if r.returncode != 0:
+            log("unattended login did not complete — evidence in "
+                "ig_cred_login.log; next window retries")
+            return 3
+        state, detail = ig_session_state()
+        log(f"post-login state: {state} :: {detail[:140]}")
+        if state != "cloudless":
+            log("login ran but session still not cloudless.gr — evidence captured")
+            return 3
 
     # run the verified mint lane
     log("cloudless.gr live — running threads_phone_drive --mint threads")
