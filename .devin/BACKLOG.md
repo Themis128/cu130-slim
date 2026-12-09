@@ -7220,3 +7220,6 @@ required checks green. Also verified `infrastructure`/`kubernetes` MCPs
 are healthy (their earlier "failing" probe readings were the
 stdin-EOF bug fixed by #3249, not real outages); they just aren't
 mounted in this session's server list.
+
+## Recovered 2026-12-09 — LinkedIn access rejections (4x, all "insufficient details")
+- Resubmit Matched Audiences for app 227354605 (CRM:015285039822106, rejected 12-08) with full use-case detail — lane: linkedin-access-forms/qualtrics-ops + CDP portal drive. Also apps 265077368, 265077464, 264925843 (see serena memory linkedin-access-rejections-2026-12-09).
