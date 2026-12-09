@@ -255,7 +255,8 @@ async def cmd_engage(args) -> int:
                         reactions_today += 1
                         stats["member_rx"] += 1
                         did = True
-                        await _record(db, team_id, accounts.get("person"), urn, "reaction", {"actor": "member", "type": args.reaction, "result": r})
+                        if not args.dry:
+                            await _record(db, team_id, accounts.get("person"), urn, "reaction", {"actor": "member", "type": args.reaction, "result": r})
                     elif r.get("status") == 409:
                         did = True  # already reacted — journal to stop rescanning
                         await _record(db, team_id, accounts.get("person"), urn, "reaction", {"actor": "member", "type": args.reaction, "result": r})
@@ -267,7 +268,8 @@ async def cmd_engage(args) -> int:
                         org_rx_today += 1
                         stats["org_rx"] += 1
                         did = True
-                        await _record(db, team_id, accounts.get("organization"), urn, "reaction", {"actor": "organization", "type": "LIKE", "result": r})
+                        if not args.dry:
+                            await _record(db, team_id, accounts.get("organization"), urn, "reaction", {"actor": "organization", "type": "LIKE", "result": r})
                     elif r.get("status") == 409:
                         did = True
                         await _record(db, team_id, accounts.get("organization"), urn, "reaction", {"actor": "organization", "type": "LIKE", "result": r})
