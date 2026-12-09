@@ -154,6 +154,13 @@ async def _resolve_account(db: AsyncSession, team_id: uuid.UUID, platform: str, 
         business_login = [a for a in accounts if (getattr(a, "meta_data", None) or {}).get("login_type") == "business_login"]
         if business_login:
             return business_login[0]
+    # Owner directive (2026-12-09): personal profiles stay personal — business
+    # automation must never land on a personal account when a business one
+    # exists. Applies to every platform without a bespoke rule above
+    # (threads, tiktok, x, bluesky, ...).
+    business = [a for a in accounts if getattr(a, "is_business", False)]
+    if business:
+        return business[0]
     return accounts[0]
 
 
