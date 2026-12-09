@@ -2398,6 +2398,8 @@ services:
       - |
         fails=0
         last_started=""
+        wedge_ticks=0
+        last_unload_tick=-60
         echo "[dmr-watchdog] watching http://host.docker.internal:12435/engines/v1/models"
 
         # Canonical configs mirror _BEST_PRACTICE_CONFIGS in
@@ -2494,6 +2496,33 @@ services:
               fails=0
             fi
           fi
+
+          # Queued-load wedge (seen 2026-12-09): a model stuck in 'Loading...'
+          # that cannot fit VRAM head-of-line blocks EVERY inference request
+          # while /engines/v1/models and /api/ps both stay 200 — invisible to
+          # the probes above. /api/ps marks queued loads with an epoch-0
+          # expires_at. If such an entry persists >3min while other models
+          # are resident, evict all runners: the queued load then either
+          # completes or its owning client's timeout cancels it (loader.go).
+          # 30-tick (~5min) cooldown prevents unload storms.
+          ps_json=$$(wget -q -O - -T 5 http://host.docker.internal:12435/api/ps 2>/dev/null)
+          queued=$$(printf '%s' "$$ps_json" | grep -o '"expires_at":"0001-01-01' | wc -l)
+          resident=$$(printf '%s' "$$ps_json" | grep -o '"expires_at":"20' | wc -l)
+          if [ "$$queued" -gt 0 ] && [ "$$resident" -gt 0 ]; then
+            wedge_ticks=$$((wedge_ticks+1))
+          else
+            wedge_ticks=0
+          fi
+          if [ "$$wedge_ticks" -ge 18 ] && [ $$((tick - last_unload_tick)) -gt 30 ]; then
+            echo "[dmr-watchdog] queued load wedged >3min behind $$resident resident runner(s) — unloading all"
+            wget -q -O /dev/null -T 15 --header "Content-Type: application/json" \
+              --post-data '{"all":true}' http://host.docker.internal:12435/engines/unload \
+              && echo "[dmr-watchdog] runners unloaded — queue should drain" \
+              || echo "[dmr-watchdog] unload call failed"
+            wedge_ticks=0
+            last_unload_tick=$$tick
+          fi
+
           # 10s tick: after a runner restart the in-memory model configs are
           # gone; loads in the window before apply_configs run at GGUF-default
           # ctx (262144 on the 4B -> KV-alloc failures). Tight cadence keeps
