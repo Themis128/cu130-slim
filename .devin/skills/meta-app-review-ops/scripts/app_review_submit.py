@@ -142,7 +142,22 @@ COUNTERS_JS = """
 
 
 def probe_counters() -> list:
-    """Navigate /test, expand in-progress cards, return zero-counter perms."""
+    """Navigate /test, expand in-progress cards, return zero-counter perms.
+
+    Contention guard: the parallel session drives this same browser for the
+    business-support/ad-restriction lane. If the browser is parked anywhere
+    outside developers.facebook.com, someone else may be mid-flow — defer
+    rather than hijack. Normal probe cadence leaves the browser ON dev pages,
+    so the guard is transparent in the uncontended case."""
+    cur = _eval("location.href", timeout=15)
+    # safe surfaces: dev console (our own probe loop) or the plain FB home
+    # feed (the session-restore landing — nobody mid-flow there). Anything
+    # else (business.facebook.com support flows etc.) = defer.
+    safe = ("developers.facebook.com" in cur or
+            cur.rstrip("/") in ("https://www.facebook.com", "https://facebook.com"))
+    if not safe:
+        print(f"browser busy or parked off-domain ({cur[:60]}) — deferring probe this pass")
+        return ["_deferred_contention"]
     _nav(TEST_URL)
     # expand both cards (they auto-collapse between navigations) — trusted
     # clicks, with a verify-and-retry loop: eval clicks are unreliable on
