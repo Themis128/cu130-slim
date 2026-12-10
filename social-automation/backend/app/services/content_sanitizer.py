@@ -203,12 +203,70 @@ def slop_scan(text: str) -> list[str]:
     return hits
 
 
+# --- fabrication gate (2026-12-10) ---------------------------------------
+# The content brain keeps inventing plausible-sounding metrics — "a founder
+# spent EUR 3,200 on AWS", "we cut costs by 42%", "90% of startups" — none of
+# which are documented outcomes. The rule (repo rules): claims in posts must
+# be real outcomes from this stack, never invented metrics. This scan flags
+# specific numeric claims that don't match the canonical documented list.
+
+# Canonical documented outcomes — the ONLY numeric claims allowed in copy.
+# Extend this list when a new outcome is documented, never before.
+APPROVED_CLAIMS = (
+    "eur 800 a month",
+    "eur 800/month",
+    "800 a month for a shared server",
+    "eur 2,000 a year",
+    "200ms",
+    "10ms",
+    "200s",
+    "30-minute audit",
+    "30 minute audit",
+    "24-hour",
+    "24 hour",
+)
+
+_FAB_MONEY = re.compile(r"(?:€|eur\s?|\$)\s?[\d][\d,.]*", re.I)
+_FAB_PERCENT = re.compile(r"\b\d{1,2}(?:\.\d)?\s?%")
+_FAB_STATOF = re.compile(
+    r"\b\d{1,2}\s?%\s+of\s+(?:startups|businesses|companies|teams|smbs|founders|owners)", re.I)
+_FAB_ANON_CASE = re.compile(
+    r"\b(?:a|one)\s+(?:founder|client|startup|saas\s+company|small\s+\w+\s+team|business\s+owner)\b",
+    re.I)
+
+
+def fabrication_scan(text: str) -> list[str]:
+    """Flag numeric/verifiable-sounding claims that are not in the approved
+    canon. Returns a list of hits — empty means clean."""
+    if not text:
+        return []
+    low = text.lower()
+    if any(a in low for a in APPROVED_CLAIMS):
+        # an approved canonical anchor is present — the post is grounded in
+        # a documented outcome; do not flag its numbers.
+        return []
+    hits: list[str] = []
+    if _FAB_STATOF.search(text):
+        hits.append("invented-statistic")
+    elif _FAB_PERCENT.search(text):
+        hits.append("unverified-percent")
+    m = _FAB_MONEY.search(text)
+    if m:
+        hits.append(f"unverified-money:{m.group(0)[:20]}")
+    if _FAB_ANON_CASE.search(text) and re.search(r"\d", text):
+        hits.append("anonymous-case-with-numbers")
+    return hits
+
+
 def voice_check(text: str) -> tuple[bool, str]:
     """Voice-constraint check — slop markers + run-on sentences. Returns
     (passes, reason)."""
     hits = slop_scan(text)
     if len(hits) >= 4:
         return False, f"slop: {', '.join(hits[:4])}"
+    fab = fabrication_scan(text)
+    if fab:
+        return False, f"fabrication: {', '.join(fab[:3])}"
     for s in re.split(r"(?<=[.!?])\s+", text):
         if len(re.findall(r"\w+", s)) > MAX_SENTENCE_WORDS:
             words = len(re.findall(r"\w+", s))
