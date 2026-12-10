@@ -122,6 +122,19 @@ billing prompts — surface as informational, never as an action item.
   gbp_verify_options phone-Chrome lane needs a live LinkedIn session;
   tied to the same device-approval gate.
 
+## Update — evening drive (post-merge #3453)
+- GBP: wizard driven live on phone Chrome to "Start recording" (27%).
+  Video is the ONLY method offered; address step was profiling not an
+  alternative. Owner action: open that Chrome tab, film 1-2min live.
+- LinkedIn: /login/start fired device_approval but no push in ~10min
+  watch; sidecar circuit re-opened. Retry armed.
+- Meta: Security Center = 2FA on, business Verified, passkeys 2/2
+  outstanding (Windows Hello physical). 2859015 reproduced in UI.
+  fb_escalate.py portfolio-mutation support-case drive launched on
+  :9229 live session (backend venv playwright).
+- phone_cdp gotcha: Chrome restart renames devtools socket; re-forward
+  tcp:19333 to new @chrome_devtools_remote[_PID].
+
 ## Update 6 — X session drive outcome
 - x_session_login.py (human-gate-ops, in-container) credential login
   WORKED: bridge :9223 logged in as @TBaltzakis — but X then demanded an
