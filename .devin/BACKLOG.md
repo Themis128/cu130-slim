@@ -7281,3 +7281,9 @@ mounted in this session's server list.
 - **Still revoked (human gate)**: `whatsapp/Themistoklis Baltzakis` 77f17091 — WABA business verification in progress, not OAuth-fixable.
 - **Known-broken, not revoked**: `cloudless.gr` unified_login row `4f8be548` — publish lane BROKEN (Page has no connected IG, PPA/link step #10 not done); canonical publish lane `42a4fdad` (business_login) is healthy so no user impact.
 - Script-driven retries (`instagram_reauth.py` unified-login lane) stranded on the FB profile 3x — that lane remains flaky; the manual instagram2 drive above is the reliable path.
+
+## 2026-12-10 — Payment-decision backlog (owner yes/no gates, not automation gaps)
+
+- [ ] `owner:` **Viber/Rakuten commercial license** — application submitted 2026-12-10 to cecile.tizon@viber.com via omv-ha (`~/.local/state/viber-application/state.json`); `viber_apply.py watch` cron */30 polls the mailbox and TG-alerts on reply. When terms arrive: owner decides yes/no on license fee + paid chatbot-initiated messages (welcome + 24h-session messages stay free). Do NOT sign/pay programmatically — cost rule.
+- [ ] `owner:` **WhatsApp paid sends** — estate runs with NO payment method by design; `wa_cost_guard` hard-blocks template sends outside the 24h window. If a campaign ever needs paid sends, owner must approve adding a payment method in Meta Business — otherwise keep to free lanes (session messages, utility templates in-window).
+- [ ] `owner:` **Meta billing posture** — `meta_billing` informational: no card on file. Any future Meta surface that demands a payment method (ads, WABA scaling, app-review fees if introduced) is an owner decision, not an agent action.
