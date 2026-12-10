@@ -41,3 +41,8 @@ Fresh Meta Account backup codes generated on the Galaxy S22+ and stored canonica
 - INSTAGRAM_TOTP_SECRET now SET in .env (the note above was stale on that point).
 - IG profile live as cloudless.gr (130 posts / 15 followers) — earlier ig_backup_codes "SWITCH FAILED/SESSION_DEAD" was a Termux-foreground artifact, not a dead session.
 - Interstitial quirks: persistent bottom sheets ignore text-taps on Close/Dismiss — tap the X icon coords (≈67,739); a stray "Install Facebook" interstitial + stale Chrome tab (linkedin developers 404) were left by older automations.
+
+## UPDATE ~19:30Z — stale bug-list correction + "recommended action" resolved
+- The flagged ig_backup_codes.py bugs are ALL already upstreamed: --skip-menu exists, back+retry on interstitial MISS exists, and the cloudless.gr row is optional=True in PATH. No patch needed — earlier "4 bugs" list was stale.
+- Accounts Center "1 recommended action" identified = **Passkey enrollment** (Meta Security Checkup nudge). Benign — not a security problem; Windows Hello passkey already covers the Win11 Meta PWAs. No action taken (security-config changes need owner consent).
+- Advanced Protection is ON for the Meta Account (covers cloudless.gr + 6 profiles).
