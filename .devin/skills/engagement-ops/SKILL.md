@@ -107,6 +107,7 @@ Files: `services/engagement.py`, `models/engagement.py`,
 ## Ops scripts
 
 - `scripts/engagement-status.sh` — pending/dispatched/acted/failed counts + cooldown state
+- `scripts/li_engagement_ledger.sh` — LinkedIn watchlist act ledger (24h/7d/today by action). Journals live in `analytics_events` (`event_type='linkedin_engagement'`, `meta_data->>'action'` = reaction|comment|org_reaction) — NOT `engagement_actions`; querying the wrong table caused a false "lane dead" diagnosis on 2026-12-10.
 - `scripts/engagement_sweep.py` — one-shot full engagement pass: fires every platform ingestor (X/LI/IG/TT/FB) + `dispatch_engagements` through Celery on `social-worker-default`, then prints the candidate/action ledger. `--wait N` polls the ledger; `--ingest-only` skips dispatch. Sidecar/browser failures surface as failed/skipped actions — never retried blindly.
 - comment-draft approval goes through the content API (`action=approve` on the draft endpoint) — no dedicated script
 
