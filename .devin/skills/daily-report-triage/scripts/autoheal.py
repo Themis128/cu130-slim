@@ -240,56 +240,58 @@ def bsky_rotate(dry: bool, st: dict) -> int:
 
 
 def ig_session(dry: bool, st: dict) -> int:
-    """Keep the bridge IG session warm via CDP transplant — zero-risk lane
-    (no login attempts, no integrity risk): if the user's debug Chrome on
-    the Windows host holds a live instagram.com sessionid, copy it onto
-    the bridge whenever the bridge lacks a working session. Only runs when
-    ig/threads rows are unhealthy or the bridge probe fails; 45min backoff.
-    Full background: meta-web-auth-ops SKILL.md (2026-12-03)."""
-    bad = pg("SELECT count(*) FROM social_accounts WHERE platform IN ('instagram','threads') AND status IN ('revoked','expired');")
-    if bad in ("", "0"):
+    """Heal unhealthy IG/threads sessions via the TOTP seed chain. Only
+    counts revoked/expired rows that have NO active sibling for the same
+    platform+username — terminal dead-lane rows (e.g. a revoked
+    fb_onboarding row next to live business_login rows) must not wake the
+    probe forever. Dormant until an IG-scoped INSTAGRAM_TOTP_SECRET exists
+    (captured once from the phone's Accounts Center); then runs
+    ig_session_heal.py `full` — in-browser login + TOTP + threads SSO.
+    45min backoff. Full background: meta-web-auth-ops SKILL.md."""
+    bad_rows = """SELECT a.username, a.platform FROM social_accounts a
+                  WHERE a.platform IN ('instagram','threads')
+                    AND a.status IN ('revoked','expired')
+                    AND NOT EXISTS (SELECT 1 FROM social_accounts b
+                                    WHERE b.platform = a.platform
+                                      AND b.username = a.username
+                                      AND b.status = 'active');"""
+    bad = pg(bad_rows).splitlines()
+    if not bad or not bad[0]:
         return 0
-    # The transplant lane is proven dead (debug-Chrome IG session deceased,
-    # picker is a device-trust wall). Until an IG-scoped TOTP secret exists
-    # every attempt is futile churn — skip and alert once/day instead.
+    # Dormant until the IG-scoped TOTP seed exists — captured 2026-12-10
+    # on the phone (socialauto-vault-3, verified live).
     seed = pg("SELECT count(*) FROM social_secrets WHERE key='INSTAGRAM_TOTP_SECRET';")
     if seed in ("", "0"):
         if time.time() - st.get("ig_seed_alert_at", 0) > 24 * 3600:
             st["ig_seed_alert_at"] = time.time()
             tg("autoheal ig: recovery blocked on one human seed — a phone IG backup code or the wireless-debugging toggle (see meta-web-auth-ops). Probe dormant until INSTAGRAM_TOTP_SECRET exists.")
         return 0
-    if time.time() - st.get("ig_transplant_at", 0) < 45 * 60:
-        return 0
-    # 2026-12-03 ground truth: the transplant lane is dead — the debug
-    # Chrome IG session is expired AND transplanted sessions hit the
-    # device-trust picker / Accounts-Center change wall. The only
-    # unattended heal is the TOTP seed chain, which needs an IG-scoped
-    # INSTAGRAM_TOTP_SECRET captured once from a trusted device (phone).
-    # Skip quietly until that secret exists instead of tearing down
-    # bridge sessions every 45min.
-    have_totp = pg("SELECT count(*) FROM social_secrets WHERE key='INSTAGRAM_TOTP_SECRET';")
-    if have_totp in ("", "0"):
-        if time.time() - st.get("ig_needseed_alerted_at", 0) > 24 * 3600:
-            st["ig_needseed_alerted_at"] = time.time()
-            tg("autoheal ig: threads/ig rows unhealthy but no INSTAGRAM_TOTP_SECRET — needs one-time phone seed (backup code or wireless-debugging toggle); see meta-web-auth-ops")
+    if time.time() - st.get("ig_heal_at", 0) < 45 * 60:
         return 0
     script = REPO / ".devin/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
     if not script.exists():
         return 0
-    log(f"ig-session: {bad} unhealthy ig/threads rows — transplant attempt")
+    # Prefer an instagram row's username — the TOTP seed chain logs into
+    # IG first, threads rides the SSO bridge on top of it.
+    user = next((r.split("|", 1)[0].strip() for r in bad
+                 if r.split("|", 1)[-1].strip() == "instagram"), None)
+    if not user:
+        user = bad[0].split("|", 1)[0].strip()
+    log(f"ig-session: {len(bad)} unhealthy ig/threads rows — TOTP seed chain for {user}")
     if dry:
         return 0
-    st["ig_transplant_at"] = time.time()
-    r = subprocess.run(["timeout", "120", "python3", str(script), "transplant"],
-                       capture_output=True, text=True, timeout=140)
+    st["ig_heal_at"] = time.time()
+    r = subprocess.run(["timeout", "180", "python3", str(script), "full",
+                        "--user", user, "--profile", user],
+                       capture_output=True, text=True, timeout=200)
     out = (r.stdout + r.stderr).strip()
     if r.returncode == 0:
-        tg("autoheal ig: session transplanted to bridge — threads re-auth lane unblocked")
+        tg(f"autoheal ig: {user} session seeded on bridge (TOTP chain) — threads re-auth lane unblocked")
         return 1
-    if "no live sessionid" in out:
-        log("ig-session: debug Chrome has no live IG session — nothing to transplant")
+    if "human gate" in out:
+        log("ig-session: seed hit a human gate — see meta-web-auth-ops")
     else:
-        log("ig-session: transplant incomplete (device-trust picker) — see meta-web-auth-ops")
+        log(f"ig-session: TOTP chain failed: {out[-200:]}")
     return 0
 
 
