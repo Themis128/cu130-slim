@@ -153,7 +153,8 @@ def probe_counters() -> list:
     # safe surfaces: dev console (our own probe loop) or the plain FB home
     # feed (the session-restore landing — nobody mid-flow there). Anything
     # else (business.facebook.com support flows etc.) = defer.
-    safe = ("developers.facebook.com" in cur or
+    safe = ("developers.facebook.com" in cur or cur.strip() in ("about:blank", "") or
+            "facebook.com/notifications" in cur or
             cur.rstrip("/") in ("https://www.facebook.com", "https://facebook.com"))
     if not safe:
         print(f"browser busy or parked off-domain ({cur[:60]}) — deferring probe this pass")
