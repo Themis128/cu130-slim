@@ -4637,6 +4637,40 @@ async function handleNewsletterPublish(body) {
   await page.waitForTimeout(2000);
   step("editor-ready");
 
+  // The article editor can bounce the tab to the member activity page
+  // mid-flow (observed 2026-12-10: after media-1 the SPA navigated to
+  // /in/<member>/recent-activity/all/ and every later step failed).
+  // goBack() restores the SPA editor state with the auto-saved draft;
+  // a fresh /article/new load may not resume it, so goto is the fallback.
+  const editorUrl = page.url();
+  const ensureEditor = async () => {
+    const alive = async () => {
+      try {
+        return page.url().includes("/article") && !!(await page.$(EDITOR_SEL));
+      } catch (_) {
+        return false;
+      }
+    };
+    if (await alive()) return true;
+    agentLog("H-NL", "newsletter/publish", "editor lost — recovering", {
+      url: page.url(),
+    });
+    steps.push("editor-lost-recover");
+    await page.goBack({ waitUntil: "domcontentloaded" }).catch(() => {});
+    await page.waitForTimeout(3000);
+    if (await alive()) return true;
+    await page.goto(editorUrl, { waitUntil: "domcontentloaded" }).catch(() => {});
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      if (await alive()) {
+        await page.waitForTimeout(2000);
+        return true;
+      }
+      await page.waitForTimeout(3000).catch(() => {});
+    }
+    return false;
+  };
+
   // ── 1. Newsletter scope ────────────────────────────────────────────────
   // The top-left dropdown already displays "<member name> / <newsletter>".
   // Only intervene when the wanted newsletter is not the selected one.
@@ -4865,6 +4899,9 @@ async function handleNewsletterPublish(body) {
         }
         if (!buf || !buf.length) throw new Error("media item needs base64 or url");
         mediaTmp = bufferToTempFile(buf, fname);
+        if (!(await ensureEditor())) {
+          throw new Error("article editor lost and could not be recovered");
+        }
 
         // Focus the end of the body so media appends after the text.
         await bodyEditor.click().catch(() => {});
@@ -5056,6 +5093,10 @@ async function handleNewsletterPublish(body) {
 
   if (dry_run) {
     return result;
+  }
+
+  if (!(await ensureEditor())) {
+    throw new Error("article editor lost before publish step");
   }
 
   // ── 6. Publish / schedule ───────────────────────────────────────────────
