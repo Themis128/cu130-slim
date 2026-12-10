@@ -25,6 +25,16 @@ each gate has a lane-check (is its session/credential live?), a driver
 
 ## Companion
 
+- `scripts/oauth_drive.py` — completes an OAuth authorize flow on the
+  Windows debug Chrome over the CDP relay (`100.83.120.93:9229`; the
+  `:9222` listener on this host is a Lenovo WebView2, not Chrome).
+  Seeds provider session cookies from `.env` (`X_WEB_AUTH_TOKEN`/`ct0`/
+  `X_WEB_COOKIES_JSON` etc.) via `Network.setCookie`, navigates the
+  authorize URL, clicks through consent (X needs the "I trust this app"
+  checkbox before "Authorize app" enables), and polls the tab until the
+  callback lands on `social.cloudless.gr`. Verified 2026-12-10 minting
+  the X OAuth token (`twitter | TBaltzakis | active`). Never prints
+  tokens/codes — the callback is server-side.
 - `oauth_reauth_watch` Celery beat (5min) — durable version of the
   OAuth gates; fires the same bridge-drive when a session appears.
 - `credential-reset-ops` — the forgot-password primitives `fb-reset` uses.
