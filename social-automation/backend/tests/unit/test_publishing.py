@@ -2928,7 +2928,7 @@ async def test_publish_to_platform_appends_funnel_cta_and_fixes_domain(monkeypat
     monkeypatch.setattr(pub, "_resolve_media_storage_paths", AsyncMock(return_value=[]))
     monkeypatch.setattr(pub, "_resolve_music_path", AsyncMock(return_value=None))
     monkeypatch.setattr(pub, "validate_media_for_platform", lambda *a, **k: None)
-    monkeypatch.setattr(pub, "_build_post_text", lambda post, platform: "We cut cloud costs by 30%. See https://www.cloudless.com/pricing for details.")
+    monkeypatch.setattr(pub, "_build_post_text", lambda post, platform: "We help small teams run leaner cloud setups. See https://www.cloudless.com/pricing for details.")
     captured = {}
 
     async def _fake(token, text, account, post, media_paths, storage_paths):
