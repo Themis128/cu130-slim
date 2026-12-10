@@ -54,11 +54,7 @@ def test_render_no_failures():
 
 
 def test_render_failure_cap_at_five():
-    data = {
-        "failures_24h": [
-            {"platform": f"p{i}", "action": "like", "count": 100 - i} for i in range(8)
-        ]
-    }
+    data = {"failures_24h": [{"platform": f"p{i}", "action": "like", "count": 100 - i} for i in range(8)]}
     out = render_digest(data, now=NOW)
     anomaly_lines = [line for line in out.splitlines() if line.startswith("- ")]
     assert len(anomaly_lines) == 5
@@ -179,6 +175,8 @@ async def test_run_for_all_teams_fans_out_and_tolerates_team_failure():
     assert results[0]["posted"] is True
     assert results[1]["posted"] is False
     assert "error" in results[1]
+
+
 def test_send_talk_datalake_digest_task_wrapper(monkeypatch):
     import asyncio
 

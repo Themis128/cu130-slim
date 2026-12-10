@@ -93,12 +93,8 @@ def bsky_env(monkeypatch):
         return holder["client"]
 
     monkeypatch.setattr(bluesky_actor, "_client", _fake_client)
-    monkeypatch.setattr(
-        "app.services.bluesky_api.persist_session", lambda acct, client: None
-    )
-    monkeypatch.setattr(
-        "app.services.bluesky_api.apply_429_backoff", lambda acct, minutes=120: None
-    )
+    monkeypatch.setattr("app.services.bluesky_api.persist_session", lambda acct, client: None)
+    monkeypatch.setattr("app.services.bluesky_api.apply_429_backoff", lambda acct, minutes=120: None)
     return holder
 
 
@@ -107,9 +103,7 @@ def bsky_env(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_act_no_account():
-    assert await bluesky_actor.act(_action(), _DB([None])) == {
-        "error": "no active bluesky account"
-    }
+    assert await bluesky_actor.act(_action(), _DB([None])) == {"error": "no active bluesky account"}
 
 
 @pytest.mark.asyncio
@@ -205,9 +199,7 @@ async def test_act_honors_create_session_backoff(bsky_env):
     from datetime import UTC, datetime, timedelta
 
     acct = _acct()
-    acct.meta_data = {
-        "bsky_backoff_until": (datetime.now(UTC) + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
-    }
+    acct.meta_data = {"bsky_backoff_until": (datetime.now(UTC) + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")}
     bsky_env["client"] = FakeClient()
     res = await bluesky_actor.act(_action(), _DB([acct]))
     assert res == {"error": "bluesky 429 backoff active", "skip": True}
@@ -231,9 +223,7 @@ async def test_act_repost_collection(bsky_env):
 
 @pytest.mark.asyncio
 async def test_act_unknown_action(bsky_env):
-    client = FakeClient(
-        responses={"app.bsky.feed.getPosts": {"posts": [{"uri": "at://x/y", "cid": "c"}]}}
-    )
+    client = FakeClient(responses={"app.bsky.feed.getPosts": {"posts": [{"uri": "at://x/y", "cid": "c"}]}})
     bsky_env["client"] = client
     res = await bluesky_actor.act(_action(action="follow"), _DB([_acct()]))
     assert "unknown action" in res["error"]
@@ -242,21 +232,15 @@ async def test_act_unknown_action(bsky_env):
 @pytest.mark.asyncio
 async def test_act_bad_uri(bsky_env):
     bsky_env["client"] = FakeClient()
-    res = await bluesky_actor.act(
-        _action(target_post_id="not-a-uri"), _DB([_acct()])
-    )
+    res = await bluesky_actor.act(_action(target_post_id="not-a-uri"), _DB([_acct()]))
     assert "at-uri" in res["error"]
 
 
 @pytest.mark.asyncio
 async def test_act_empty_comment_draft(bsky_env):
-    client = FakeClient(
-        responses={"app.bsky.feed.getPosts": {"posts": [{"uri": "at://x/y", "cid": "c"}]}}
-    )
+    client = FakeClient(responses={"app.bsky.feed.getPosts": {"posts": [{"uri": "at://x/y", "cid": "c"}]}})
     bsky_env["client"] = client
-    res = await bluesky_actor.act(
-        _action(action="comment", comment_draft=""), _DB([_acct()])
-    )
+    res = await bluesky_actor.act(_action(action="comment", comment_draft=""), _DB([_acct()]))
     assert "empty comment draft" in res["error"]
 
 
@@ -272,13 +256,7 @@ async def test_act_missing_post(bsky_env):
 async def test_act_429_is_skip_not_failure(bsky_env):
     from app.services.bluesky_api import BlueskyAPIError
 
-    client = FakeClient(
-        errors={
-            "app.bsky.feed.getPosts": BlueskyAPIError(
-                429, "rate limited", "https://bsky.social/xrpc/x"
-            )
-        }
-    )
+    client = FakeClient(errors={"app.bsky.feed.getPosts": BlueskyAPIError(429, "rate limited", "https://bsky.social/xrpc/x")})
     bsky_env["client"] = client
     res = await bluesky_actor.act(_action(), _DB([_acct()]))
     assert res["skip"] is True
@@ -398,9 +376,7 @@ async def test_ingest_honors_create_session_backoff(monkeypatch):
     from datetime import UTC, datetime, timedelta
 
     acct = _acct()
-    acct.meta_data = {
-        "bsky_backoff_until": (datetime.now(UTC) + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
-    }
+    acct.meta_data = {"bsky_backoff_until": (datetime.now(UTC) + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")}
     client = FakeClient()
     monkeypatch.setattr(bluesky_actor, "_client", lambda account: client)
     result = await ingest._ingest(_DB([acct]))
@@ -412,13 +388,7 @@ async def test_ingest_honors_create_session_backoff(monkeypatch):
 async def test_ingest_429_applies_backoff_and_returns_error(monkeypatch):
     from app.services.bluesky_api import BlueskyAPIError
 
-    client = FakeClient(
-        errors={
-            "app.bsky.feed.getTimeline": BlueskyAPIError(
-                429, "rate limited", "https://bsky.social/xrpc/timeline"
-            )
-        }
-    )
+    client = FakeClient(errors={"app.bsky.feed.getTimeline": BlueskyAPIError(429, "rate limited", "https://bsky.social/xrpc/timeline")})
     monkeypatch.setattr(bluesky_actor, "_client", lambda account: client)
     monkeypatch.setattr("app.services.bluesky_api.persist_session", lambda a, c: None)
     monkeypatch.setattr("app.services.bluesky_api.apply_429_backoff", lambda a, minutes=120: None)
@@ -526,13 +496,7 @@ async def test_act_post_without_cid_is_not_found(bsky_env):
 async def test_act_non429_api_error_returns_failure(bsky_env):
     from app.services.bluesky_api import BlueskyAPIError
 
-    client = FakeClient(
-        errors={
-            "app.bsky.feed.getPosts": BlueskyAPIError(
-                500, "pds outage", "https://bsky.social/xrpc/getPosts"
-            )
-        }
-    )
+    client = FakeClient(errors={"app.bsky.feed.getPosts": BlueskyAPIError(500, "pds outage", "https://bsky.social/xrpc/getPosts")})
     bsky_env["client"] = client
     res = await bluesky_actor.act(_action(), _DB([_acct()]))
     assert res["error"].startswith("500:")
@@ -583,13 +547,7 @@ async def test_ingest_no_active_account():
 async def test_ingest_non429_api_error(monkeypatch):
     from app.services.bluesky_api import BlueskyAPIError
 
-    client = FakeClient(
-        errors={
-            "app.bsky.feed.getTimeline": BlueskyAPIError(
-                500, "pds outage", "https://bsky.social/xrpc/timeline"
-            )
-        }
-    )
+    client = FakeClient(errors={"app.bsky.feed.getTimeline": BlueskyAPIError(500, "pds outage", "https://bsky.social/xrpc/timeline")})
     monkeypatch.setattr(bluesky_actor, "_client", lambda account: client)
     monkeypatch.setattr("app.services.bluesky_api.persist_session", lambda a, c: None)
     result = await ingest._ingest(_DB([_acct()]))

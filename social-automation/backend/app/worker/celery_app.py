@@ -674,7 +674,10 @@ celery_app.conf.update(
             "task": "app.worker.tasks.linkedin_community.moderate_linkedin_community",
             # Every 2h on a daily-rotating even/odd-hour lattice — was fixed */2 at :07.
             "schedule": RotatingPhaseSchedule(
-                2, 7, salt="linkedin-community-moderation", app=celery_app,
+                2,
+                7,
+                salt="linkedin-community-moderation",
+                app=celery_app,
             ),
         },
         # Daily: closed-loop conversions — EspoCRM Converted leads that
@@ -954,7 +957,10 @@ celery_app.conf.update(
             # different hours every day — 4 runs/day on a daily-rotating
             # 6h lattice instead of fixed 00/06/12/18:50.
             "schedule": RotatingPhaseSchedule(
-                6, 50, salt="engagement-scout-li-prospects", app=celery_app,
+                6,
+                50,
+                salt="engagement-scout-li-prospects",
+                app=celery_app,
             ),
         },
         # Warm-up every 4h — seeds like-candidates from top prospects'
@@ -962,7 +968,10 @@ celery_app.conf.update(
         "engagement-warm-li-prospects": {
             "task": "app.worker.tasks.engagement_ingest_li.warm_linkedin_prospects",
             "schedule": RotatingPhaseSchedule(
-                4, 55, salt="engagement-warm-li-prospects", app=celery_app,
+                4,
+                55,
+                salt="engagement-warm-li-prospects",
+                app=celery_app,
             ),
         },
         "engagement-ingest-ig-feed": {
@@ -985,8 +994,12 @@ celery_app.conf.update(
             "task": "app.worker.tasks.engagement_tiers.update_connection_tiers",
             # Daily at a rotating daytime hour (8-22 Athens) — was fixed 07:30.
             "schedule": RotatingPhaseSchedule(
-                24, 30, salt="engagement-tiers",
-                window_start=8, window_end=22, app=celery_app,
+                24,
+                30,
+                salt="engagement-tiers",
+                window_start=8,
+                window_end=22,
+                app=celery_app,
             ),
         },
         "engagement-archive": {
@@ -1428,8 +1441,12 @@ celery_app.conf.update(
             "task": "app.worker.tasks.linkedin_invites.send_linkedin_invites",
             # Daily at a rotating daytime hour (8-22 Athens) — was fixed 10:30.
             "schedule": RotatingPhaseSchedule(
-                24, 30, salt="send-linkedin-invites",
-                window_start=8, window_end=22, app=celery_app,
+                24,
+                30,
+                salt="send-linkedin-invites",
+                window_start=8,
+                window_end=22,
+                app=celery_app,
             ),
             "kwargs": {"batch_size": 40},
         },
@@ -1440,8 +1457,12 @@ celery_app.conf.update(
             "task": "app.worker.tasks.linkedin_invite_outreach.send_profile_invites",
             # Daily at a rotating daytime hour (8-22 Athens) — was fixed 11:15.
             "schedule": RotatingPhaseSchedule(
-                24, 15, salt="send-linkedin-profile-invites",
-                window_start=8, window_end=22, app=celery_app,
+                24,
+                15,
+                salt="send-linkedin-profile-invites",
+                window_start=8,
+                window_end=22,
+                app=celery_app,
             ),
             "kwargs": {"count": 5},
         },

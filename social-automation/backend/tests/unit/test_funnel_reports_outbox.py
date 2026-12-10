@@ -43,9 +43,7 @@ def test_outbox_write_failure_is_silent(tmp_path, monkeypatch):
 
     import os
 
-    monkeypatch.setattr(
-        os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(OSError("ro"))
-    )
+    monkeypatch.setattr(os, "makedirs", lambda *a, **k: (_ for _ in ()).throw(OSError("ro")))
 
     T._outbox_write("lead_pulse", True, 0)  # must not raise
     assert not list(tmp_path.iterdir())
@@ -58,13 +56,9 @@ def test_outbox_drain_requeues_valid_record(tmp_path, monkeypatch):
     T = _task()
     monkeypatch.setattr(T, "_OUTBOX_DIR", str(tmp_path))
     sent = []
-    monkeypatch.setattr(
-        T.celery_app, "send_task", lambda name, **kw: sent.append((name, kw))
-    )
+    monkeypatch.setattr(T.celery_app, "send_task", lambda name, **kw: sent.append((name, kw)))
 
-    (tmp_path / "lead_pulse.json").write_text(
-        json.dumps({"key": "lead_pulse", "send": True, "retries": 1})
-    )
+    (tmp_path / "lead_pulse.json").write_text(json.dumps({"key": "lead_pulse", "send": True, "retries": 1}))
 
     T._outbox_drain()
 
@@ -84,16 +78,10 @@ def test_outbox_drain_prunes_unknown_and_exhausted(tmp_path, monkeypatch):
     T = _task()
     monkeypatch.setattr(T, "_OUTBOX_DIR", str(tmp_path))
     sent = []
-    monkeypatch.setattr(
-        T.celery_app, "send_task", lambda name, **kw: sent.append(name)
-    )
+    monkeypatch.setattr(T.celery_app, "send_task", lambda name, **kw: sent.append(name))
 
-    (tmp_path / "bogus.json").write_text(
-        json.dumps({"key": "bogus", "send": False, "retries": 0})
-    )
-    (tmp_path / "spent.json").write_text(
-        json.dumps({"key": "exec_digest", "send": False, "retries": 999})
-    )
+    (tmp_path / "bogus.json").write_text(json.dumps({"key": "bogus", "send": False, "retries": 0}))
+    (tmp_path / "spent.json").write_text(json.dumps({"key": "exec_digest", "send": False, "retries": 999}))
     (tmp_path / "corrupt.json").write_text("{not-json")
 
     T._outbox_drain()
@@ -113,9 +101,7 @@ def test_outbox_drain_broker_still_down_keeps_record(tmp_path, monkeypatch):
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("broker down")),
     )
 
-    (tmp_path / "lead_pulse.json").write_text(
-        json.dumps({"key": "lead_pulse", "send": False, "retries": 0})
-    )
+    (tmp_path / "lead_pulse.json").write_text(json.dumps({"key": "lead_pulse", "send": False, "retries": 0}))
 
     T._outbox_drain()
 

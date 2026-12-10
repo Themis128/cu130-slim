@@ -52,13 +52,7 @@ async def _account_client(db):
         persist_session,
     )
 
-    acct = (
-        await db.execute(
-            select(SocialAccount).where(
-                SocialAccount.platform == "bluesky", SocialAccount.status == "active"
-            )
-        )
-    ).scalars().first()
+    acct = (await db.execute(select(SocialAccount).where(SocialAccount.platform == "bluesky", SocialAccount.status == "active"))).scalars().first()
     if not acct:
         return None, None, "no active bluesky account"
     if backoff_active(acct.meta_data):
@@ -90,7 +84,7 @@ async def _subject(client, uri: str) -> tuple[dict, dict] | None:
         return None
     subject = {"uri": post.get("uri") or uri, "cid": cid}
     record = post.get("record") or {}
-    root = ((record.get("reply") or {}).get("root") or {})
+    root = (record.get("reply") or {}).get("root") or {}
     if root.get("uri") and root.get("cid"):
         return subject, {"uri": root["uri"], "cid": root["cid"]}
     return subject, subject

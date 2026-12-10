@@ -15,6 +15,7 @@ Data sources (all live DB queries, no fabricated metrics):
 Runs 23:50 Europe/Athens so it captures the full rotating window
 (8-22) including the evening phone/PWA passes.
 """
+
 from __future__ import annotations
 
 import logging
@@ -69,7 +70,12 @@ def _today_slots_celery(day: datetime) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     for name, period, minute, salt, ws, we in CELERY_LANES:
         sched = RotatingPhaseSchedule(
-            period, minute, salt=salt, window_start=ws, window_end=we, app=celery_app,
+            period,
+            minute,
+            salt=salt,
+            window_start=ws,
+            window_end=we,
+            app=celery_app,
         )
         out[name] = [s.strftime("%H:%M") for s in sched.slots_for(day.date())]
     return out
@@ -119,14 +125,10 @@ async def _build_report(now: datetime | None = None) -> tuple[str, str]:
         ).all()
         candidate_rows = (
             await db.execute(
-                select(EngagementCandidate.platform, func.count())
-                .where(EngagementCandidate.ingested_at >= since)
-                .group_by(EngagementCandidate.platform)
+                select(EngagementCandidate.platform, func.count()).where(EngagementCandidate.ingested_at >= since).group_by(EngagementCandidate.platform)
             )
         ).all()
-        watcher_rows = (
-            await db.execute(select(OpsWatcher).where(OpsWatcher.name.in_(WATCHER_NAMES)))
-        ).scalars().all()
+        watcher_rows = (await db.execute(select(OpsWatcher).where(OpsWatcher.name.in_(WATCHER_NAMES)))).scalars().all()
 
     actions: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     for platform, action, status, n in action_rows:
@@ -148,15 +150,8 @@ async def _build_report(now: datetime | None = None) -> tuple[str, str]:
     celery_slots = _today_slots_celery(now)
     cron_slots = _today_slots_cron(now)
 
-    acted = sum(
-        n
-        for plat in actions.values()
-        for k, n in plat.items()
-        if k.endswith(":acted") or k.endswith(":done")
-    )
-    failed = sum(
-        n for plat in actions.values() for k, n in plat.items() if "fail" in k or "error" in k
-    )
+    acted = sum(n for plat in actions.values() for k, n in plat.items() if k.endswith(":acted") or k.endswith(":done"))
+    failed = sum(n for plat in actions.values() for k, n in plat.items() if "fail" in k or "error" in k)
 
     lines = [
         f"Engagement strategies — daily summary ({since:%Y-%m-%d %H:%M} → {now:%Y-%m-%d %H:%M})",
@@ -167,16 +162,12 @@ async def _build_report(now: datetime | None = None) -> tuple[str, str]:
         st = watchers.get(name, {})
         mark = _STATUS_MARK.get(st.get("status", ""), "·")
         lines.append(
-            f"  {mark} celery {name}: {_fmt_slots(celery_slots.get(name, []))} "
-            f"(last: {st.get('last_finished_at') or 'never'} {st.get('status', '?')})"
+            f"  {mark} celery {name}: {_fmt_slots(celery_slots.get(name, []))} (last: {st.get('last_finished_at') or 'never'} {st.get('status', '?')})"
         )
     for name, *_ in CRON_LANES:
         st = watchers.get(name, {})
         mark = _STATUS_MARK.get(st.get("status", ""), "·")
-        lines.append(
-            f"  {mark} cron {name}: {_fmt_slots(cron_slots.get(name, []))} "
-            f"(last: {st.get('last_finished_at') or 'never'} {st.get('status', '?')})"
-        )
+        lines.append(f"  {mark} cron {name}: {_fmt_slots(cron_slots.get(name, []))} (last: {st.get('last_finished_at') or 'never'} {st.get('status', '?')})")
 
     lines += ["", "Acts executed (24h):"]
     if actions:

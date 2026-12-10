@@ -1,4 +1,5 @@
 """Unit tests for the rotating-hours engagement daily summary."""
+
 from __future__ import annotations
 
 from datetime import UTC, datetime

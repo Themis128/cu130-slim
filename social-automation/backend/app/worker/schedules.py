@@ -22,6 +22,7 @@ The class subclasses ``celery.schedules.schedule`` and only overrides
 Pass ``app=celery_app`` (or a ``nowfun``) so ``self.now()`` is
 timezone-aware (Europe/Athens via ``app.conf.timezone``).
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -71,10 +72,7 @@ class RotatingPhaseSchedule(schedule):
     def slots_for(self, day: date) -> list[datetime]:
         """Aware datetimes for every slot on ``day`` (tz from self.now())."""
         tz = self.now().tzinfo
-        return [
-            datetime(day.year, day.month, day.day, h, self.minute, tzinfo=tz)
-            for h in self._slot_hours(day)
-        ]
+        return [datetime(day.year, day.month, day.day, h, self.minute, tzinfo=tz) for h in self._slot_hours(day)]
 
     def _next_after(self, now: datetime) -> datetime:
         day = now.date()
