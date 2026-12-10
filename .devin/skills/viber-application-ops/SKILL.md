@@ -46,3 +46,33 @@ description: >
 
 Applying is free. Do NOT sign/pay anything programmatically — the alert
 stops the pipeline for the owner's decision per the cost rule.
+
+## Commercial terms — researched 2026-12-10 (official rate card)
+
+Source: forbusiness.viber.com/documents/chatbots.pdf + help.viber.com
+commercial-model articles. Verified facts:
+
+- **License fee: EUR 115/month** per chatbot (monthly billing).
+- **Chatbot-initiated messages: per-recipient-country rate — Greece
+  EUR 0.0173/message.** Only proactive outbound costs money.
+- **Session messages FREE/unlimited** — any user message opens a 24h
+  session; everything inside it is unbilled.
+- **Welcome message FREE** (one-time, pre-subscription).
+- Regulated verticals (credit/alcohol/gambling) +40% on per-message —
+  NOT applicable to cloudless.gr (IT consultancy).
+- Partner promo observed (SMSBAT rate card): EUR 100/mo locked until
+  2027-12-31 if registered by 2027-01-01 — worth asking Rakuten about.
+
+Decision math at ~30 initiated msgs/mo: ~EUR 115.52/month all-in.
+Telegram bot + email already cover notifications free — proceed only
+if the chatbot adds real UX value.
+
+## Tool — scripts/viber_terms.py
+
+- `card` — official rate card JSON
+- `brief` — decision memo with cost model + verdict framework
+- `reply` — fetch latest viber/rakuten INBOX mail, extract EUR figures,
+  diff vs card, print verdict JSON (same IMAP creds as viber_apply watch)
+
+When Rakuten replies: run `viber_terms.py reply`, compare amounts vs
+card, present the brief + reply diff to the owner for the yes/no.
