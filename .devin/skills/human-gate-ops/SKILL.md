@@ -14,6 +14,8 @@ each gate has a lane-check (is its session/credential live?), a driver
 
 | Gate | Lane | Driver |
 |---|---|---|
+| `creds` | SecretStore → live API probes | `gate_creds_probe.py` — per-platform stored-secret freshness (x/linkedin/tiktok/whatsapp/meta); separates dead-secret gates (re-capture) from dead-session gates (seeder fixes) |
+| `leadgen` | Graph `POST /{form_id}/test_leads` | `leadgen_test_drive.py` — leads_retrieval review evidence: status/fire/verify/clean against form `1540887224611291` on Page `116436681562585`; token from the facebook row, not flat secret keys |
 | `fb-sidecar` | `FACEBOOK_USERNAME` + `FACEBOOK_PASSWORD` in env/k8s | POST /login on the sidecar |
 | `fb-reset` | **unattended** — request reset on sidecar, self-read code off dovecot IMAP, set new password, `k8s_secret_sync push` | full forgot-password chain |
 | `linkedin-sidecar` | `LINKEDIN_USERNAME` + `LINKEDIN_PASSWORD` | POST /login/start two-phase: `done`→clears rate-limit, `enter_code`→auto-fetches PIN + /login/verify, `device_approval`→arms phone-ADB watcher + prints the one human tap needed (verified 2026-12-10 — this flagged login has NO "verify another way" escape; SMS/email methods both park on device_approval) |
