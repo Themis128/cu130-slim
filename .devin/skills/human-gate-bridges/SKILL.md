@@ -104,3 +104,21 @@ source with no root/OCR:
 lanes, sender-scoped so other services' codes don't false-positive.
 Env: `PHONE_ADB`, `PHONE_ADB_SERIAL`, `PHONE_OTP_SENDERS`. Prints the
 code, exit 0/1. Same sender-whitelist discipline as `wa_verify.py`.
+
+## LinkedIn device_approval — `li_approval_drive.py`
+Fires the sidecar `/login/start` (LINKEDIN_EMAIL/PASSWORD from `.env`) and
+then approves the resulting "Was this you?" push on the Galaxy S22+ over
+ADB, unattended. LinkedIn's IN_APP_VALIDATION checkpoint delivers the
+prompt ~5 min as a system notification OR inside the LinkedIn app — the
+driver polls both surfaces via uiautomator every 8s and taps the
+affirmative node; it REFUSES to tap when only deny controls are present.
+
+- Auto-detects the ADB serial: `ANDROID_SERIAL` → `~/.local/state/phone-adb-port`
+  (adb_rearm) → `adb devices` scan that skips `emulator-*` (stale
+  emulator-5554 breaks unqualified adb).
+- `--watch 600` observes an already-fired attempt without re-firing
+  `/login/start` (use when heal-sessions beat already triggered it).
+- Supersedes `session-ops/scripts/li-device-approve-watch.sh` (bash): same
+  lane, but serial-safe, deny-protected, and exits on `/session` verify.
+- Sidecar 429 cooldown still applies — if `/login/start` returns
+  `rate_limited`, wait for `session/cooldown` to clear before driving.

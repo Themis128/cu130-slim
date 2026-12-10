@@ -67,3 +67,20 @@ Every run appends a JSONL transcript to `/app/uploads/meta-appeals-log.jsonl`
   (outside window) — the API confirmed what the wizard hinted.
 - `appeal_case_id` IS the trackable number the support wizard fails to mint —
   archive it into `meta-support-comm` (meta-support-ops skill) when it lands.
+
+## Personal-account 2859015 restriction — `meta_restriction_drive.py`
+The "Your account is restricted right now" (code 10 / subcode 2859015)
+block on `POST /system_users` is action-scoped to the PERSONAL account —
+NOT a BM/ad-account appeal (meta_appeals.py covers those). Research
+(verified 2026-12-10) shows the unblock is completing security steps:
+2FA on FB + Meta dev + BM accounts, and BM info verification at
+business.facebook.com/latest/settings/business_info.
+
+- `probe` — Graph read on META_BUSINESS_ID with the user token; reports
+  whether 2859015 still fires.
+- `drive` — opens BM info + business-support-home on debug Chrome :9229
+  (session seeded by oauth_drive.py), dumps restricted items and their
+  "What you can do" steps, snapshots to
+  `~/.local/state/meta-bsh-snapshot.json` for the next agent run.
+  Anything needing ID upload / passkey / card is the single remaining
+  human action — surface it, don't fake it.
