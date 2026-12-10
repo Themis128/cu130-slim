@@ -165,7 +165,16 @@ def chain(tok):
         r = g(
             f"{BM}/adaccount",
             tok,
-            post={"name": "cloudless.gr-ads", "currency": "EUR", "timezone_id": "105", "end_advertiser": BM, "media_agency": "NONE", "partner": "NONE", "attribution_spec": "[]", "access_type": "OWNER"},
+            post={
+                "name": "cloudless.gr-ads",
+                "currency": "EUR",
+                "timezone_id": "105",
+                "end_advertiser": BM,
+                "media_agency": "NONE",
+                "partner": "NONE",
+                "attribution_spec": "[]",
+                "access_type": "OWNER",
+            },
         )
         print("5) ad account:", json.dumps(r)[:350])
     log("adaccount.resolve", r)
