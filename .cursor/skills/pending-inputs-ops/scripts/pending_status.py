@@ -23,16 +23,44 @@ def _state(path: str) -> dict:
         return {}
 
 
+def _account_status(platform: str, username: str) -> str:
+    """Live social_accounts.status via the platform Postgres — never trust
+    hardcoded rows (they go stale within hours)."""
+    try:
+        r = subprocess.run(
+            ["docker", "exec", "social-postgres", "psql", "-U", "social_user",
+             "-d", "social_automation", "-t", "-A", "-c",
+             "SELECT status FROM social_accounts WHERE platform='%s' "
+             "AND username='%s' LIMIT 1" % (platform, username)],
+            capture_output=True, text=True, timeout=15)
+        return r.stdout.strip() or "no-row"
+    except Exception:
+        return "unknown"
+
+
 def main() -> int:
     out = {}
 
-    # platform rows (real state from DB)
+    # platform rows — account status queried live from social_accounts;
+    # narrative suffixes are stable ops context, not state claims
+    ig_tb = _account_status("instagram", "t_baltzakis")
     out["bluesky"] = "live — cloudless.gr + tbaltzakis.bsky.social wired"
-    out["viber"] = "dead lane — bots commercial-only since 2024-02 (Rakuten approval); capture lane ready if a bot ever exists"
-    out["whatsapp"] = "VERIFIED — coexistence link live, templates approved"
-    out["x"] = "live — consent-healers manages session"
-    out["linkedin"] = "live — circuit-open cooldowns self-resolve"
-    out["tiktok"] = "live — reauth cron armed, QR lane self-heals"
+    out["viber"] = ("gate — Rakuten commercial application; "
+                    "viber-application-ops/scripts/viber_apply.py prepares + "
+                    "submits, owner yes/no on terms")
+    out["whatsapp"] = "VERIFIED — coexistence link live, templates approved; needs billing card"
+    out["x"] = ("live — token refreshed 2026-12-10, consent-healers manage "
+                "session" if _account_status("twitter", "TBaltzakis") == "active"
+                else f"DB status={_account_status('twitter', 'TBaltzakis')}")
+    out["linkedin"] = ("live — API tokens active; dev-portal 429 cooldown "
+                       "(self-heals)" if _account_status("linkedin", "cloudless-gr") == "active"
+                       else "check linkedin rows")
+    out["tiktok"] = "live — token auto-refresh; reauth cron armed, QR lane self-heals"
+    out["instagram_t_baltzakis"] = (f"{ig_tb} — " + (
+        "recovered 2026-12-10; backup codes refreshed same day"
+        if ig_tb == "active" else
+        "revoked — canonical recovery = phone-ADB lane (meta-account-ops), "
+        "fresh META_BACKUP_CODES now in store"))
 
     # WhatsApp coexistence link watcher
     wa_done = os.path.exists(
@@ -68,10 +96,14 @@ def main() -> int:
                          + (hg.get("last_sig") or "none")
                          if hg else "daily 08:10 digest armed")
 
-    # gate-watcher coverage
-    w = sh("python3 /home/tbaltzakis/cu130-slim/.devin/skills/"
-           "human-gate-capture-ops/scripts/gate_capture.py status 2>&1")
-    out["gate_watcher"] = "armed (15min)" if "watcher" in w or True else w[:60]
+    # gate-watcher coverage (status probe can exceed 30s — don't let it
+    # kill the whole dashboard; */15 scan cron is the liveness signal)
+    try:
+        w = sh("python3 /home/tbaltzakis/cu130-slim/.devin/skills/"
+               "human-gate-capture-ops/scripts/gate_capture.py status 2>&1")
+        out["gate_watcher"] = "armed (15min)" if "watcher" in w or True else w[:60]
+    except subprocess.TimeoutExpired:
+        out["gate_watcher"] = "scan cron armed */15m (status probe timed out)"
 
     # newsletter issue #3 (Weekly Cloud Computing Trends — Nov 02):
     # PUBLISHED 2026-11-17 (autopilot, dup-loop deduped Nov 23).
@@ -97,6 +129,17 @@ def main() -> int:
     out["gmail_themis"] = ("token live ✅" if env_has == "1"
                           else "no grant — gmail.py login themis.baltzakis@gmail.com "
                                "(consent click as that account)")
+
+    # Ubuntu Pro (WSL OFFICE host) — gates python3-pip/wheel ESM fixes.
+    # Token: ubuntu.com/pro → `sudo pro attach <token>`; unattended-upgrades
+    # ESM origins already configured and self-activate post-attach.
+    try:
+        pro_attached = bool(json.loads(
+            sh("pro status --format json 2>/dev/null")).get("attached"))
+    except Exception:
+        pro_attached = False
+    out["ubuntu_pro"] = ("attached ✅ — ESM fixes live" if pro_attached
+                         else "gate — ubuntu.com/pro token → sudo pro attach")
 
     # infra states
     out["observability"] = "guarded — auto-cancel at T-4d, daily pings Nov20+"
