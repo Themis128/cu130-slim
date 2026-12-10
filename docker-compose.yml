@@ -1765,13 +1765,17 @@ services:
     volumes:
       - ./.env:/app/.env:ro
       - ./social-automation/backend/app:/app/app
+      - celerybeat-state:/var/lib/celerybeat
     extra_hosts:
       - host.docker.internal:host-gateway
       # mail.cloudless.gr has a valid LE cert but no public :587 —
       # map the LAN postfix IP so STARTTLS hostname verification
       # passes with SMTP_SSL_VERIFY=true.
       - mail.cloudless.gr:${MAIL_HOST_LAN_IP:-192.168.1.130}
-    command: celery -A app.worker.celery_app beat --loglevel=info --scheduler=celery.beat:PersistentScheduler
+    # --schedule on a named volume: PersistentScheduler's shelve holds
+    # last_run_at per entry — container-local it is wiped on recreate and a
+    # restart after a daily slot already passed silently skips that day.
+    command: celery -A app.worker.celery_app beat --loglevel=info --scheduler=celery.beat:PersistentScheduler --schedule=/var/lib/celerybeat/celerybeat-schedule
     stop_grace_period: 90s
     depends_on:
       social-postgres:
@@ -3056,6 +3060,7 @@ services:
     <<: *public-dns
 
 volumes:
+  celerybeat-state: null
   continuwuity_data: null
   chroma_data: null
   portainer_data: null

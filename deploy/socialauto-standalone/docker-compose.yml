@@ -408,7 +408,14 @@ services:
       start_period: 120s
     pull_policy: never
     container_name: celery-beat
-    command: celery -A app.worker.celery_app beat --loglevel=info --scheduler=celery.beat:PersistentScheduler
+    # --schedule on a named volume: PersistentScheduler's shelve holds
+    # last_run_at per entry. Container-local (default /app/celerybeat-schedule)
+    # it is wiped on every recreate — a restart after a daily entry's slot
+    # already passed silently skips that day (2026-12-09: strategy brief
+    # missed while ops-health 15min later fired fine).
+    command: celery -A app.worker.celery_app beat --loglevel=info --scheduler=celery.beat:PersistentScheduler --schedule=/var/lib/celerybeat/celerybeat-schedule
+    volumes:
+      - celerybeat-state:/var/lib/celerybeat
     env_file:
       - path: .env
         required: true
@@ -943,6 +950,7 @@ networks:
     external: true
 
 volumes:
+  celerybeat-state:
   pipeline-assets:
   social-postgres-data:
     external: true
