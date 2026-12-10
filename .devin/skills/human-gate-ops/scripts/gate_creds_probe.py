@@ -18,6 +18,7 @@ Secret reads go through SecretStore inside social-api (async). API probes:
   whatsapp/meta -> Graph debug_token on the stored access token
 """
 import asyncio
+import base64
 import json
 import os
 import subprocess
@@ -88,18 +89,28 @@ def probe_x():
         return {"status": "missing", "how": "no auth_token/ct0 in store"}
     cookie = "; ".join(f"{k}={v}" for k, v in
                        {**jar, "auth_token": auth, "ct0": ct0}.items())
-    st, body = _req(
-        "https://api.twitter.com/1.1/account/verify_credentials.json",
-        {"authorization": f"Bearer {X_BEARER}", "cookie": cookie,
-         "x-csrf-token": ct0, "x-twitter-auth-type": "OAuth2Session"})
-    if st == 200:
-        try:
-            sn = json.loads(body).get("screen_name", "?")
-        except Exception:
-            sn = "?"
-        return {"status": "live", "as": f"@{sn}"}
-    return {"status": "dead", "http": st,
-            "how": "re-capture auth_token+ct0 from a logged-in x.com tab"}
+    # v1.1 verify_credentials AND badge_count are both retired/inconclusive
+    # upstream — the authoritative probe is the production consumer itself:
+    # tweety loading the same cookie jar the publish path uses.
+    probe = ("import asyncio\n"
+             "async def m():\n"
+             "    from app.services.x_web import _default_tweety_client\n"
+             "    app = await _default_tweety_client()\n"
+             "    u = await app.get_user_info('TBaltzakis')\n"
+             "    print('PROBE::' + str(getattr(u, 'username', 'FAIL')))\n"
+             "try:\n    asyncio.run(m())\n"
+             "except Exception as e:\n    print('PROBE::ERR ' + str(e)[:120])\n")
+    r = subprocess.run(["docker", "exec", "social-api", "python3", "-c", probe],
+                       capture_output=True, text=True, timeout=120)
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("PROBE::"):
+            v = line[7:]
+            if v.startswith("ERR"):
+                return {"status": "dead", "err": v[4:],
+                        "how": "re-capture via x_session_login.py on bridge "
+                               ":9223, then x_session_sync.py"}
+            return {"status": "live", "as": f"@{v} lookup ok"}
+    return {"status": "unknown", "err": (r.stderr or "no output")[:200]}
 
 
 def probe_linkedin():
@@ -172,23 +183,79 @@ def probe_whatsapp():
     return _graph_debug("WHATSAPP_ACCESS_TOKEN", "whatsapp")
 
 
-def probe_meta():
-    return _graph_debug("FB_PAGE_ACCESS_TOKEN", "meta")
+def _row_token(platform, match=None):
+    """Decrypt the platform's social_accounts row token(s) inside social-api.
+    Flat secret keys (TIKTOK_ACCESS_TOKEN, FB_PAGE_ACCESS_TOKEN) go stale —
+    the ROW is what publishes actually use. Returns {label: token}."""
+    code = (
+        "import asyncio, base64\n"
+        "from sqlalchemy import select\n"
+        "from app.db.session import async_session_maker\n"
+        "from app.models.social_account import SocialAccount\n"
+        "from app.core.security import decrypt_token\n"
+        "async def m():\n"
+        "    async with async_session_maker() as s:\n"
+        f"        rows = (await s.execute(select(SocialAccount).where(\n"
+        f"            SocialAccount.platform=='{platform}'))).scalars().all()\n"
+        "        for r in rows:\n"
+        "            if r.access_token_enc:\n"
+        "                try:\n"
+        "                    t = decrypt_token(r.access_token_enc)\n"
+        "                    who = (r.username or r.display_name or str(r.id))\n"
+        "                    print('TOK::' + base64.b64encode(t.encode()).decode()\n"
+        "                          + '::' + who)\n"
+        "                except Exception: pass\n"
+        "asyncio.run(m())"
+    )
+    out = {}
+    r = subprocess.run(["docker", "exec", "social-api", "python3", "-c", code],
+                       capture_output=True, text=True, timeout=60)
+    for l in r.stdout.splitlines():
+        if l.startswith("TOK::"):
+            tok, _, who = l[5:].partition("::")
+            try:
+                out[who] = base64.b64decode(tok).decode()
+            except Exception:
+                pass
+    return out
 
 
 def probe_tiktok():
-    tok = _secret("TIKTOK_ACCESS_TOKEN")
-    if not tok:
-        return {"status": "missing"}
-    st, body = _req(
-        "https://open.tiktokapis.com/v2/user/info/?fields=open_id",
-        {"Authorization": f"Bearer {tok}"})
-    try:
-        code = json.loads(body).get("error", {}).get("code")
-        return {"status": "live" if code == "ok" else "dead",
-                "http": st, "err": code}
-    except Exception:
-        return {"status": "unknown", "http": st}
+    # Row token is authoritative — flat TIKTOK_ACCESS_TOKEN key is stale.
+    rows = _row_token("tiktok")
+    if not rows:
+        return {"status": "missing", "how": "no tiktok social_accounts row"}
+    results = {}
+    for who, tok in rows.items():
+        st, body = _req(
+            "https://open.tiktokapis.com/v2/user/info/?fields=open_id",
+            {"Authorization": f"Bearer {tok}"})
+        code = json.loads(body).get("error", {}).get("code") \
+            if body.startswith("{") else None
+        results[who] = {"status": "live" if code == "ok" else "dead",
+                        "http": st, "err": code}
+    return {"status": "live" if any(v["status"] == "live"
+                                    for v in results.values()) else "dead",
+            "rows": results}
+
+
+def probe_meta():
+    """Meta lane health = the facebook row token(s), not the legacy flat key."""
+    rows = _row_token("facebook")
+    if not rows:
+        return {"status": "missing", "how": "no facebook social_accounts row"}
+    probe_token = _secret("WHATSAPP_ACCESS_TOKEN")
+    results = {}
+    for who, tok in rows.items():
+        st, body = _req(
+            "https://graph.facebook.com/v21.0/debug_token"
+            f"?input_token={tok}&access_token={probe_token or tok}")
+        d = json.loads(body).get("data", {}) if body.startswith("{") else {}
+        results[who] = {"status": "live" if d.get("is_valid") else "dead",
+                        "expires_at": d.get("expires_at"), "http": st}
+    return {"status": "live" if any(v["status"] == "live"
+                                    for v in results.values()) else "dead",
+            "rows": results}
 
 
 PROBES = {"x": probe_x, "linkedin": probe_linkedin, "tiktok": probe_tiktok,

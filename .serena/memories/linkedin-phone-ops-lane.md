@@ -14,13 +14,16 @@ because alert daemons can clobber the clipboard mid-send.
 
 Reply watcher LIVE in cron: `17,47 * * * * li_phone.py watch
 "Konstantinos Papadellis" "Yannis Vitzilaios" --scroll 6 --tg` — P2
-Telegram alert on new inbound, deduped via
-~/.local/state/li-reply-watch/state.json. Busy/locked phone -> SKIP,
-never hijacks (focus_state: linkedin/idle/busy/locked).
+Telegram alert on new inbound via tg_alert.py -> @Cloudless_newbot ->
+cloudless-ops channel (token verified live 2026-12-10). Deduped via
+~/.local/state/li-reply-watch/state.json. Busy/locked/stolen-focus ->
+SKIP with honest reason, never hijacks, never false-OKs.
+
+Merged to master: skill #3432 (33c241dfc), watch guards #3438
+(475ce142b, rebuilt from #3436), plus a parallel-agent CDP variant
+#3439 (e363624d2) extending the lane.
 
 First used 2026-12-10 to send OTE Cybersecurity Architect application
 updates: Vitzilaios (English, active mentorship thread) and Papadellis
 (Greek, thread cold since Oct 2022). Full playbook + node IDs +
 gotchas in the SKILL.md — do not duplicate here.
-
-PR #3432 merged to master (33c241dfc).
