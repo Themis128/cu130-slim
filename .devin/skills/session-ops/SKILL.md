@@ -1,7 +1,7 @@
 ---
 name: session-ops
 description: >-
-  Keep every social session logged in: hourly Celery auto-heal sweep, one-shot health checks across OAuth tokens + browser bridge + sidecars, session transplant between browsers, manual login bootstrap via noVNC or Playwright MCP cookie inject. Use when sessions die, expire, or need manual relogin.
+  Keep every social session logged in: hourly Celery auto-heal sweep, one-shot health checks across OAuth tokens + browser bridge + sidecars, session transplant between browsers, manual login bootstrap via noVNC or Playwright MCP cookie inject, LinkedIn device-approval gate handling (phone-ADB approval watcher, /login/start two-phase flow). Use when sessions die, expire, or need manual relogin.
 ---
 
 # Session Ops
@@ -125,6 +125,54 @@ green.
   `LINKEDIN_PASSWORD`, `INSTAGRAM_USERNAME/PASSWORD`,
   `TWITTER_LOGIN_PASSWORD`, `TIKTOK_SESSION_ID` populated for
   credential-driven recovery to work.
+
+### LinkedIn device-approval gate + sidecar ops (verified 2026-12-10)
+
+- **`POST /login/start` is the two-phase login** (distinct from `/login`):
+  submits creds, walks the challenge tree, parks on the PIN page with the
+  browser alive. Body `{username, password, method:"email"|"sms"}` —
+  `"email"` routes the code to the login mailbox which the healer reads via
+  Gmail. Response `stage`: `done` | `enter_code` (then `POST /login/verify
+  {code}`) | `device_approval` | `checkpoint` | `failed`.
+- **`device_approval` = hard human gate**: LinkedIn demands a tap on a
+  signed-in mobile device and may offer NO "verify another way" escape
+  (observed 2026-12-10 on a flagged login — 12-iteration walk ended on the
+  wall). The push may never arrive as a notification; check the app's
+  Settings → Sign-in & security → "Where you are signed in".
+- **Phone-ADB approval watcher**: `scripts/li-device-approve-watch.sh`
+  fires `/login/start`, then polls the phone's notification shade + app UI
+  over ADB every 10s and taps Approve/Yes/Evet if the prompt appears
+  (3 rounds, TG #ops reports). Last-resort automation before asking the
+  owner to tap manually.
+- **Never probe the sidecar while logged out**: any `/feed/` or permalink
+  navigation on a dead session returns login-wall/redirect-loop →
+  `navigation_http_error`/`redirect_loop` → re-arms the 1h circuit
+  (`/data/rate-limit.json` persists across container recreation). One
+  failed probe = another hour of parked UI lanes. Verify session state
+  via heal verdicts or a single deliberate probe, not health pings.
+- **Sidecar crash-loop signature**: node dies with
+  `launchPersistentContext: Opening in existing browser session` when two
+  `ensureBrowser` calls race (no mutex). Restart the container; if it
+  recurs, find the concurrent prober (health-check watchers count).
+- **Recreate the prod sidecar after engine outages**: it sits behind the
+  `browser-sidecars` compose profile in `deploy/socialauto-standalone` —
+  plain `compose up -d` skips it. Correct command:
+  `docker compose -p socialauto-standalone --profile browser-sidecars up -d
+  linkedin-browser-sidecar` (from `cu130-slim-deploy/deploy/
+  socialauto-standalone`). The `dev-` prefixed container is a different
+  project and does NOT publish :9225.
+- **warp-proxy is a hard dependency**: sidecar Chrome egresses via
+  `socks5://warp-proxy:1080`; if it exits, every navigation fails
+  `ERR_PROXY_CONNECTION_FAILED` and arms the circuit. Check
+  `docker ps | grep warp-proxy` before diagnosing session issues.
+- **Cookie transplant postmortem (2026-12-10)**: a LinkedIn cookie harvest
+  from debug Chrome (`Storage.getCookies` → `POST /session {cookies,
+  verify:false}`) mechanically worked but the shared `li_at` was revoked
+  globally within ~1h — BOTH the sidecar and the source debug-Chrome
+  session died. Confirms the standing rule: **never transplant LinkedIn
+  sessions**; `li_at` is fingerprint/IP-bound and concurrent use from a
+  second IP triggers revocation. The `/session` cookies lane exists for
+  OTHER platforms, not LinkedIn.
 
 ### Related
 
