@@ -110,12 +110,20 @@
    ]
   },
   "linkedin": {
-   "url": "http://127.0.0.1:9227/mcp",
-   "transportType": "http"
+   "transport": "stdio",
+   "command": "/home/tbaltzakis/.local/bin/node",
+   "args": [
+    "/mnt/c/Users/tbaltzakis/.local/lib/mcp-remote/node_modules/mcp-remote/dist/proxy.js",
+    "http://127.0.0.1:9227/mcp"
+   ]
   },
   "airbyte": {
-   "url": "http://127.0.0.1:9228/mcp",
-   "transportType": "http"
+   "transport": "stdio",
+   "command": "/home/tbaltzakis/.local/bin/node",
+   "args": [
+    "/mnt/c/Users/tbaltzakis/.local/lib/mcp-remote/node_modules/mcp-remote/dist/proxy.js",
+    "http://127.0.0.1:9228/mcp"
+   ]
   },
   "nextcloud": {
    "url": "http://127.0.0.1:9231/mcp",
@@ -302,6 +310,34 @@
     "-c",
     "trivy plugin install mcp >/dev/null 2>&1 || true; exec trivy mcp --transport stdio"
    ]
+  },
+  "grafana": {
+   "transport": "stdio",
+   "command": "docker",
+   "args": [
+    "run",
+    "-i",
+    "--rm",
+    "--init",
+    "--label",
+    "com.cloudless.managed-by=mcp",
+    "--label",
+    "com.cloudless.mcp-server=grafana",
+    "-e",
+    "GRAFANA_URL",
+    "-e",
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN",
+    "grafana/mcp-grafana:latest",
+    "-t",
+    "stdio",
+    "--disable-incident",
+    "--disable-asserts",
+    "--disable-oncall"
+   ],
+   "env": {
+    "GRAFANA_URL": "${GRAFANA_URL}",
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "${GRAFANA_API_TOKEN}"
+   }
   }
  }
 }
