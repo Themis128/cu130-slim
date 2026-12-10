@@ -31,6 +31,14 @@ parts.
   v2-beta: `/v2/auth/token` → `/v2/access-tokens`), writes
   `DOCKERHUB_USERNAME`/`DOCKERHUB_TOKEN` to `.env`. `--check` verifies
   existing creds; `--password-stdin` for the one-time password supply.
+- `scripts/gbp_verify_options.py` — authoritative verification-method
+  census: tries the My Business Verifications API lane
+  (`fetchVerificationOptions`, needs `GBP_ACCESS_TOKEN` +
+  `GBP_LOCATION_NAME` in .env), then drives phone Chrome to the wizard
+  and classifies every offered method (video/email/sms/phone/postcard).
+  If a non-video method ever appears it prints the drive path; PINs land
+  via mail-code-fetch (email) or ADB SMS (sms/phone). Snapshot:
+  `~/.local/state/gbp-verify-options.json`.
 - `scripts/gbp_video_prep.py` — phone-Chrome CDP drive to the GBP
   verify wizard's video step (`--status` reports current step). Pair
   with `~/.config/devin/skills/gbp-phone-manager` for the full flow.
