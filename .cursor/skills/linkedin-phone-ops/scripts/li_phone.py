@@ -365,17 +365,6 @@ def cmd_send(a):
         sys.exit(2)
 
 
-def last_inbound(root: ET.Element):
-    msgs = parse_messages(root)
-    if not msgs:
-        return None
-    last = msgs[-1]
-    sender = last["sender"]
-    if "Themistoklis" in sender or not sender:
-        return None
-    return last
-
-
 def state_load() -> dict:
     try:
         return json.loads(STATE_DEFAULT.read_text())
@@ -401,6 +390,8 @@ def cmd_watch(a):
     for name in a.names:
         try:
             root = do_search(dump_xml(), name)
+            if focus_state() != "linkedin":
+                raise BusyError(f"focus stolen during search: {focus_check()[:100]}")
             hits = [c for n, c in find(root, rid="messaging_conversation_list_item_container")
                     if name.lower() in attr(n, "content-desc").lower()]
             if not hits:
@@ -411,11 +402,22 @@ def cmd_watch(a):
             for _ in range(a.scroll):
                 swipe_up()
                 time.sleep(0.7)
+            if focus_state() != "linkedin":
+                raise BusyError(f"focus stolen while reading thread: {focus_check()[:100]}")
             root = dump_xml()
-            inbound = last_inbound(root)
-            if not inbound:
+            msgs = parse_messages(root)
+            if not msgs:
+                print(f"SKIP|{name}|no messages parsed")
+                continue
+            last = msgs[-1]
+            sender = last["sender"]
+            if "Themistoklis" in sender:
                 print(f"OK|{name}|last message is ours")
                 continue
+            if not sender:
+                print(f"SKIP|{name}|last message has unknown sender")
+                continue
+            inbound = last
             sig = f"{inbound['sender']}|{inbound['body'][:80]}|{inbound['time']}"
             if st.get(name) == sig:
                 print(f"OK|{name}|already alerted")
