@@ -246,19 +246,33 @@ def _derive_stage(p: _Person) -> FunnelStage:
         return FunnelStage.consult_booked
     if p.espo_opp_stage and p.espo_opp_stage.lower() in _ESPO_LOST_STAGES:
         return FunnelStage.lost
+    # Non-terminal progression — hard signals first.
     if p.has_proposal_sent:
-        return FunnelStage.proposal_sent
-    if p.audit_completed:
-        return FunnelStage.audit_done
-    if p.survey_count or p.last_inbound_at or p.inbound_msg_count or p.site_intent_count or p.espo_opp_id:
-        return FunnelStage.engaged
-    if p.sent_count or p.has_audit:
-        return FunnelStage.lead_nurtured
-    if p.espo_lead_id or p.local_lead_id or p.email or p.espo_contact_id or p.linkedin_handle:
+        base = FunnelStage.proposal_sent
+    elif p.audit_completed:
+        base = FunnelStage.audit_done
+    elif p.survey_count or p.last_inbound_at or p.inbound_msg_count or p.site_intent_count or p.espo_opp_id:
+        base = FunnelStage.engaged
+    elif p.sent_count or p.has_audit:
+        base = FunnelStage.lead_nurtured
+    elif p.espo_lead_id or p.local_lead_id or p.email or p.espo_contact_id or p.linkedin_handle:
         # A resolvable LinkedIn slug also means lead_new: the connect/DM lane
         # can reach that person, which is what separates a lead from audience.
-        return FunnelStage.lead_new
-    return FunnelStage.audience
+        base = FunnelStage.lead_new
+    else:
+        base = FunnelStage.audience
+    # The bump accumulator is a floor within the non-terminal progression.
+    # _bump_stage captures intent the raw signals can't — an Espo lead in any
+    # non-new status is being worked, so it is past first-touch even when no
+    # local signal has fired yet. Terminal floors are ignored: won/lost truth
+    # comes from hard signals only. The accumulator never persists across
+    # rebuild passes, so a floor can't go stale.
+    floor = getattr(p, "_stage", FunnelStage.audience)
+    if floor in (FunnelStage.won, FunnelStage.lost):
+        return base
+    if _STAGE_ORDER.index(floor) > _STAGE_ORDER.index(base):
+        return floor
+    return base
 
 
 def _email_status(p: _Person) -> FunnelEmailStatus | None:
@@ -695,10 +709,6 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
             p.linkedin_handle = e["slug"]
         p.engagement_count += 1  # one orbit touch per author, not per post
         p.touch(e["latest"], f"engagement:{e['platform']}")
-        if e["is_conn"]:
-            # A 1st-degree connection is network you can reach — same class
-            # as the connections.csv harvest leads the funnel already knows.
-            _bump_stage(p, FunnelStage.lead_new)
         if _is_reserved_or_test(None, e["name"], e["meta"]):
             p.is_test = True
         p.meta.setdefault("lanes", set()).add("engagement")

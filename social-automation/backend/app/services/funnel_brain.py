@@ -85,6 +85,7 @@ class FunnelSnapshot:
     funnel_events_7d: dict[str, int]
     score_counts: dict[str, int] = field(default_factory=dict)
     decision_stats: dict[str, dict[str, int]] = field(default_factory=dict)
+    lane_activity: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -279,6 +280,22 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         *consent_clean,
     )
 
+    # LinkedIn invite-lane activity — stamps in the last 7d prove the
+    # automated connect lane is alive and draining linkedin_only at
+    # platform-safe pace. Stamps are ISO strings from datetime.now(UTC),
+    # so a lexicographic cutoff compare is exact.
+    li_lane_cutoff = (now - timedelta(days=7)).isoformat()
+    li_lane_stamps = (
+        await db.execute(
+            select(func.count())
+            .select_from(FunnelPerson)
+            .where(
+                FunnelPerson.team_id == team_id,
+                FunnelPerson.meta_data["linkedin_invite_at"].astext >= li_lane_cutoff,
+            )
+        )
+    ).scalar() or 0
+
     # Operational queues (not person-stage cohorts).
     pending_stale = (
         await db.execute(
@@ -408,6 +425,7 @@ async def collect(db: Any, team_id: Any) -> FunnelSnapshot:
         funnel_events_7d=events_7d,
         score_counts=score_counts,
         decision_stats=decision_stats,
+        lane_activity={"linkedin_invites_7d": int(li_lane_stamps)},
     )
 
 
@@ -653,18 +671,31 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
 
     # 5. Growth — LinkedIn-only leads need the human-paced DM lane.
     if "linkedin_only" in q and q["linkedin_only"].persons:
-        add(
-            BrainDecision(
-                kind="human_gate",
-                cohort="linkedin_only",
-                instruction="Email-less LinkedIn leads >14d old — queue for the manual-paced DM/connect lane; no automated send exists.",
-                target_ids=q["linkedin_only"].sample_ids[:20],
-                priority=45,
-                reason=f"{q['linkedin_only'].persons} LinkedIn-only leads, oldest {q['linkedin_only'].oldest_waiting_days:.0f}d",
-                reversible=True,
-                requires_approval=True,
+        lane_stamps = snap.lane_activity.get("linkedin_invites_7d", 0)
+        if lane_stamps == 0:
+            # Only surface the cohort when the automated invite lane is
+            # stalled. While the lane is draining at platform-safe pace
+            # there is no human action to take — the old daily human_gate
+            # was ceremonial (approval dispatched nothing) and trained the
+            # owner to ignore the approval lane entirely.
+            add(
+                BrainDecision(
+                    kind="escalate",
+                    cohort="linkedin_only",
+                    instruction=(
+                        "The LinkedIn invite lane produced no connect stamps in 7 days while "
+                        f"{q['linkedin_only'].persons} leads wait — check send_profile_invites "
+                        "beat delivery, the LinkedIn sidecar session, and the daily invite budget."
+                    ),
+                    target_count=q["linkedin_only"].persons,
+                    priority=70,
+                    reason=(
+                        f"{q['linkedin_only'].persons} LinkedIn-only leads (oldest "
+                        f"{q['linkedin_only'].oldest_waiting_days:.0f}d) and zero lane stamps in 7d"
+                    ),
+                    reversible=False,
+                )
             )
-        )
 
     if not out:
         out.append(

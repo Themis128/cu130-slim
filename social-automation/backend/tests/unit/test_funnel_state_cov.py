@@ -258,6 +258,24 @@ class TestApplyEspo:
         fs._apply_espo(people, [], [], [])
         assert people == {}
 
+    def test_non_new_espo_status_raises_stage_to_nurtured(self):
+        # The regression pin for the dead `_bump_stage` bug: an Espo lead in
+        # any non-new status is being worked, so it is past the first-touch
+        # drip cohort even when no local signal has fired yet.
+        people: dict = {}
+        fs._apply_espo(
+            people,
+            [{"id": "LW", "emailAddress": "worked@corp.example", "status": "In Process"}],
+            [],
+            [],
+        )
+        assert fs._derive_stage(people["email:worked@corp.example"]) == FunnelStage.lead_nurtured
+
+    def test_new_espo_status_stays_lead_new(self):
+        people: dict = {}
+        fs._apply_espo(people, [{"id": "LN", "emailAddress": "fresh@corp.example", "status": "New"}], [], [])
+        assert fs._derive_stage(people["email:fresh@corp.example"]) == FunnelStage.lead_new
+
 
 class TestApplyPostgres:
     def test_full_signal_fold(self):

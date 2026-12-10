@@ -65,11 +65,26 @@ class TestOrdering:
         gate = next(d for d in out if d.cohort == "proposal_stuck")
         assert gate.kind == "human_gate" and gate.requires_approval is True
 
-    def test_linkedin_only_is_human_gate(self):
+    def test_linkedin_only_lane_active_is_silent(self):
+        # While the automated invite lane is draining the cohort at
+        # platform-safe pace there is no human action to take — the old
+        # daily ceremonial human_gate was pure alert fatigue.
+        snap = _snap({"linkedin_only": _cohort("linkedin_only", 40)})
+        snap.lane_activity["linkedin_invites_7d"] = 3
+        out = decide(snap)
+        assert not [d for d in out if d.cohort == "linkedin_only"]
+
+    def test_linkedin_only_lane_stalled_escalates(self):
+        # Zero stamps in 7d while leads wait = the lane itself is broken;
+        # escalate with an instruction that points at the lane, not at
+        # manual follow-up the approval button can't perform.
         snap = _snap({"linkedin_only": _cohort("linkedin_only", 40)})
         out = decide(snap)
         li = next(d for d in out if d.cohort == "linkedin_only")
-        assert li.kind == "human_gate" and li.requires_approval is True
+        # escalate, not human_gate: the incident IS the action — the
+        # ops-agent RCA loop picks it up, nothing waits on the approval lane.
+        assert li.kind == "escalate" and li.requires_approval is False
+        assert "invite lane" in li.instruction
 
     def test_nurture_wave_is_reversible_no_approval(self):
         snap = _snap({"nurture_due": _cohort("nurture_due", 20, est_reachable=15)})
@@ -196,10 +211,10 @@ class TestMeasureLearn:
 class TestDecisionShape:
     def test_sample_ids_capped_upstream(self):
         # SAMPLE_CAP enforcement lives in collect(); decide must carry ids through
-        snap = _snap({"linkedin_only": _cohort("linkedin_only", 3, sample_ids=["a", "b", "c"])})
+        snap = _snap({"nurture_due": _cohort("nurture_due", 3, sample_ids=["a", "b", "c"])})
         out = decide(snap)
-        li = next(d for d in out if d.cohort == "linkedin_only")
-        assert li.target_ids == ["a", "b", "c"]
+        wave = next(d for d in out if d.cohort == "nurture_due")
+        assert wave.target_ids == ["a", "b", "c"]
 
     def test_brain_decision_defaults(self):
         d = BrainDecision(kind="no_op")
