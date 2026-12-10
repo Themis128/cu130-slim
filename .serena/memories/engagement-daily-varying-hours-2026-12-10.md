@@ -28,6 +28,15 @@ Owner directive: every engagement strategy runs at DIFFERENT hours each day (fix
 
 - RESOLVED: #3346 merged 23:51Z but its squash contained ONLY li_org_engage.py — engagement_report.py never reached master, so #3348 adds it cleanly with no conflict.
 
+## Bluesky lane rework 2026-12-10 (PR #3341)
+
+The draft's direct-act script (backend/scripts/bluesky_engage.py + bluesky_engage_pass.sh wrappers, .devin/.cursor) was RETIRED for BLOCKED-COMPLIANCE and replaced with a first-class pipeline citizen on branch bluesky-engage-lane (commit 5cb8ed847):
+- `app/worker/tasks/engagement_ingest_bsky.py` — beat `engagement-ingest-bsky-feed` hourly :10; timeline + one md5-rotated niche searchPosts query -> engagement_candidates; batched getProfiles for is_followed; meta_data carries cid/author_did/query/source.
+- `app/services/engagement_actors/bluesky_actor.py` — act() like/repost/comment via com.atproto.repo.createRecord; target_post_id = record at-uri, cid resolved fresh via app.bsky.feed.getPosts; comment drafts pass normalize_llm_comment + existing preflight/serena/human gates; 429 -> {skip} + apply_429_backoff.
+- Registered: actors map "bluesky", LIKE_PLATFORMS, daily cap 25, deeplink bluesky://. NO follow acts (pipeline has no follow action type).
+- 14 tests in tests/unit/test_bluesky_engage_pipeline.py; 199 engagement tests pass; ruff clean.
+- Still DRAFT — owner review before ready/merge. Once merged+deployed, bluesky re-enters the lane inventory as a CELERY platform (not a cron lane — nothing to add to engagement_daily_vary or CRON_LANES).
+
 ## Deploy note
 
 Merged code reaches prod via GHCR image rebuild + stack-image-sync (socialauto-standalone is image-only, no bind mounts). celery-beat + workers need the new image before schedules/report go live; crontab dispatcher lanes are live NOW (host-side, independent of deploy).
