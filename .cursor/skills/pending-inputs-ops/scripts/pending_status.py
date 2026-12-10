@@ -48,7 +48,8 @@ def main() -> int:
     out["viber"] = ("gate — Rakuten commercial application; "
                     "viber-application-ops/scripts/viber_apply.py prepares + "
                     "submits, owner yes/no on terms")
-    out["whatsapp"] = "VERIFIED — coexistence link live, templates approved; needs billing card"
+    out["whatsapp"] = ("VERIFIED — coexistence link live, templates approved; "
+                       "payment-method-free by design (wa_cost_guard)")
     out["x"] = ("live — token refreshed 2026-12-10, consent-healers manage "
                 "session" if _account_status("twitter", "TBaltzakis") == "active"
                 else f"DB status={_account_status('twitter', 'TBaltzakis')}")
@@ -79,7 +80,8 @@ def main() -> int:
     # Meta billing watcher
     bill = _state(f"{HOME}/.local/state/meta-billing-watch/state.json")
     out["meta_billing"] = ("payment method detected ✅" if bill.get("paid_alerted")
-                           else "no card yet — daily reminder armed")
+                           else "informational — no card by design (owner cost "
+                                "rule); wa_cost_guard blocks paid sends")
 
     # CM survey watcher
     cm_done = _state(f"{HOME}/.local/state/cm-survey-watch/done.json")
