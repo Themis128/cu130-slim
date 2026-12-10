@@ -43,7 +43,7 @@ PSQL = [
     "docker", "exec", "social-postgres",
     "psql", "-U", "social_user", "-d", "social_automation", "-tA",
 ]
-SIDECAR = "linkedin-browser-sidecar"
+SIDECAR = "dev-linkedin-browser-sidecar"
 NAV_TIMEOUT = 90          # page.goto on a cold tab can take a while
 SETTLE_S = 6              # let the SPA paint before evaluating
 
