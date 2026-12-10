@@ -30,7 +30,7 @@
 
 ## STORE FORMAT TRUTH (verified end-to-end same night)
 - social_secrets META_BACKUP_CODES must be a JSON ARRAY OF JOINED 8-DIGIT
-  strings (e.g. ["15007371",...]) — that is what ig_oauth_2fa_drive parses
+  strings (e.g. ["NNNNNNNN",...]) — that is what ig_oauth_2fa_drive parses
   (json.loads) and fills verbatim. CSV plaintext = probe reads 0 remaining
   + heal lane dead. .env mirrors must carry the SAME JSON string for
   cred_audit hash parity. Fixed in PR #3498.
