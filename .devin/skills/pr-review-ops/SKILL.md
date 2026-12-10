@@ -20,19 +20,18 @@ The tool:
 5. `--approve` only when zero findings; defaults to COMMENT so a human can
    sanity-check before merge.
 
-## Unattended sweep (the review provider of record)
+## Alert-only gap watch (owner-approved narrow form)
 
-`scripts/pr_review_sweep.py` runs on cron (`11,41 * * * *`) and posts the
-fallback review automatically for any open PR lacking a substantive review
-(human review, non-Copilot bot, or a Copilot review that isn't a quota
-failure). Verified live: Copilot's reviews on this repo are ~100% quota
-failures, so without this sweep PRs ship unreviewed.
+`scripts/pr_review_gap_watch.py` runs on cron (`19 */2 * * *`) and sends a
+deduped Telegram alert when a PR stays open >24h with NO substantive
+review — the actual risk signal. It never posts to GitHub. The earlier
+unattended-review-posting variant was built and REVERTED by the owner
+(too noisy on the merge treadmill); do not rebuild it without asking.
 
-- COMMENT-only verdicts — `--approve` stays a human/agent decision.
-- Dedupe per head sha in `~/.local/state/pr-review-sweep/state.json`;
-  force-pushes get one fresh review.
-- Skips drafts and PRs younger than 5 min.
-- `--dry-run` reports coverage without posting.
+- Substantive = human review, non-Copilot bot, or Copilot review that
+  isn't a quota failure (quota is chronically zero on this repo).
+- Dedupe per PR+head-sha per 24h in `~/.local/state/pr-review-gap/`.
+- `--json` prints gaps without alerting.
 
 ## Rules
 - Copilot review is NOT a required check — `validate` + `secret-scan` gate merges;
