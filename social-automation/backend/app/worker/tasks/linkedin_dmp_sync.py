@@ -81,6 +81,30 @@ async def _segment_urn(r) -> tuple[str | None, bool]:
         return urn, False
     from app.services import linkedin_advanced
 
+    # Redis is a cache, not a store — a flush/restart previously minted one
+    # duplicate segment per run. Reuse the newest existing segment with our
+    # name before creating another one.
+    existing = await linkedin_advanced.list_dmp_segments()
+    mine = [
+        e
+        for e in existing.get("elements", [])
+        if e.get("name") == SEGMENT_NAME
+        and e.get("type") == "USER"
+        and (e.get("status") or (e.get("destinations") or [{}])[0].get("status")) != "ARCHIVED"
+    ]
+    if mine:
+        seg = max(mine, key=lambda e: int(e.get("id") or 0))
+        urn = str(seg.get("urn") or seg["id"])
+        if r:
+            r.set(SEGMENT_REDIS_KEY, urn)
+        if len(mine) > 1:
+            logger.warning(
+                "dmp segment %s has %d duplicates — reusing %s",
+                SEGMENT_NAME,
+                len(mine),
+                urn,
+            )
+        return urn, False
     created = await linkedin_advanced.create_dmp_segment(SEGMENT_NAME, "EspoCRM leads + clients — Matched Audiences retargeting")
     if created.get("urn"):
         if r:
