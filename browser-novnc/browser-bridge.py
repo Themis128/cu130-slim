@@ -544,16 +544,21 @@ async def start_session(req: StartRequest):
             _state["busy_owner"] = None
         _state["message"] = f"Opening {site['url']} — log in via the noVNC viewer"
         _state["cookies"] = {}
+        _state["nav_ready"] = False
 
         # Start browser in background
         _state["task"] = asyncio.create_task(_run_browser(platform))
 
-    # Wait for the page to come live before returning — callers fire
-    # evaluate/navigate immediately after start, and a 200 with no page
-    # yet would 400 their very next call (observed in publish fallback).
-    for _ in range(40):
+    # Wait for the startup navigation to finish before returning — callers
+    # fire evaluate/navigate immediately after start. Waiting only for a
+    # page object is a race: the page exists at about:blank while the
+    # platform login navigation is still in flight, so the caller's first
+    # navigate aborts it and the session drops into error (observed on the
+    # Facebook engagement browser).
+    for _ in range(120):
         await asyncio.sleep(0.5)
-        if _state["page"] is not None or _state["status"] == "error":
+        nav_ready = _state.get("nav_ready") and _state["page"] is not None
+        if nav_ready or _state["status"] == "error":
             break
 
     return {
@@ -1617,6 +1622,7 @@ async def _run_browser(platform: str):
                 print(f"[bridge] cleared {removed} stale {platform} cookies", flush=True)
 
             await page.goto(site["url"], wait_until="domcontentloaded")
+            _state["nav_ready"] = True
             _state["message"] = f"Browser open at {site['url']} — log in via noVNC"
 
             # Wait for a success URL. Poll page.url rather than wait_for_url:
