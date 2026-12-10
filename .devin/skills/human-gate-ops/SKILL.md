@@ -90,3 +90,16 @@ New tools:
 - `scripts/li_phone_login.py` — ADB-drives the phone's real Chrome to
   m.linkedin.com/login (real device+IP = best reCAPTCHA score); classifies
   feed/security-check/approval/pin, taps approval prompts. Needs phone idle.
+- `scripts/li_phone_cdp.py` — SUPERIOR lane (verified 2026-12-10): the phone's
+  Chrome exposes full CDP via `adb forward tcp:9333
+  localabstract:chrome_devtools_remote`. Real Android device + mobile IP +
+  real Chrome fingerprint. CRITICAL: existing background tabs are FROZEN
+  (Memory Saver) — their CDP targets stall on ANY command. Must use the
+  browser-level websocket: Target.createTarget -> attachToTarget(flatten) ->
+  sessionId-scoped Runtime.evaluate. Fresh targets respond; /json/new PUT
+  500s on Android — use Target.createTarget instead. Phone Chrome ALREADY
+  HOLDS A LIVE LinkedIn session (feed loads, li_at harvested — real
+  trusted-device session). Do NOT transplant li_at to the sidecar — prior
+  postmortem: cross-fingerprint transplant gets li_at revoked globally,
+  killing the good session too. Phone Chrome CDP is itself the engagement
+  surface (Voyager fetch in page context).
