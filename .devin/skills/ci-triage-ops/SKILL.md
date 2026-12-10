@@ -22,6 +22,29 @@ context) use `pr-ci-triage/scripts/pr_fail_digest.py <pr>`.
 its daily Gemini quota). When dead, **do not wait for it** — fix manually.
 Seen 2026-11-22: quota exhausted mid-sweep, all remaining heals manual.
 
+## secret-scan failures — replica before rotation (2026-12-10)
+
+A `secret-scan` FAILURE is not proof of a credential. The job runs
+TruffleHog inside docker on the self-hosted runners, which share this
+host's Docker Desktop engine — engine flakes (`unexpected EOF`, hangs)
+fail the step with zero findings. Seen on #3353 and #3358 the same day;
+both went green on `gh run rerun --failed`.
+
+```bash
+python3 .devin/skills/ci-triage-ops/scripts/secret_scan_replica.py --pr <N>
+# or a push range: --base <sha> --head <sha>
+```
+
+The script reproduces the action's exact invocation (`ghcr.io/.../trufflehog:latest`,
+`--since-commit` base → `--branch` merge-sha, `--only-verified`,
+exclude-paths) and prints ONLY detector name + verified + file — never
+secret values. Verdicts: `clean` → rerun the failed job; `VERIFIED` →
+fix content AND rotate (the credential is live in pushed git objects);
+`unverified only` → CI should pass, rerun.
+
+Do NOT pull the job log or PR diff to find the secret — both expose the
+value; the replica gives file+detector without it.
+
 ## Facts that change the triage
 
 - **`test` and `integration-test` run the same backend unit suite** — one

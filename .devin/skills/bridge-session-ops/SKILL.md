@@ -130,3 +130,23 @@ All LOGIN_WALL platforms healed unattended:
   re-grab the bridge constantly (tumblr/facebook sessions).
 - `/session/fill` echoes the secret value back in its JSON response —
   never log the raw result.
+
+## X-Platform busy-hold mechanics (verified 2026-12-10)
+
+The 409 is not a simple lock — it is a per-platform busy-hold
+(`browser-bridge.py` `_ensure_live_page`):
+
+- Callers tag themselves with the **`X-Platform` header**. While the hold is
+  active, foreign-platform AND untagged calls get 409; calls carrying the
+  owning platform's tag pass through and SHARE the page.
+- Every page interaction re-extends `busy_until` (900s interactive) — a
+  poller lane that touches the page every few minutes holds the bridge
+  forever, and a container restart does NOT help because the lane re-tags
+  immediately.
+- `/session/status` answers regardless (it is not page-touching);
+  `/session/page-info` and `/session/evaluate` 409.
+- So: a 409 is never a reason to restart the container — it means another
+  platform lane is live. Either tag your calls with the same platform (when
+  sharing is safe, e.g. read-only probes) or wait for the lane to finish.
+- Steering the page (navigate) while a lane is mid-compose breaks that
+  lane's work — only navigate after checking page-info first.
