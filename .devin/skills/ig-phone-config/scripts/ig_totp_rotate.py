@@ -58,7 +58,7 @@ def tg(sev, text):
 def bail(dev, why):
     labels = [n[0][:60] for n in labeled_nodes(dev)][:15]
     log(f"BAIL: {why} | screen: {labels}")
-    tg("#critical", f"ig-totp-rotate BAILED: {why}\nscreen labels: {labels}\n"
+    tg("critical", f"ig-totp-rotate BAILED: {why}\nscreen labels: {labels}\n"
        "No state changed unless a prior step reported otherwise. Continue by hand or retry.")
     sys.exit(3)
 
@@ -226,7 +226,7 @@ def main():
     # verified — store canonically, THEN remove old enrollments
     store_seed(seed)
     log("new seed stored canonically (cred store + env mirrors)")
-    tg("#ops", "ig-totp-rotate: new INSTAGRAM_TOTP_SECRET enrolled+verified+stored. "
+    tg("ops", "ig-totp-rotate: new INSTAGRAM_TOTP_SECRET enrolled+verified+stored. "
        "Old enrollment removal phase starting.")
 
     # removal phase: delete every authenticator entry except the one just added.
@@ -245,7 +245,7 @@ def main():
         time.sleep(2.5)
         removed += 1
     log(f"removal phase done: {removed} old entries removed")
-    tg("#ops", f"ig-totp-rotate COMPLETE: seed rotated, {removed} old enrollments removed. "
+    tg("ops", f"ig-totp-rotate COMPLETE: seed rotated, {removed} old enrollments removed. "
        "Exposed seed is now dead.")
     return 0
 
