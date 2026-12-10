@@ -48,6 +48,33 @@ for m in re.finditer(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d
       fi
       break
     fi
+    # proactive in-app check: LinkedIn's "Was this you?" approval can surface
+    # as an in-app interstitial without a shade notification ever arriving
+    # (observed 2026-12-10 — 3 rounds, zero pushes on the phone). Open the
+    # app twice per round and look for the approval surface directly.
+    if [ "$i" = "4" ] || [ "$i" = "16" ]; then
+      adb -s "$P" shell am start -n com.linkedin.android/.authenticator.LaunchActivityDefault >/dev/null 2>&1
+      sleep 4
+      adb -s "$P" shell uiautomator dump /sdcard/appr.xml >/dev/null 2>&1
+      HIT=$(adb -s "$P" shell cat /sdcard/appr.xml | python3 -c "
+import sys,re
+x=sys.stdin.read()
+txt=' '.join(re.findall(r'text=\"([^\"]*)\"',x))
+if re.search(r'onay|approve|doğrula|was this you|it.?s me|giriş isteği|sign.?in request',txt,re.I):
+    for m in re.finditer(r'text=\"([^\"]*)\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',x):
+        t,x1,y1,x2,y2=m.groups()
+        if re.search(r'onay|approve|evet|yes|izin|doğrula|it.?s me|tamam|ok',t,re.I):
+            print((int(x1)+int(x2))//2,(int(y1)+int(y2))//2); break
+" 2>/dev/null)
+      if [ -n "$HIT" ]; then
+        adb -s "$P" shell input tap $HIT
+        log "tapped in-app approval at $HIT (proactive open)"
+        tg P2 "li-device-approve: approved LinkedIn sign-in inside app (proactive)"
+        adb -s "$P" shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+        break
+      fi
+      adb -s "$P" shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+    fi
     # also check if LinkedIn app itself shows approval UI (heads-up may auto-open app)
     foc=$(adb -s "$P" shell dumpsys window 2>/dev/null | grep mCurrentFocus)
     if echo "$foc" | grep -q "linkedin.android"; then
