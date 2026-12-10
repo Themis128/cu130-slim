@@ -6,6 +6,11 @@
 - **Serena is the command hub for the MCP fleet** — all code navigation/analysis
   passes through serena (never grep-first for code); agents read orders/routing
   from serena memories before acting and write findings back (closed-loop C2).
+- **FREE TIER ONLY (2026-12-10)** — never add a payment method to WhatsApp,
+  Meta, or any platform billing surface unless the owner explicitly reverses
+  this. Billing gates are DECLINED, not pending: surface them as informational
+  only. `whatsapp-cost-guard` already hard-blocks paid sends; apply the same
+  posture to every future billing/paywall prompt.
 - **Always create skills and tools when needed** — never improvise one-off
   scripts that die in-session; if a capability is missing, build it as a skill
   under `.devin/skills/` (+ `.cursor` mirror) and register MCP servers in
