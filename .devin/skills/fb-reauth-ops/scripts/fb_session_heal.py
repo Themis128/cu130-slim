@@ -351,7 +351,7 @@ def _open_fb_tab(base, url):
     req = urllib.request.Request(
         base + "/json/new?" + urllib.parse.quote(url, safe=""),
         method="PUT")
-    return json.loads(urllib.request.urlopen(req, timeout=15).read())
+    return json.loads(urllib.request.urlopen(req, timeout=45).read())
 
 
 def with_fb_tab(base, fn, settle_url=None):
