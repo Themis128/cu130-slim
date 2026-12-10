@@ -17,6 +17,26 @@ WORKER="${CONNECTIONS_NURTURE_WORKER:-social-worker-default}"
 mkdir -p "$(dirname "$LOG")"
 log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" | tee -a "$LOG"; }
 
+# Single-instance guard: overlapping invocations (cron retry vs a manual
+# run) must never double-send — the second one exits immediately.
+exec 9>"/home/tbaltzakis/logs/.connections-nurture.flock"
+flock -n 9 || { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) another instance running — exiting" >>"$LOG"; exit 0; }
+
+# Same-day idempotency: a successful batch stamps this marker so midday
+# retry invocations exit instead of double-sending. The per-lead status flip
+# (New -> In Process) is the deep idempotency; this marker is the day-level one.
+MARK="/home/tbaltzakis/logs/.connections-nurture.done-$(date -u +%F)"
+if [ -e "$MARK" ]; then
+  echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) already done today — skipping" >>"$LOG"
+  exit 0
+fi
+ALERTED="/home/tbaltzakis/logs/.connections-nurture.alerted-$(date -u +%F)"
+alert() {
+  [ -e "$ALERTED" ] && return 0
+  touch "$ALERTED"
+  python3 "$REPO/.devin/skills/telegram-alert-ops/scripts/tg_alert.py" ops "connections-nurture: $1" >/dev/null 2>&1 || true
+}
+
 for i in $(seq 1 18); do
   health="$(docker exec "$WORKER" python3 -c "
 import urllib.request, json
@@ -30,7 +50,8 @@ except Exception as e:
     log "preflight ok (attempt $i)"
     break
   fi
-  [ "$i" = "18" ] && { log "ABORT: sidecar not ready after 3min — skipping today"; exit 1; }
+  log "preflight attempt $i/18: sidecar not ready"
+  [ "$i" = "18" ] && { log "ABORT: sidecar not ready after 3min — skipping this slot"; alert "sidecar not ready after 3min preflight — batch skipped, retry lane will try again"; exit 1; }
   sleep 10
 done
 
@@ -39,7 +60,9 @@ docker exec "$WORKER" python3 /app/scripts/connections_nurture.py run --approve 
 rc=$?
 if [ $rc -eq 0 ]; then
   log "done rc=0"
+  touch "$MARK"
 else
   log "FAILED rc=$rc — see log above"
+  alert "batch FAILED rc=$rc — check ~/logs/connections-nurture.log"
 fi
 exit $rc
