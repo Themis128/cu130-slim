@@ -58,7 +58,7 @@ def tg(sev, text):
 def bail(dev, why):
     labels = [n[0][:60] for n in labeled_nodes(dev)][:15]
     log(f"BAIL: {why} | screen: {labels}")
-    tg("#critical", f"ig-totp-rotate BAILED: {why}\nscreen labels: {labels}\n"
+    tg("critical", f"ig-totp-rotate BAILED: {why}\nscreen labels: {labels}\n"
        "No state changed unless a prior step reported otherwise. Continue by hand or retry.")
     sys.exit(3)
 
@@ -140,12 +140,10 @@ def store_seed(seed):
 
 def main():
     dev = D.pick_device()
-    st = D.preflight(dev)
-    if st is False:
-        log("PREFLIGHT FAIL")
-        return 2
 
-    # contention pre-check: IG must be able to hold foreground 10s
+    # contention pre-check first: IG must be able to hold foreground.
+    # Launch BEFORE preflight — preflight() itself requires IG in focus,
+    # and it returns a (ok, reason) tuple, never bare False.
     subprocess.run(f"adb -s {dev} shell am start -n com.instagram.android/.activity.MainTabActivity".split(),
                    capture_output=True)
     time.sleep(6)
@@ -154,6 +152,11 @@ def main():
         return 4
     time.sleep(4)
     guard(dev)
+
+    ok, reason = D.preflight(dev)
+    if not ok:
+        log(f"PREFLIGHT FAIL: {reason}")
+        return 2
 
     # navigate: profile -> menu -> accounts center -> login and security -> 2fa
     tap_needle(dev, r"^profile$", timeout=6, desc="Profile tab", ymax=2290, required=False) or \
@@ -223,7 +226,7 @@ def main():
     # verified — store canonically, THEN remove old enrollments
     store_seed(seed)
     log("new seed stored canonically (cred store + env mirrors)")
-    tg("#ops", "ig-totp-rotate: new INSTAGRAM_TOTP_SECRET enrolled+verified+stored. "
+    tg("ops", "ig-totp-rotate: new INSTAGRAM_TOTP_SECRET enrolled+verified+stored. "
        "Old enrollment removal phase starting.")
 
     # removal phase: delete every authenticator entry except the one just added.
@@ -242,7 +245,7 @@ def main():
         time.sleep(2.5)
         removed += 1
     log(f"removal phase done: {removed} old entries removed")
-    tg("#ops", f"ig-totp-rotate COMPLETE: seed rotated, {removed} old enrollments removed. "
+    tg("ops", f"ig-totp-rotate COMPLETE: seed rotated, {removed} old enrollments removed. "
        "Exposed seed is now dead.")
     return 0
 
