@@ -924,6 +924,7 @@ async def publish_to_platform(
     # produced them.
     try:
         from app.services.content_sanitizer import fabrication_scan
+
         fab_hits = fabrication_scan(text)
     except Exception:
         fab_hits = []
@@ -932,9 +933,7 @@ async def publish_to_platform(
             success=False,
             skipped=True,
             error=(
-                "Refusing to publish — unverified numeric claim(s): "
-                + ", ".join(fab_hits[:3])
-                + ". Claims in posts must be documented real outcomes "
+                "Refusing to publish — unverified numeric claim(s): " + ", ".join(fab_hits[:3]) + ". Claims in posts must be documented real outcomes "
                 "(canonical list in content_sanitizer.APPROVED_CLAIMS). "
                 "Rewrite with real numbers or drop the claim."
             ),

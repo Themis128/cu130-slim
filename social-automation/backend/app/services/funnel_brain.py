@@ -690,8 +690,7 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
                     target_count=q["linkedin_only"].persons,
                     priority=70,
                     reason=(
-                        f"{q['linkedin_only'].persons} LinkedIn-only leads (oldest "
-                        f"{q['linkedin_only'].oldest_waiting_days:.0f}d) and zero lane stamps in 7d"
+                        f"{q['linkedin_only'].persons} LinkedIn-only leads (oldest {q['linkedin_only'].oldest_waiting_days:.0f}d) and zero lane stamps in 7d"
                     ),
                     reversible=False,
                 )

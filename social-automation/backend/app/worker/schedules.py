@@ -67,8 +67,7 @@ class RotatingPhaseSchedule(schedule):
         """
         return (
             type(self),
-            (self.period_hours, self.minute, self.salt,
-             self.window_start, self.window_end),
+            (self.period_hours, self.minute, self.salt, self.window_start, self.window_end),
         )
 
     def _phase(self, day: date) -> int:

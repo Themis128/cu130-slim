@@ -52,6 +52,7 @@ def _looks_like_notification(post: dict) -> bool:
     """
     return bool(_NOTIFICATION_TEXT.search((post.get("txt") or "")[:1000]))
 
+
 # DOM card pass — tolerant to absolute vs relative hrefs, query strings
 # and container-class reshuffles; always yields the /@h/video/<id> parts.
 EXTRACT_JS = """(() => {

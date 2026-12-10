@@ -587,7 +587,6 @@ class TestEngagementCandidateFold:
         assert people["handle:tiktok:test-account"].is_test is True
 
 
-
 class TestPersonKeysFor:
     def test_resolves_by_lead_espo_email_and_dedupes(self):
         people = {}
