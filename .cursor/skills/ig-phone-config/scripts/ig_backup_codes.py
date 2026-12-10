@@ -257,6 +257,16 @@ def main():
         open_menu(dev)
     for pat, desc, optional in PATH:
         hit = tap_needle(dev, pat, timeout=8, desc=desc)
+        if hit and desc == "Accounts Center entry":
+            # Meta shows an "in this meta account" profile picker when the
+            # Meta Account scopes multiple profiles — select the cloudless.gr
+            # Instagram row before Password and security can exist.
+            time.sleep(2)
+            if "in this meta account" in D.screen_text(dev).lower():
+                pick = tap_needle(dev, r"cloudless\.gr, instagram|cloudless\.gr",
+                                  timeout=6, desc="picker cloudless.gr row")
+                if pick:
+                    time.sleep(3)
         if not hit:
             # One back-navigation retry — Accounts Center shows interstitials
             # (e.g. the "supervision for teen accounts" page) that a single
