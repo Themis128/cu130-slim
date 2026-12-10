@@ -97,6 +97,9 @@ the n8n execution (`n8n_list_executions` → `waiting` until the Wait resumes).
 
 ## Also see
 
+- `linkedin-phone-ops` — phone-app fallback lane (Galaxy S22+ ADB) for when
+  the sidecar is circuit-open/session-dead and debug Chrome is down;
+  includes the `watch` reply-poller + `--tg` Telegram alert
 - `session-ops` — hourly heal sweep, noVNC/Playwright login bootstrap
 - `linkedin-content-ops` — posting (not messaging)
 - `linkedin-browser-sidecar/server.js` — `/login` works while the circuit is
