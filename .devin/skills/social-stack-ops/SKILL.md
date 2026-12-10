@@ -45,7 +45,7 @@ services (dev-postgres etc. are intentional — repo-root compose gates them
 behind `profiles: ["dev"]`). Born from the 2026-12-10 incident where
 `docker compose up celery-beat` from the repo root spawned a second beat.
 Run it after any accidental repo-root compose command or compose-healer
-storm. Mirror: `.cursor/skills/social-stack-ops/scripts/`.
+storm.
 
 ## Ports (host)
 
