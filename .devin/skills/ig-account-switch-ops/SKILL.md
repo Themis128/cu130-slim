@@ -181,3 +181,42 @@ manual login the session persists normally and `ig_web_engage.py` acts
 can run. Alternative lane if ADB is healthy: the phone already holds live
 cloudless.gr sessions — prefer transplant/phone acts over fresh web
 logins entirely.
+
+## Phone login drive — ig_phone_login.py (added 2026-12-10)
+
+`scripts/ig_phone_login.py <username> [--dry-run]` closes the SESSION_DEAD
+gap `switch` reports: it types the STORED credential on the phone's IG
+login form (same trust level as `meta_account.py bridge-login`), handles
+passkey/"Was this you?" fallbacks, and NEVER prints the password.
+Credential map: `t_baltzakis` → `INSTAGRAM_PASSWORD_T_BALTZAKIS` →
+`META_ACCOUNT_PASSWORD`; `cloudless.gr` → `INSTAGRAM_PASSWORD` →
+`META_ACCOUNT_PASSWORD`. Exit codes: 0 logged in, 2 preflight, 3 no
+credential, 4 checkpoint/wall (human gate), 5 flow error.
+
+## TOTP + backup-code capture — verified live 2026-12-10
+
+With the phone IG session alive (cloudless.gr active), the Accounts
+Center 2FA surface is fully drivable and yielded BOTH recovery artifacts
+unattended:
+
+- **New authenticator enrolled**: Accounts Center → Password and
+  security → Two-factor authentication → Authentication app → setup page
+  shows a base32 TOTP key → tap `enter code` → generate the 6-digit code
+  from the key (pyotp, ~30s window — generate immediately before typing)
+  → `next`. Meta names it `socialauto-vault-N` and it appears in the
+  methods list. Seed stored as `INSTAGRAM_TOTP_SECRET` via the secret
+  store (the documented goal state — wakes the ig autoheal probe).
+- **Backup codes**: same 2FA page → `backup codes` row → the set is
+  displayed as `NNNN NNNN` pairs → regex-join to 8 digits → store as
+  `META_BACKUP_CODES` JSON via `cred_set.py`. (5 codes this set.)
+
+Gotchas learned: `input keyevent 4` (Back) does NOT leave the TOTP setup
+page — use the on-screen `back`/`close` text nodes via `tap_text`. The
+code field echoes the generated code — clear prefill before typing.
+Chrome may steal focus after `next` — relaunch IG with monkey and
+re-dump; enrollment persists.
+
+Note on scope: this 2FA is Meta Account level (Accounts Center), so the
+seed/codes serve every profile on the account — store under the
+INSTAGRAM_TOTP_SECRET goal key for the ig autoheal, and META_BACKUP_CODES
+per convention.

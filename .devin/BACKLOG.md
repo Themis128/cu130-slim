@@ -7273,3 +7273,11 @@ mounted in this session's server list.
 - Watch-only pass after the #3355 closeout: #3360 (serena session memories) and #3362 (orphaned-branch work: estate-docs, app-review-watch, sidecar-names, wip scripts) both landed via auto-merge on green required checks — no fixes needed from this lane.
 - #3355 verification complete: `__reduce__` fix (#3354) + pickle-roundtrip regression test (#3355) both on master; celery-beat shelve unpickle crash-loop resolved. Serena memory: `celery-beat-pickle-crashloop-2026-12-10`.
 - Zero open PRs across cu130-slim, cloudless.gr, devoptimizer at 10:45Z.
+
+## 2026-12-10 — `t_baltzakis` instagram2 business_login OAuth heal (session note)
+
+- **Healed**: `instagram/t_baltzakis` row `7155c5fd` (login_type=business_login) — was revoked/token-invalid since Dec 9 escalation. Drove the `instagram2` OAuth lane end-to-end on the fb sidecar (:9226): minted authorize URL via `app.core.security.create_access_token({"sub": <user uuid>})` + `/api/v1/auth/oauth/instagram2/authorize?team_id=10024d25-...`, IG session via the **classic password form** (`Use another profile` → `INSTAGRAM_*_T_BALTZAKIS` creds + TOTP from secret store — the account-picker rows route via the reliably-broken FB-OIDC bridge), then the professional-profile conversion wizard (Change → Business card → category → confirm → skip contact info) → FB bounce → re-navigate authorize URL → consent `Allow` → callback `instagram account connected successfully`. `ig_lane_doctor.py report`: status=active, probe token-valid, publish lane OK. TG #ops alerted.
+- Full drive mechanics + click coordinates: serena `instagram2-business-login-lane`.
+- **Still revoked (human gate)**: `whatsapp/Themistoklis Baltzakis` 77f17091 — WABA business verification in progress, not OAuth-fixable.
+- **Known-broken, not revoked**: `cloudless.gr` unified_login row `4f8be548` — publish lane BROKEN (Page has no connected IG, PPA/link step #10 not done); canonical publish lane `42a4fdad` (business_login) is healthy so no user impact.
+- Script-driven retries (`instagram_reauth.py` unified-login lane) stranded on the FB profile 3x — that lane remains flaky; the manual instagram2 drive above is the reliable path.
