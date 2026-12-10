@@ -34,9 +34,8 @@ print(json.dumps([list(r) for r in rows], default=str))
 
 def window_state(phone):
     rows = db(
-        "SELECT max(received_at) FROM messaging_events "
-        "WHERE platform='whatsapp' AND direction='inbound' "
-        "AND sender = :p", {"p": phone})
+        "SELECT max(created_at) FROM whatsapp_messages "
+        "WHERE direction='inbound' AND sender_phone = :p", {"p": phone})
     if not rows or not rows[0] or not rows[0][0]:
         return {"state": "no-inbound-ever", "free": False}
     last = datetime.fromisoformat(str(rows[0][0]).replace("Z", "+00:00"))
