@@ -15,7 +15,7 @@ log "phone=$P"
 
 for round in 1 2 3; do
   log "round $round: firing /login/start"
-  docker exec linkedin-browser-sidecar node -e '
+  docker exec dev-linkedin-browser-sidecar node -e '
     const u=process.env.LINKEDIN_EMAIL,p=process.env.LINKEDIN_PASSWORD;
     fetch("http://127.0.0.1:9225/login/start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:u,password:p,method:"email"})}).then(r=>r.json()).then(j=>console.log(JSON.stringify({stage:j.stage,logged_in:j.logged_in}))).catch(e=>console.log("ERR",e.message))' >> "$LOG" 2>&1 &
   LOGINPID=$!

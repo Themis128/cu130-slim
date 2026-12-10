@@ -64,7 +64,7 @@ def sql(q: str) -> str:
     return sh(PSQL + ["-c", q])
 
 
-SIDECAR = "linkedin-browser-sidecar"
+SIDECAR = "dev-linkedin-browser-sidecar"
 
 
 def sidecar_url() -> str:
@@ -250,7 +250,7 @@ def _diagnose(last_error: str) -> None:
         print("dx: shared browser-novnc bridge was busy — transient, retry")
     elif "redirect loop" in last_error.lower():
         print("dx: transient redirect loop — retried automatically; "
-              "check `docker exec linkedin-browser-sidecar cat /data/rate-limit.json`")
+              "check `docker exec dev-linkedin-browser-sidecar cat /data/rate-limit.json`")
 
 
 if __name__ == "__main__":

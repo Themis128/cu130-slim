@@ -7,7 +7,7 @@ full publish attempt, or when the n8n weekly run reports editor timeouts.
 
 Usage:
   probe_editor.py --target bridge          # browser-novnc :9223 (default, verified)
-  probe_editor.py --target sidecar         # linkedin-browser-sidecar :9225
+  probe_editor.py --target sidecar         # dev-linkedin-browser-sidecar :9225
   probe_editor.py --target sidecar --timeout 300
 """
 
@@ -107,7 +107,7 @@ def probe_sidecar(timeout: int):
             print(f"  [{time.time()-t0:5.0f}s] eval err: {e}")
         time.sleep(5)
     print(f"\nTIMEOUT after {timeout}s — editor never mounted")
-    print("check: docker stats linkedin-browser-sidecar (oom_kill?); "
+    print("check: docker stats dev-linkedin-browser-sidecar (oom_kill?); "
           "headed+Xvfb env; /data/tmp/article-editor-dead-* screenshots")
     return 1
 

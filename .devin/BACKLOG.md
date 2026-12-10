@@ -2605,6 +2605,12 @@ human: GBP video verification — ONLY remaining gate. Google offers no
   business location (GPS-matched): street signs/neighbors + business name
   on card/license/vehicle + management proof (equipment/booking/branded
   vehicle). Phone is STAGED at the record step (progress 27%).
+  Update 2026-12-10: wizard re-driven end-to-end on phone Chrome —
+  address step completed (Greece / Themistoklis Baltzakis / Cloudless /
+  Thermopilon 15, Koropi 19441), method select re-confirmed video-only
+  (Search Console domain property already verified did NOT unlock
+  email/SMS/postcard), parked again at "Start recording" (27%). Owner
+  action unchanged: open that Chrome tab on the phone and film.
   watch: ~/scripts/gbp-verify-watch.sh (cron */6h :37) probes state via
   phone CDP and TG-alerts transitions: under-review / verified / rejected.
   On 'verified': drive Viber "Connect to Google" (account already signed
