@@ -43,9 +43,14 @@ run `chain` + `finish` once the restriction clears and WhatsApp never
 needs the browser OAuth consent again.
 
 Live re-verified 2026-12-10: `probe` works via `facebook/Themistoklis
-Baltzakis` USER token (that row SURVIVED the Dec password rotation —
-only the whatsapp OAuth row's user token died, 190/460); `chain` still
-hits `subcode 2859015` on `POST /system_users`.
+Baltzakis` USER token. CORRECTION to the earlier note: the whatsapp row's
+USER token is ALIVE again — `meta_infra.py audit` shows
+`whatsapp/Themistoklis Baltzakis: type=USER valid=True` and
+meta_bm_probe verified its business_management scope live, so the
+190/460 death was healed (re-minted). Both IG business_login lanes
+probe token-valid; threads rows active to 2027-02. `chain` still hits
+`subcode 2859015` on `POST /system_users` (restriction reproduced
+2026-12-10 ~21:40 EET).
 
 `chain` steps (each skips when already done):
 

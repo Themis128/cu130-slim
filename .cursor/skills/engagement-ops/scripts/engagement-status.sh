@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # engagement pipeline status — candidates, actions, sidecar cooldown
 set -eu
-cd /home/tbaltzakis/cu130-slim 2>/dev/null || cd /mnt/c/Users/tbaltzakis/cu130-slim
+REPO_ROOT=/home/tbaltzakis/cu130-slim
+[ -d "$REPO_ROOT/deploy/socialauto-standalone" ] || REPO_ROOT=/mnt/c/Users/tbaltzakis/cu130-slim
+cd "$REPO_ROOT/deploy/socialauto-standalone"
 docker compose exec -T social-postgres psql -U social_user -d social_automation -t -A -F" | " -c "
 select 'candidates', count(*), count(*) filter (where not scored) || ' unscored' from engagement_candidates
 union all
