@@ -68,7 +68,8 @@ def _safe_json(resp: httpx.Response):
 
 
 def _print(obj) -> None:
-    print(json.dumps(obj, indent=2, ensure_ascii=False, default=str)[:20000])
+    # full JSON to stdout — callers pipe to jq/files; no truncation
+    print(json.dumps(obj, indent=2, ensure_ascii=False, default=str))
 
 
 async def cmd_status() -> None:
