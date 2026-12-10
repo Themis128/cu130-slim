@@ -166,8 +166,21 @@ jobs:
           Final message: one short paragraph — root cause + what you changed
           (or why you changed nothing).
           PROMPT
-          npx -y @google/gemini-cli@0.66.0 -p "$(cat /tmp/gemini-prompt.txt)" --yolo \
-            > /tmp/gemini-response.txt 2>&1 || true
+          # Free-tier quotas are PER-MODEL (verified 2026-12-10): the CLI's
+          # default model exhausts at 20 req/day while gemini-2.5-flash carries
+          # a much larger free allowance. Try models in descending preference;
+          # stop at the first run that doesn't die on quota (429/503).
+          : > /tmp/gemini-response.txt
+          for MODEL in gemini-2.5-flash gemini-2.5-flash-lite gemini-2.0-flash; do
+            echo "--- attempt model: $MODEL ---" >> /tmp/gemini-response.txt
+            npx -y @google/gemini-cli@0.66.0 -p "$(cat /tmp/gemini-prompt.txt)" --yolo \
+              --model "$MODEL" >> /tmp/gemini-response.txt 2>&1 || true
+            if ! grep -qiE "exhausted your daily quota|high demand|TerminalQuotaError|RetryableQuotaError" /tmp/gemini-response.txt; then
+              echo "--- model $MODEL completed without quota failure ---" >> /tmp/gemini-response.txt
+              break
+            fi
+            echo "--- model $MODEL quota-limited, falling back ---" >> /tmp/gemini-response.txt
+          done
           echo "--- gemini output tail ---" >> "$GITHUB_STEP_SUMMARY"
           tail -40 /tmp/gemini-response.txt >> "$GITHUB_STEP_SUMMARY"
 
