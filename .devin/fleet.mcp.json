@@ -1,0 +1,304 @@
+{
+ "mcpServers": {
+  "playwright": {
+   "transport": "stdio",
+   "command": "docker",
+   "args": [
+    "run",
+    "-i",
+    "--rm",
+    "--init",
+    "--health-cmd",
+    "node -e 'process.exit(require(\"fs\").readdirSync(\"/proc\").some(d=>/^\\d+$/.test(d)&&require(\"fs\").readFileSync(\"/proc/\"+d+\"/cmdline\",\"utf8\").includes(\"cli.js\"))?0:1)'",
+    "--health-interval",
+    "30s",
+    "--health-timeout",
+    "10s",
+    "--health-retries",
+    "3",
+    "--label",
+    "com.cloudless.managed-by=mcp",
+    "--label",
+    "com.cloudless.mcp-server=playwright",
+    "--network",
+    "host",
+    "--shm-size=2g",
+    "-v",
+    "/home/tbaltzakis/cu130-slim:/workspace",
+    "-v",
+    "/home/tbaltzakis/cu130-slim/.playwright-data:/home/pwuser/.playwright-data",
+    "-w",
+    "/workspace",
+    "--cpus",
+    "2",
+    "--memory",
+    "2g",
+    "mcr.microsoft.com/playwright/mcp:v0.0.82",
+    "--config",
+    "/workspace/.playwright-data/pw-mcp-config.json",
+    "--user-data-dir",
+    "/home/pwuser/.playwright-data/profile",
+    "--browser",
+    "chromium",
+    "--init-script",
+    "/workspace/.playwright-data/init-script.js",
+    "--ignore-https-errors",
+    "--timeout-action",
+    "15000",
+    "--timeout-navigation",
+    "120000",
+    "--timeout-settle",
+    "1500"
+   ]
+  },
+  "dmr": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/docker-model-runner/scripts/dmr-mcp-server.py"
+   ]
+  },
+  "socialauto": {
+   "transport": "stdio",
+   "command": "docker",
+   "args": [
+    "exec",
+    "-i",
+    "-e",
+    "SOCIALAUTO_URL=http://social-api:8000",
+    "social-api",
+    "python3",
+    "-m",
+    "app.mcp.server"
+   ]
+  },
+  "tiktok-console": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.cursor/skills/tiktok-console-ops/scripts/tiktok-console-mcp-server.py"
+   ],
+   "env": {
+    "CU130_ROOT": "/home/tbaltzakis/cu130-slim"
+   }
+  },
+  "n8n": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/n8n-cloudless/scripts/n8n-mcp-server.py"
+   ]
+  },
+  "platform": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/social-stack-ops/scripts/platform-mcp-server.py"
+   ],
+   "env": {
+    "CU130_ROOT": "/home/tbaltzakis/cu130-slim"
+   }
+  },
+  "ops-plane": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/ops-control-plane-ops/scripts/ops-plane-mcp-server.py"
+   ]
+  },
+  "linkedin": {
+   "url": "http://127.0.0.1:9227/mcp",
+   "transportType": "http"
+  },
+  "airbyte": {
+   "url": "http://127.0.0.1:9228/mcp",
+   "transportType": "http"
+  },
+  "nextcloud": {
+   "url": "http://127.0.0.1:9231/mcp",
+   "transportType": "http"
+  },
+  "cloudflare-docs": {
+   "transport": "stdio",
+   "command": "/home/tbaltzakis/.local/bin/node",
+   "args": [
+    "/mnt/c/Users/tbaltzakis/.local/lib/mcp-remote/node_modules/mcp-remote/dist/proxy.js",
+    "https://docs.mcp.cloudflare.com/mcp",
+    "3121",
+    "--host",
+    "localhost",
+    "--callback-path",
+    "/callback"
+   ]
+  },
+  "cloudflare": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/cloudflare-ops/cloudflare-token-ops/scripts/cf-mcp-server.py"
+   ]
+  },
+  "cloudflare-api": {
+   "transport": "stdio",
+   "command": "/home/tbaltzakis/.local/bin/node",
+   "args": [
+    "/mnt/c/Users/tbaltzakis/.local/lib/mcp-remote/node_modules/mcp-remote/dist/proxy.js",
+    "https://mcp.cloudflare.com/mcp",
+    "3120",
+    "--host",
+    "localhost",
+    "--callback-path",
+    "/callback"
+   ]
+  },
+  "slack": {
+   "transport": "stdio",
+   "command": "bash",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/mcp-ops/scripts/slack-mcp-remote.sh",
+    "socialauto"
+   ]
+  },
+  "slack-cloudless": {
+   "transport": "stdio",
+   "command": "bash",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/mcp-ops/scripts/slack-mcp-remote.sh",
+    "cloudless"
+   ]
+  },
+  "metabase": {
+   "transport": "stdio",
+   "command": "bash",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/metabase-ops/scripts/metabase-mcp.sh"
+   ]
+  },
+  "polar": {
+   "transport": "stdio",
+   "command": "bash",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/polar-ops/scripts/polar-mcp.sh"
+   ],
+   "env": {
+    "HTTPS_PROXY": "socks5h://127.0.0.1:1080",
+    "ALL_PROXY": "socks5h://127.0.0.1:1080"
+   }
+  },
+  "deepwiki": {
+   "url": "https://mcp.deepwiki.com/mcp",
+   "transportType": "http"
+  },
+  "google-photos": {
+   "transport": "stdio",
+   "command": "npx",
+   "args": [
+    "-y",
+    "-p",
+    "@thenavidm/google-photos-mcp-cli",
+    "google-photos-mcp"
+   ],
+   "env": {
+    "GOOGLE_PHOTOS_CLIENT_ID": "${GOOGLE_PHOTOS_CLIENT_ID}",
+    "GOOGLE_PHOTOS_CLIENT_SECRET": "${GOOGLE_PHOTOS_CLIENT_SECRET}",
+    "GOOGLE_PHOTOS_REFRESH_TOKEN": "${GOOGLE_PHOTOS_REFRESH_TOKEN}"
+   }
+  },
+  "phone": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/phone-access/scripts/phone-mcp-server.py"
+   ]
+  },
+  "linkedin-ads": {
+   "transport": "stdio",
+   "command": "uvx",
+   "args": [
+    "linkedin-ads-mcp"
+   ],
+   "env": {
+    "LINKEDIN_ACCESS_TOKEN": "${LINKEDIN_ACCESS_TOKEN}",
+    "LINKEDIN_API_VERSION": "202511"
+   }
+  },
+  "ntfy": {
+   "transport": "stdio",
+   "command": "python3",
+   "args": [
+    "/home/tbaltzakis/cu130-slim/.devin/skills/ntfy-ops/scripts/ntfy-mcp-server.py"
+   ]
+  },
+  "infrastructure": {
+   "transport": "stdio",
+   "command": "/home/tbaltzakis/.local/share/infrastructure-mcp/infrastructure-mcp",
+   "args": [
+    "-inventory",
+    "/home/tbaltzakis/.local/share/infrastructure-mcp/inventory.yaml"
+   ]
+  },
+  "kubernetes": {
+   "transport": "stdio",
+   "command": "/home/tbaltzakis/.local/share/k8s-mcp/kubernetes-mcp-server"
+  },
+  "docker-engine": {
+   "transport": "stdio",
+   "command": "uvx",
+   "args": [
+    "--from",
+    "mcp-server-docker-dboeckli==0.14.0",
+    "mcp-server-docker"
+   ],
+   "env": {
+    "DOCKER_HOST": "unix:///var/run/docker.sock"
+   }
+  },
+  "chrome-devtools": {
+   "transport": "stdio",
+   "command": "npx",
+   "args": [
+    "-y",
+    "chrome-devtools-mcp@1.15.0",
+    "--browser-url",
+    "http://100.83.120.93:9229"
+   ]
+  },
+  "windows-desktop": {
+   "transport": "stdio",
+   "command": "/mnt/c/Program Files/Python312/pythonw.exe",
+   "args": [
+    "C:\\Users\\tbaltzakis\\devin-scripts\\mcp-hide.pyw",
+    "C:\\Users\\tbaltzakis\\.local\\bin\\uvx.exe",
+    "windows-mcp",
+    "serve",
+    "--transport",
+    "stdio"
+   ]
+  },
+  "trivy": {
+   "transport": "stdio",
+   "command": "docker",
+   "args": [
+    "run",
+    "-i",
+    "--rm",
+    "--init",
+    "--label",
+    "com.cloudless.managed-by=mcp",
+    "--label",
+    "com.cloudless.mcp-server=trivy",
+    "--entrypoint",
+    "sh",
+    "-v",
+    "/var/run/docker.sock:/var/run/docker.sock",
+    "-v",
+    "trivy-cache:/root/.cache/trivy",
+    "-v",
+    "trivy-plugins:/root/.trivy/plugins",
+    "aquasec/trivy:latest",
+    "-c",
+    "trivy plugin install mcp >/dev/null 2>&1 || true; exec trivy mcp --transport stdio"
+   ]
+  }
+ }
+}
