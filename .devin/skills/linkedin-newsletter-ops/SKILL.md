@@ -141,7 +141,7 @@ status in `~/logs/newsletter_autopilot.status.json`. Launch:
 container only matches the repo after a manual `docker cp` + restart
 (hot-copy). A `docker compose up --force-recreate` or image pull silently
 reverts to the baked copy — re-verify
-`docker exec linkedin-browser-sidecar sha256sum /app/server.js` against the
+`docker exec dev-linkedin-browser-sidecar sha256sum /app/server.js` against the
 checkout after any recreate, and land sidecar fixes on master so the next
 image build carries them.
 

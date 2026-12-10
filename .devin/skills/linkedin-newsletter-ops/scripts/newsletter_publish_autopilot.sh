@@ -64,7 +64,7 @@ sidecar_health() {
 import urllib.request, json
 try:
     h = json.loads(urllib.request.urlopen(
-        'http://linkedin-browser-sidecar:9225/health', timeout=15).read())
+        'http://dev-linkedin-browser-sidecar:9225/health', timeout=15).read())
     print(json.dumps({k: h.get(k) for k in
         ('has_session','browser_connected','page_ok','rate_limited')}))
 except Exception as e:
@@ -77,7 +77,7 @@ warm_sidecar() {
 import urllib.request, json, time
 def post(p, d=None, t=90):
     req = urllib.request.Request(
-        'http://linkedin-browser-sidecar:9225' + p,
+        'http://dev-linkedin-browser-sidecar:9225' + p,
         data=json.dumps(d or {}).encode(),
         headers={'Content-Type': 'application/json'}, method='POST')
     return urllib.request.urlopen(req, timeout=t).read()
@@ -89,7 +89,7 @@ for _ in range(15):
     time.sleep(8)
     try:
         h = json.loads(urllib.request.urlopen(
-            'http://linkedin-browser-sidecar:9225/health', timeout=15).read())
+            'http://dev-linkedin-browser-sidecar:9225/health', timeout=15).read())
         if h.get('page_ok'):
             break
     except Exception:
@@ -112,7 +112,7 @@ while [[ $(date +%s) -lt $DEADLINE ]]; do
     continue
   fi
 
-  for c in social-api linkedin-browser-sidecar; do
+  for c in social-api dev-linkedin-browser-sidecar; do
     docker ps --format '{{.Names}}' | grep -qx "$c" || {
       log "[$ATTEMPT] $c not running — waiting for watchdog/recovery"
       status "container-missing" "$c"

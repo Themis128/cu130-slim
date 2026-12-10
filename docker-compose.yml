@@ -2171,6 +2171,11 @@ services:
       # click at http://localhost:6090/vnc.html?autoconnect=1&resize=scale
       # replaces the injection surgery of the 2026-12-09 relogin.
       - "127.0.0.1:6090:6080"
+      # Host-published REST port — host tooling (newsletter_*.py,
+      # session probes) targets 127.0.0.1:9225. This dev-profile copy is
+      # the canonical sidecar on this host (2026-12-10 split-brain fix:
+      # the standalone twin was stopped; do not run both).
+      - "127.0.0.1:9225:9225"
     depends_on:
       - warp-proxy
     healthcheck:
