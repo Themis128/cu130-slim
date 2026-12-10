@@ -253,10 +253,11 @@ def main():
         if a.startswith("--codes-file="):
             OUT = a.split("=", 1)[1]
     dev = D.pick_device()
-    st = D.preflight(dev)
-    if st is False:
-        print("PREFLIGHT FAIL"); return 2
-    ensure_ig(dev)
+    ensure_ig(dev)  # launch first — preflight() itself requires IG in focus
+    ok, why = D.preflight(dev)  # returns (ok, reason) tuple — never bare False (2026-12-10)
+    if not ok:
+        print("PREFLIGHT FAIL:", why)
+        return 2
     acc = active_account(dev)
     print("active account probe:", acc[:120])
     if "cloudless" not in acc.lower():
