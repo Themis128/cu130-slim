@@ -72,6 +72,21 @@ then re-captures rotated cookies. A single manual login + `--capture`
 therefore self-heals indefinitely; the credential-login fallback only
 matters if the pair itself is revoked.
 
+**2026-12-10 status:** portal session dead again — `member_dp_probe`
+loggedIn=False, sidecar lane circuit-open, `li_session_heal heal`
+rejected stored cookies then hit a Cloudflare challenge on credential
+login → human login needed (P2 TG sent). Jar audit: 589 cookies incl.
+`bcookie`/`bscookie`/`lidc` but **no `li_rm`** — LinkedIn no longer mints
+it (consistent with the 2026-11-20 finding in `li_session_heal.py`'s
+header: three live attempts produced none). External corroboration
+(Aug-2026): third-party scraper research + a Puppeteer spike confirmed
+the `li_rm`+`bcookie` → fresh `li_at` mint on `/feed/` loads *when the
+pair exists* — the mechanic is real, LinkedIn just stopped issuing
+`li_rm`. Durable path unchanged: one manual login on :9229 (tick
+"Keep me signed in") → `li_session_heal.py capture`; the remembered-
+account + long-lived `bcookie` state then supports password-only
+re-login without captcha on the trusted profile.
+
 **2026-11-12 status:** the account is under a LinkedIn restriction —
 sidecar reports circuit open until 2026-11-13 (`linkedin_account_
 restriction_2026-11-12`), stored cookies are rejected, and /login sits
@@ -200,13 +215,61 @@ submit is the bare "Submit" button (NOT the header "Submit search").
   `778ys0q6bnh5ly`): product went DENIED after the earlier form
   submission — re-appealed 2026-11-28 → `CAS-12515304-X1Z3J8`.
 
-## Member DP request — full flow already exists
+### Matched Audiences — official access model (verified 2026-12-10)
 
-`linkedin-devapp-ops/scripts/li_devapp_ops.py request 265077368 "<heading>"`
-runs the complete modal session: Request access → business-email verify →
-6-digit code via `mail-code-fetch/fetch-code.py` → confirm → ToS → Request
-access. Headings on 265077368: Member DP (Member) / Member DP (3rd Party).
-Needs the :9229 portal session — armed, fires post-cooldown.
+- Private program, separate from Advertising API — access to Advertising
+  API is a *mandatory prerequisite* but does not grant `rw_dmp_segments`.
+- "Access denied" on the products page is the expected state while the
+  appeal case is open — the live lane is the dsapi case, not the portal
+  button. Do not re-file duplicates; check case status first.
+- Review criteria (Microsoft Learn): verified business email (personal
+  emails rejected), verified organization + website/domain, app verified
+  by a super admin of the associated LinkedIn Page, approved use case,
+  no LinkedIn/Microsoft names or logos in the app. Any prereq failure =
+  rejection.
+
+## Member DP request — BLOCKED on existing apps, dedicated-app path (2026-12-10)
+
+Verified live + official docs: clicking "Request access" for Member Data
+Portability (Member) on app 265077368 returns a hard modal — *"you have not
+chosen the dedicated Company page for the DMA Member API product... A new
+developer application can be created to request this product."* Same for
+(Member) on any app associated with the cloudless.gr page. The existing-app
+request flow is a dead end; do NOT keep retrying `request` on 265077368.
+
+Official requirement (Microsoft Learn + LinkedIn Help a548360): the app
+must be associated with LinkedIn's dedicated default page —
+**"Member Data Portability (Member) Default Company"** — NOT a self-created
+page and NOT cloudless.gr. Do not create a new LinkedIn Company Page for
+this. Member's LinkedIn profile location must be EU/EEA/CH (owner is in
+Greece — OK). Access is granted immediately after accepting the product
+ToS — no review queue.
+
+Runbook (needs a live portal session — :9229 CDP for `li_devapp_ops.py`,
+or port the flow to the :9225 sidecar HTTP lane if :9229 stays captcha'd):
+
+```bash
+# 1. create the dedicated app on the DMA default page
+LI_COMPANY="Member Data Portability (Member) Default Company" \
+LI_COMPANY_MATCH="Portability" \
+python3 ../linkedin-devapp-ops/scripts/li_devapp_ops.py create cloudless-dma-member
+#    → note the new app id from the redirect URL
+
+# 2. verify the page association if the Settings tab shows Verify
+python3 ../linkedin-devapp-ops/scripts/li_devapp_ops.py verify-company <app_id>
+
+# 3. request the product — email verify + ToS in one modal session
+python3 ../linkedin-devapp-ops/scripts/li_devapp_ops.py request <app_id> "Member Data Portability API (Member)"
+
+# 4. mint a token: Developer Portal → Docs and tools → OAuth Token Tools,
+#    scope r_dma_portability_self_serve, then POST /rest/memberAuthorizations {}
+#    to start changelog archiving. Tokens last 60 days.
+```
+
+`li_devapp_ops.py create` now honors `LI_COMPANY`/`LI_COMPANY_MATCH` env
+overrides (default unchanged: cloudless.gr). For the 3rd-Party variant the
+docs describe a separate default page — same flow, different page name;
+confirm the exact page label in the typeahead before submitting.
 
 ## Rules
 
