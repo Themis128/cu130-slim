@@ -972,7 +972,7 @@ volumes:
     name: cu130-slim_instagram_sessions
   postgres_data:
     external: true
-    name: cu130-slim_postgres_data
+    name: cu130-slim_postgres_data_v3
   agw-conf:
     external: true
   agw-upstream:
