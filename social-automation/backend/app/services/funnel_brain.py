@@ -687,15 +687,13 @@ def decide(snap: FunnelSnapshot) -> list[BrainDecision]:
                         f"{q['linkedin_only'].persons} leads wait — check send_profile_invites "
                         "beat delivery, the LinkedIn sidecar session, and the daily invite budget."
                     ),
-                    target_ids=q["linkedin_only"].sample_ids[:20],
                     target_count=q["linkedin_only"].persons,
                     priority=70,
                     reason=(
                         f"{q['linkedin_only'].persons} LinkedIn-only leads (oldest "
                         f"{q['linkedin_only'].oldest_waiting_days:.0f}d) and zero lane stamps in 7d"
                     ),
-                    reversible=True,
-                    requires_approval=True,
+                    reversible=False,
                 )
             )
 

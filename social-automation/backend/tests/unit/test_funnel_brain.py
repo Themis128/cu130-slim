@@ -81,7 +81,9 @@ class TestOrdering:
         snap = _snap({"linkedin_only": _cohort("linkedin_only", 40)})
         out = decide(snap)
         li = next(d for d in out if d.cohort == "linkedin_only")
-        assert li.kind == "escalate" and li.requires_approval is True
+        # escalate, not human_gate: the incident IS the action — the
+        # ops-agent RCA loop picks it up, nothing waits on the approval lane.
+        assert li.kind == "escalate" and li.requires_approval is False
         assert "invite lane" in li.instruction
 
     def test_nurture_wave_is_reversible_no_approval(self):
@@ -209,10 +211,10 @@ class TestMeasureLearn:
 class TestDecisionShape:
     def test_sample_ids_capped_upstream(self):
         # SAMPLE_CAP enforcement lives in collect(); decide must carry ids through
-        snap = _snap({"linkedin_only": _cohort("linkedin_only", 3, sample_ids=["a", "b", "c"])})
+        snap = _snap({"nurture_due": _cohort("nurture_due", 3, sample_ids=["a", "b", "c"])})
         out = decide(snap)
-        li = next(d for d in out if d.cohort == "linkedin_only")
-        assert li.target_ids == ["a", "b", "c"]
+        wave = next(d for d in out if d.cohort == "nurture_due")
+        assert wave.target_ids == ["a", "b", "c"]
 
     def test_brain_decision_defaults(self):
         d = BrainDecision(kind="no_op")
