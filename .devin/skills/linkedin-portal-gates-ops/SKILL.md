@@ -72,6 +72,21 @@ then re-captures rotated cookies. A single manual login + `--capture`
 therefore self-heals indefinitely; the credential-login fallback only
 matters if the pair itself is revoked.
 
+**2026-12-10 status:** portal session dead again — `member_dp_probe`
+loggedIn=False, sidecar lane circuit-open, `li_session_heal heal`
+rejected stored cookies then hit a Cloudflare challenge on credential
+login → human login needed (P2 TG sent). Jar audit: 589 cookies incl.
+`bcookie`/`bscookie`/`lidc` but **no `li_rm`** — LinkedIn no longer mints
+it (consistent with the 2026-11-20 finding in `li_session_heal.py`'s
+header: three live attempts produced none). External corroboration
+(Aug-2026): third-party scraper research + a Puppeteer spike confirmed
+the `li_rm`+`bcookie` → fresh `li_at` mint on `/feed/` loads *when the
+pair exists* — the mechanic is real, LinkedIn just stopped issuing
+`li_rm`. Durable path unchanged: one manual login on :9229 (tick
+"Keep me signed in") → `li_session_heal.py capture`; the remembered-
+account + long-lived `bcookie` state then supports password-only
+re-login without captcha on the trusted profile.
+
 **2026-11-12 status:** the account is under a LinkedIn restriction —
 sidecar reports circuit open until 2026-11-13 (`linkedin_account_
 restriction_2026-11-12`), stored cookies are rejected, and /login sits

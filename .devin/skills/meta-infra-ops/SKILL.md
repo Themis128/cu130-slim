@@ -29,7 +29,23 @@ rc3 keeps the schedule quiet and self-recovering.
 python /app/scripts/meta_infra.py probe   # sysusers, WABA status, ad accounts
 python /app/scripts/meta_infra.py audit   # debug_token every active row + live IG probe
 python /app/scripts/meta_infra.py chain   # full provisioning, idempotent
+python /app/scripts/meta_infra.py finish  # install staged system token -> whatsapp row
 ```
+
+`finish` (added 2026-12-10): after `chain` mints the non-expiring system
+token it stages it at container `/tmp/.su_tok` (0600, never printed).
+`finish` probes it live against `/{phone_number_id}`, writes it as the
+whatsapp `social_accounts.access_token_enc` + `meta_data.token_kind=
+"system_user"`, then host-side `wa_token_sync.py` syncs
+`WHATSAPP_ACCESS_TOKEN` into both `.env` files. This is the durable fix
+for the recurring 60-day user-token death on Meta password changes —
+run `chain` + `finish` once the restriction clears and WhatsApp never
+needs the browser OAuth consent again.
+
+Live re-verified 2026-12-10: `probe` works via `facebook/Themistoklis
+Baltzakis` USER token (that row SURVIVED the Dec password rotation —
+only the whatsapp OAuth row's user token died, 190/460); `chain` still
+hits `subcode 2859015` on `POST /system_users`.
 
 `chain` steps (each skips when already done):
 
