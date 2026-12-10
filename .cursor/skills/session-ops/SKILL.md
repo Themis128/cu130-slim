@@ -173,6 +173,16 @@ green.
   sessions**; `li_at` is fingerprint/IP-bound and concurrent use from a
   second IP triggers revocation. The `/session` cookies lane exists for
   OTHER platforms, not LinkedIn.
+- **One-shot diagnostic**: `scripts/li_session_status.sh` — read-only
+  (health + rate-limit.json + container + watcher ps + log tails), safe
+  to run any time. It deliberately never calls `/session` or `/login/*`:
+  a logged-out navigate re-arms the 1h circuit. For the decisive
+  logged_in probe, wait for `rate_limited=false` + `browser_connected=
+  true` + 10min quiet, then ONE `/session` call (the verify2 pattern).
+- **Watchers must be setsid-detached**: `li-session-verify2.sh` died with
+  its parent agent session before firing its probe (log showed only the
+  start line). Always launch long waits via `setsid nohup … &` so they
+  survive session teardown.
 
 ### Related
 
