@@ -47,14 +47,13 @@ def submit() -> int:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         out = subprocess.run(
             ["docker", "exec", "social-api", "python", "-c", """
-import json, urllib.request
+import json, urllib.request, urllib.error
 BRIDGE = "http://browser-novnc-adhoc:9224"
 def call(path, data=None):
     r = urllib.request.Request(BRIDGE + path,
         data=json.dumps(data).encode() if data else None,
         headers={"Content-Type": "application/json", "X-Platform": "viber"},
         method="POST" if data else "GET")
-    import urllib.error
     try:
         with urllib.request.urlopen(r, timeout=30) as f:
             return json.loads(f.read())

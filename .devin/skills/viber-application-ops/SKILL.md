@@ -29,11 +29,23 @@ description: >
 1. `viber_apply.py prepare` — writes the application package (business
    identity cloudless.gr, use case, volume estimate, contacts) to
    `/tmp/viber_application.md` — review/edit before submitting.
-2. `viber_apply.py submit` — drives the inquiry to Rakuten Viber's team
-   through the adhoc browser lane (help.viber.com is Zendesk —
-   /hc/en-us/requests/new) or falls back to a prepared email through the
-   SocialAuto pipeline. Never fabricates business facts; the package is
-   the source.
+2. `viber_apply.py submit` — drives the inquiry to Rakuten Viber's team.
+   VERIFIED WORKING LANE (2026-12-10): `forbusiness.viber.com/en` → "Talk to
+   us" anchor `#form_f2068195-…` opens a HubSpot multi-step modal —
+   do NOT use help.viber.com Zendesk (anonymous /requests/new redirects to
+   the help home = sign-in wall). Drive on the adhoc bridge
+   (`browser-novnc-adhoc:9224`, `/session/evaluate`): pick business size
+   (hsfc combobox — click input then `li[role=option]`, NOT free text),
+   goal radio ("I want to communicate with my customers" for chatbot),
+   then the details step (firstname/lastname/email/jobtitle/company +
+   targeting-country checkboxes; office location is a preset dropdown),
+   Submit → "Form is submitting" → verify modal closes. reCAPTCHA is
+   invisible and can wedge the submit — re-check after ~45s. NOTE: the
+   form has NO free-text message field — the package details ride in a
+   follow-up reply when Rakuten answers (watch lane). Bridge is shared:
+   pre-flight with retries on 409, and never assume the submit landed —
+   confirm via mailbox watch. Never fabricates business facts; the
+   package is the source.
 3. `viber_apply.py watch` — mailbox poll for replies from viber.com /
    rakuten domains; on hit, extracts the commercial terms and alerts
    Telegram #ops with the exact decision the owner must make.
