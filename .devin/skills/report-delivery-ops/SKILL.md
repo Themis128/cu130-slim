@@ -39,6 +39,7 @@ deduped per spec per day, 14-day prune).
 ## Usage
 
 ```bash
+python3 .devin/skills/report-delivery-ops/scripts/nbreport_status.py                 # Redis nbreport:* truth per notebook
 python3 .devin/skills/report-delivery-ops/scripts/report_delivery_watch.py --status   # table only
 python3 .devin/skills/report-delivery-ops/scripts/report_delivery_watch.py           # check + resend + alert
 python3 .devin/skills/report-delivery-ops/scripts/report_delivery_watch.py --resend   # force resend pass
@@ -74,6 +75,11 @@ morning batch, midday stragglers, and an evening final pass.
 - Stale `nbreport:running:<nb>:<day>` Redis keys wedge re-runs after a
   worker death — PR #2039 added owner/liveness steal; verify the lock
   before clearing manually (`nbreport:done:*` marks delivered).
+- `nbreport_status.py` reads the Redis dedupe keys directly — the fastest
+  "did the report pipeline even run" check. No keys at all = beat/worker
+  never dispatched (check celery-beat first); `running` with no `done`/`sent`
+  >30min = wedged kernel. Complements the IMAP check: Redis proves the task
+  ran, IMAP proves the email landed.
 - **Dedupe fail-closed + bounded self-heal** (PR #2362): when the Redis
   dedupe lock is unavailable, `send=True` report tasks skip delivery
   (a duplicate email is worse than a missed one) AND re-queue themselves

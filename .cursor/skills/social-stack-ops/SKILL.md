@@ -28,6 +28,16 @@ vestigial and `compose exec social-api` there errors "not running" while
 the container is healthy). Details in repo AGENTS.md "Compose project
 topology".
 
+**Audit tool**: `scripts/compose_topology_audit.py` — FAILs when a critical
+runtime service (celery-beat, social-api, social-worker-*, n8n,
+n8n-task-runner) runs outside `socialauto-standalone` or duplicates across
+projects (double dispatch); WARNs on dev-profile duplicates of passive
+services (dev-postgres etc. are intentional — repo-root compose gates them
+behind `profiles: ["dev"]`). Born from the 2026-12-10 incident where
+`docker compose up celery-beat` from the repo root spawned a second beat.
+Run it after any accidental repo-root compose command or compose-healer
+storm.
+
 ## Ports (host)
 
 | Service | Port |
