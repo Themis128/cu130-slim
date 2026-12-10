@@ -121,11 +121,26 @@ def submit_form() -> dict:
     return click_text(r"^(submit|verify|confirm|continue|next|done|save)$")
 
 
+def _fb_logged_in() -> bool:
+    r = (m.cdp_eval(
+        "({u:location.href,pw:!!document.querySelector("
+        "'input[type=\"password\"]')})").get("result") or {})
+    return not r.get("pw") and "login" not in str(r.get("u", ""))
+
+
 def walk() -> int:
     bid = m.env_val("META_BM_ID", "1558125105019725")
-    print("cookie-seed:", m.seed_fb_cookies())
     m.cdp_navigate("https://www.facebook.com/")
     time.sleep(5)
+    # Seed ONLY on a login wall — FB_COOKIES_JSON is a static .env mirror
+    # and blindly injecting it over a live browser session logs it out
+    # (stale c_user/xs clobber the fresher browser cookies).
+    if not _fb_logged_in():
+        print("cookie-seed:", m.seed_fb_cookies())
+        m.cdp_navigate("https://www.facebook.com/")
+        time.sleep(5)
+    else:
+        print("session already live — skipping cookie seed")
     m.cdp_navigate(m.BSH)
     time.sleep(8)
     state = m.cdp_eval("({u: location.href})")
