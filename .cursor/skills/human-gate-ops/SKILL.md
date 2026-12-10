@@ -18,6 +18,7 @@ each gate has a lane-check (is its session/credential live?), a driver
 | `fb-reset` | **unattended** — request reset on sidecar, self-read code off dovecot IMAP, set new password, `k8s_secret_sync push` | full forgot-password chain |
 | `linkedin-sidecar` | `LINKEDIN_USERNAME` + `LINKEDIN_PASSWORD` | POST /login/start two-phase: `done`→clears rate-limit, `enter_code`→auto-fetches PIN + /login/verify, `device_approval`→arms phone-ADB watcher + prints the one human tap needed (verified 2026-12-10 — this flagged login has NO "verify another way" escape; SMS/email methods both park on device_approval) |
 | `x-oauth` / `tiktok-oauth` | bridge session + admin token | mint authorize URL → bridge navigate → callback |
+| `x-session` | **unattended** — `x_session_sync.py`: `status` (bridge/store/container-env drift), `sync` (bridge jar → tweety probe → SecretStore → ALL `.env` mirrors incl. the Windows checkout → fleet recreate via pinned `docker.exe compose --env-file`), `converge` (SecretStore → `.env` → fleet; use when a sibling agent minted the newest session). Recreate honors `.deploy.lock`, sweeps hash-orphans first. `--no-propagate` = store/.env only |
 | `wa-verify` | whatsapp bridge session | wa_verify_daemon retries hourly |
 | `totp` | manual | `totp-ops/scripts/totp_setup.py` |
 | `meta-submit` | manual | `meta_app_review_draft.py` prints paste text |
