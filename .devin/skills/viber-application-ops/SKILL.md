@@ -29,11 +29,13 @@ description: >
 1. `viber_apply.py prepare` — writes the application package (business
    identity cloudless.gr, use case, volume estimate, contacts) to
    `/tmp/viber_application.md` — review/edit before submitting.
-2. `viber_apply.py submit` — drives the inquiry to Rakuten Viber's team
-   through the adhoc browser lane (help.viber.com is Zendesk —
-   /hc/en-us/requests/new) or falls back to a prepared email through the
-   SocialAuto pipeline. Never fabricates business facts; the package is
-   the source.
+2. `viber_apply.py submit` — emails the inquiry to the Rakuten Viber
+   team at **cecile.tizon@viber.com** through the omv-ha mail lane
+   (verified 2026-12-10 via respond.io's Viber docs — that is the
+   documented direct-application address). The help.viber.com Zendesk
+   form is consumer support — wrong lane, do not use. Never fabricates
+   business facts; the package is the source. First submission sent
+   2026-12-10; state in `~/.local/state/viber-application/state.json`.
 3. `viber_apply.py watch` — mailbox poll for replies from viber.com /
    rakuten domains; on hit, extracts the commercial terms and alerts
    Telegram #ops with the exact decision the owner must make.

@@ -39,38 +39,46 @@ def prepare() -> int:
     return 0
 
 
+def _save_state(**kw):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    st = _state()
+    st.update(kw)
+    json.dump(st, open(STATE, "w"), indent=1)
+
+
 def submit() -> int:
+    """Submit the application inquiry. Canonical channel (verified
+    2026-12-10 via respond.io Viber docs): direct email to the Rakuten
+    Viber team at cecile.tizon@viber.com through the omv-ha mail lane.
+    The Zendesk help-center form is consumer support — wrong lane."""
     if not os.path.exists(PKG_PATH):
         prepare()
-    # lane 1: zendesk request form on the adhoc browser bridge
-    try:
-        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-        out = subprocess.run(
-            ["docker", "exec", "social-api", "python", "-c", """
-import json, urllib.request
-BRIDGE = "http://browser-novnc-adhoc:9224"
-def call(path, data=None):
-    r = urllib.request.Request(BRIDGE + path,
-        data=json.dumps(data).encode() if data else None,
-        headers={"Content-Type": "application/json", "X-Platform": "viber"},
-        method="POST" if data else "GET")
-    import urllib.error
-    try:
-        with urllib.request.urlopen(r, timeout=30) as f:
-            return json.loads(f.read())
-    except urllib.error.HTTPError as e:
-        return {"error": e.code}
-    except Exception as e:
-        return {"error": str(e)[:100]}
-print(str(call("/session/navigate", {"url": "https://help.viber.com/hc/en-us/requests/new"}))[:200])
-"""], capture_output=True, text=True, timeout=60)
-        print("zendesk probe:", (out.stdout + out.stderr).strip()[:300])
-    except Exception as e:
-        print("zendesk lane failed:", str(e)[:120])
-    print("NOTE: form-fill requires the requester identity; if the Zendesk")
-    print("form demands login, fall back to the email lane — the package")
-    print("text is ready in", PKG_PATH)
-    return 0
+    body_file = "/tmp/viber_inquiry.txt"
+    body = open(body_file).read() if os.path.exists(body_file) else open(PKG_PATH).read()
+    send_mail = os.path.expanduser(
+        "~/cu130-slim/.devin/skills/omv-ha-mail/scripts/send-mail.py")
+    env = dict(os.environ)
+    if "MAILBOX_PASSWORD" not in env:
+        for line in open(os.path.expanduser("~/cu130-slim/.env")):
+            if line.startswith("SMTP_PASSWORD="):
+                env["MAILBOX_PASSWORD"] = line.split("=", 1)[1].strip().strip('"').strip("'")
+                break
+    p = subprocess.run(
+        ["python3", send_mail, "--to", "cecile.tizon@viber.com",
+         "--subject", "Viber chatbot application — cloudless.gr",
+         "--body-file", body_file if os.path.exists(body_file) else PKG_PATH],
+        capture_output=True, text=True, timeout=120, env=env)
+    out = (p.stdout + p.stderr).strip()
+    print(out[-400:])
+    if "SUCCESS" in out:
+        _save_state(submitted=True, channel="email",
+                    to="cecile.tizon@viber.com",
+                    subject="Viber chatbot application — cloudless.gr",
+                    at=time.time())
+        print("submitted — `viber_apply.py watch` polls for the reply")
+        return 0
+    print("send failed — package still at", PKG_PATH)
+    return 1
 
 
 def _state() -> dict:
