@@ -94,3 +94,11 @@ remaining human action at any physical step (ID upload, passkey, card).
 Full step transcript → `~/.local/state/meta-verify-walk.jsonl`.
 Requires live FB session in debug Chrome (FB_COOKIES_JSON seed) — if it
 lands on a login wall, run the fb_reauth lane first.
+
+## ID-upload completion — `meta_id_upload.py`
+When meta_verify_drive.py stops at an upload-id step, this injects the
+document via CDP `DOM.setFileInputFiles` (no OS dialog) and submits.
+`--id-file <path>` (must live OUTSIDE the repo — script refuses repo
+paths), `--walk-first` runs the wizard walker first. The ID document
+itself is the only physical input; once the owner drops a scan on disk
+the upload is fully automated. Never logs/copies the file.

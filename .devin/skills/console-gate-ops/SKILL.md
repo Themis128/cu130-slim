@@ -54,3 +54,11 @@ parts.
   make everything AROUND them automatic so the owner step is seconds.
 - GBP video must be filmed live on the phone — do not attempt to
   automate the camera or upload a file; Google rejects it.
+- `scripts/gbp_unblock.py` — domain-ownership attack on the video gate:
+  checks Search Console for a verified `cloudless.gr` domain property
+  (phone-Chrome CDP), and `--add-txt <token>` writes the google-site-
+  verification TXT record via the Cloudflare API. A verified domain can
+  flip GBP's fetchVerificationOptions to AUTO/website methods — re-run
+  gbp_verify_options.py after. If still video-only, only the live
+  on-site shoot remains (physically non-automatable: Google requires
+  in-app recording at the premises).
