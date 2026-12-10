@@ -7255,3 +7255,11 @@ mounted in this session's server list.
   - Tests: tests/unit/test_rotating_schedule.py + tests/unit/test_engagement_report.py. Serena memory: engagement-daily-varying-hours-2026-12-10.
 - [ ] `watch:` after merge+deploy — first daily-engagement-summary email ~23:50 Athens; verify slots in email match crontab dispatcher output.
 - [ ] `watch:` PR #3341 remains draft/compliance-blocked; #3270 is the remaining CI-concurrency PR.
+
+## 2026-12-10 — PR sweep: heal-branch secret-scan flake + pickle-fix merges (session note)
+
+- cu130-slim only again: cloudless.gr + devoptimizer had zero open PRs at sweep start.
+- **Merged**: #3353 (heal-bot master hygiene) — its `secret-scan` failure was an infra flake, not a real credential: a local replica of the exact CI invocation (`trufflehog git --since-commit <base> --branch <merge-sha>` on the pinned `ghcr.io/trufflesecurity/trufflehog:latest` image) produced zero findings across both trufflehog 3.97.1-era and 3.100.1 binaries; `gh run rerun --failed` went green and auto-merge landed it. No credential needed rotation — the earlier "verified secret" diagnosis was wrong.
+- **Also landed on its own auto-merge**: #3354 (RotatingPhaseSchedule `__reduce__` pickle fix — the celery-beat crash-loop fix).
+- **Still open**: #3355 — duplicate of the #3354 fix (its merge produces two `__reduce__` defs in schedules.py; second wins, dead code remains). Commented recommending close-or-rebase; auto-merge still armed, checks running.
+- **Infra note**: Docker Desktop daemon on this host flaked twice mid-scan (`unexpected EOF` on container start, `docker info` hang ~60s) — consistent with the documented vsock/fspbridge flake class; recovered unaided.
