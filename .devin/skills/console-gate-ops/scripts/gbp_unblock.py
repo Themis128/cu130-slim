@@ -51,9 +51,12 @@ def env_val(key: str) -> str:
 
 
 def cdp(*args: str) -> str:
-    out = subprocess.run([sys.executable, str(PHONE_CDP), *args],
-                         capture_output=True, text=True, timeout=90)
-    return (out.stdout + out.stderr).strip()
+    try:
+        out = subprocess.run([sys.executable, str(PHONE_CDP), *args],
+                             capture_output=True, text=True, timeout=90)
+        return (out.stdout + out.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return "__TIMEOUT__"
 
 
 def cf_api(path: str, method: str = "GET", body: dict | None = None):
@@ -104,12 +107,7 @@ def sc_status() -> dict:
     exists + verification state."""
     cdp("open", SC)
     time.sleep(8)
-    tabs = cdp("tabs")
-    tgt = next((t.split()[0] for t in tabs.splitlines()
-                if "search.google.com/search-console" in t), "")
-    if not tgt:
-        return {"error": "no search-console tab"}
-    return cdp("eval", tgt, DUMP_JS)
+    return cdp("eval", DUMP_JS, "search.google.com")
 
 
 def drive() -> int:

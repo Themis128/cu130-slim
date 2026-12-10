@@ -100,9 +100,12 @@ def main() -> int:
         sys.exit("keep the ID file OUTSIDE the repo — move it first")
 
     if "--walk-first" in args:
-        import meta_verify_drive as vd  # noqa
+        try:
+            import meta_verify_drive as vd  # noqa
+        except ImportError:
+            sys.exit("meta_verify_drive.py not on this branch — "
+                     "position the wizard manually or use master")
         print("walking wizard to upload step…")
-        # run the walker; it exits at the human-gate step (rc 2)
         rc = vd.walk()
         print("walker rc:", rc, "(2 = reached physical step as expected)")
 
