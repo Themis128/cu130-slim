@@ -927,11 +927,6 @@ celery_app.conf.update(
         # CRM engagement — poll the dovecot mailbox every 30 min; a reply
         # from a CRM email attaches a "Reply received" note and bumps the
         # lead to In Process. Closes the loop that drip-send notes open.
-        "engagement-ingest": {
-            "task": "app.worker.tasks.engagement.engagement_ingest",
-            "schedule": crontab(minute=15),
-            "options": {"queue": "default"},
-        },
         # Engagement pipeline — the tasks existed but were never scheduled:
         # per-platform feed ingestion feeds engagement_candidates, the
         # dispatcher executes queued/pending actions through the actors,

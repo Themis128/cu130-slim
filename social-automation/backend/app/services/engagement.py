@@ -488,6 +488,13 @@ async def queue_engagement(candidate: EngagementCandidate, db) -> dict:
     """Score + queue an engagement action (respecting daily caps)."""
     from sqlalchemy import select
 
+    # Owner directive 2026-12-10: X free tier is write-only. There is no
+    # sustainable read surface for engaging with others' posts, so legacy or
+    # manually seeded X candidates must never become likes/reposts/comments.
+    # X publishing itself is a separate write path and is unaffected here.
+    if candidate.platform == "twitter":
+        return {"skipped": "x engagement disabled: free tier is write-only", "platform_disabled": True}
+
     has_text = bool((candidate.post_text or "").strip())
     # Warmup candidates exist to be seen by a named prospect, not to
     # endorse content — a weak or thin post still earns a like, never a

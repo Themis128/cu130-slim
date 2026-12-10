@@ -151,6 +151,17 @@ def test_build_3c_prompt_with_and_without_override():
 
 
 @pytest.mark.asyncio
+async def test_queue_twitter_candidate_is_platform_disabled():
+    """Owner directive: X free tier is write-only, so legacy X candidates
+    must never become engagement actions even if manually seeded."""
+    db = _DB()
+    out = await E.queue_engagement(_cand(platform="twitter", is_connection=True, in_crm=True), db)
+    assert out == {"skipped": "x engagement disabled: free tier is write-only", "platform_disabled": True}
+    assert db.added == []
+    assert db.stmts == []
+
+
+@pytest.mark.asyncio
 async def test_queue_skips_unscored_candidate():
     db = _DB()
     out = await E.queue_engagement(_cand(post_text="my surgery went fine"), db)
