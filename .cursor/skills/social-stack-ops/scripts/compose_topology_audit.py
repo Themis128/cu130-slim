@@ -23,6 +23,7 @@ deploy/socialauto-standalone/docker-compose.yml. Exit 1 on FAIL.
 """
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 try:
@@ -75,7 +76,35 @@ def containers():
     return out
 
 
+ALERT_STATE = Path("/tmp/compose-topology-audit.lastalert")
+ALERT_DEDUPE_S = 20 * 3600
+TG_ALERT = REPO / ".devin" / "skills" / "telegram-alert-ops" / "scripts" / "tg_alert.py"
+
+
+def maybe_alert(failures):
+    """TG #ops alert on FAIL, deduped 20h. Best-effort, never raises."""
+    try:
+        if ALERT_STATE.exists() and time.time() - ALERT_STATE.stat().st_mtime < ALERT_DEDUPE_S:
+            return
+        if not TG_ALERT.exists():
+            return
+        text = ("compose-topology-audit FAIL: " + str(len(failures)) +
+                " wrong-project/duplicate runtime service(s). " +
+                failures[0][:200])
+        subprocess.run([sys.executable, str(TG_ALERT), "ops", text],
+                       timeout=30, capture_output=True)
+        ALERT_STATE.touch()
+    except Exception:
+        pass
+
+
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--alert", action="store_true",
+                    help="send TG #ops alert on FAIL (deduped 20h)")
+    args = ap.parse_args()
+
     runtime = runtime_services()
     print(f"runtime services (from docker-compose.yml): {len(runtime)}")
     failures, warns = [], []
@@ -110,6 +139,8 @@ def main():
     for f in failures:
         print(f"FAIL: {f}")
     if failures:
+        if args.alert:
+            maybe_alert(failures)
         print(f"\nRESULT: FAIL ({len(failures)} failures, {len(warns)} warnings)")
         print("Fix: runtime compose commands MUST run from "
               "deploy/socialauto-standalone/ — see AGENTS.md topology section.")
