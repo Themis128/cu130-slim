@@ -915,6 +915,31 @@ async def publish_to_platform(
             ),
         )
 
+    # Fabrication guard (owner rule: claims in posts must be real outcomes
+    # — never invented metrics). 2026-12-10: the content brain repeatedly
+    # generated plausible-but-fabricated case numbers ("a founder spent
+    # EUR 3,200 on AWS", "we cut costs by 42%", "90% of startups") — eight
+    # suppressed in one day. Claims not anchored to the canonical documented
+    # outcomes list refuse to publish here regardless of which generator
+    # produced them.
+    try:
+        from app.services.content_sanitizer import fabrication_scan
+        fab_hits = fabrication_scan(text)
+    except Exception:
+        fab_hits = []
+    if fab_hits:
+        return PublishResult(
+            success=False,
+            skipped=True,
+            error=(
+                "Refusing to publish — unverified numeric claim(s): "
+                + ", ".join(fab_hits[:3])
+                + ". Claims in posts must be documented real outcomes "
+                "(canonical list in content_sanitizer.APPROVED_CLAIMS). "
+                "Rewrite with real numbers or drop the claim."
+            ),
+        )
+
     # No-duplicates guard (owner rule 2026-10-02): refuse to publish a post
     # whose text or media matches something this account already published
     # in the last 30 days — catches retry/draft accidents and same-story

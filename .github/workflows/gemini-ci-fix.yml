@@ -32,6 +32,14 @@ on:
       - "Trivy Security Scan"
     types:
       - completed
+  workflow_dispatch:
+    inputs:
+      head_branch:
+        description: "PR head branch to auto-fix"
+        required: true
+      failed_run_id:
+        description: "Failed workflow run id the fix should target"
+        required: true
 
 permissions:
   contents: write
@@ -42,21 +50,22 @@ permissions:
 jobs:
   auto-fix:
     if: |
-      github.event.workflow_run.conclusion == 'failure' &&
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch != 'master' &&
       github.event.workflow_run.actor.login != 'dependabot[bot]' &&
       !startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
-      !startsWith(github.event.workflow_run.head_branch, 'gemini-ci-fix-')
+      !startsWith(github.event.workflow_run.head_branch, 'gemini-ci-fix-'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: gemini-ci-fix-${{ github.event.workflow_run.head_branch }}
+      group: gemini-ci-fix-${{ github.event_name == 'workflow_dispatch' && inputs.head_branch || github.event.workflow_run.head_branch }}
       cancel-in-progress: false
     env:
-      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-      FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
-      FAILED_RUN_URL: ${{ github.event.workflow_run.html_url }}
+      HEAD_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.head_branch || github.event.workflow_run.head_branch }}
+      FAILED_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.failed_run_id || github.event.workflow_run.id }}
+      FAILED_RUN_URL: ${{ github.event_name == 'workflow_dispatch' && format('https://github.com/{0}/actions/runs/{1}', github.repository, inputs.failed_run_id) || github.event.workflow_run.html_url }}
     steps:
       # workflow_run.pull_requests is empirically EMPTY even for
       # pull_request-event runs (verified 2026-12-07: both failed runs on
@@ -126,6 +135,20 @@ jobs:
             const failed = jobs.data.jobs.filter(j => j.conclusion === 'failure').map(j => j.name);
             core.setOutput('names', failed.join(', '));
 
+      - name: Quota preflight probe
+        id: quota
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 .devin/skills/ci-autofix-ops/scripts/gemini_quota_probe.py --all || true
+          if python3 .devin/skills/ci-autofix-ops/scripts/gemini_quota_probe.py > /tmp/live-model.txt; then
+            echo "live=true" >> "$GITHUB_OUTPUT"
+            echo "model=$(cat /tmp/live-model.txt)" >> "$GITHUB_OUTPUT"
+          else
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::all gemini free-tier models quota-dead — skipping silently (no PR noise)"
+          fi
+
       - name: Run Gemini CLI fix
         if: steps.guard.outputs.skip == 'false'
         id: gemini
@@ -166,8 +189,22 @@ jobs:
           Final message: one short paragraph — root cause + what you changed
           (or why you changed nothing).
           PROMPT
-          npx -y @google/gemini-cli@0.66.0 -p "$(cat /tmp/gemini-prompt.txt)" --yolo \
-            > /tmp/gemini-response.txt 2>&1 || true
+          # Free-tier quotas are PER-MODEL (verified 2026-12-10): the CLI's
+          # default model exhausts at 20 req/day while gemini-2.5-flash carries
+          # a much larger free allowance. Try models in descending preference;
+          # stop at the first run that doesn't die on quota (429/503).
+          : > /tmp/gemini-response.txt
+          PROBED="${{ steps.quota.outputs.model }}"
+          for MODEL in ${PROBED:-gemini-2.5-flash} gemini-2.5-flash gemini-2.5-flash-lite gemini-2.0-flash; do
+            echo "--- attempt model: $MODEL ---" >> /tmp/gemini-response.txt
+            npx -y @google/gemini-cli@0.66.0 -p "$(cat /tmp/gemini-prompt.txt)" --yolo \
+              --model "$MODEL" >> /tmp/gemini-response.txt 2>&1 || true
+            if ! grep -qiE "exhausted your daily quota|high demand|TerminalQuotaError|RetryableQuotaError" /tmp/gemini-response.txt; then
+              echo "--- model $MODEL completed without quota failure ---" >> /tmp/gemini-response.txt
+              break
+            fi
+            echo "--- model $MODEL quota-limited, falling back ---" >> /tmp/gemini-response.txt
+          done
           echo "--- gemini output tail ---" >> "$GITHUB_STEP_SUMMARY"
           tail -40 /tmp/gemini-response.txt >> "$GITHUB_STEP_SUMMARY"
 
@@ -186,7 +223,7 @@ jobs:
           fi
 
       - name: Comment result on PR
-        if: always() && steps.guard.outputs.skip == 'false'
+        if: always() && steps.guard.outputs.skip == 'false' && steps.quota.outputs.live == 'true'
         env:
           GH_TOKEN: ${{ secrets.PR_FIX_PAT }}
           PR_NUMBER: ${{ steps.preflight.outputs.pr }}
