@@ -102,6 +102,11 @@ COPY --from=builder /opt/venv /opt/venv
 USER root
 RUN find /opt/venv/lib/python*/site-packages \
     -type f \( -name "*.cdx.json" -o -name "*.spdx.json" \) -delete 2>/dev/null || true
+# celery-beat's PersistentScheduler shelve lives on the celerybeat-state
+# named volume; a fresh volume inherits this dir's ownership, so the app
+# user (uid 1001) can write it. Without this, beat crash-loops with
+# gdbm Errno 13 Permission denied on every volume recreate (2026-12-10).
+RUN install -d -o app -g app /var/lib/celerybeat
 USER app
 
 # `api` = slim image — core venv only; worker-extra import sites are all
