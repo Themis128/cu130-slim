@@ -98,6 +98,17 @@ def main() -> int:
                           else "no grant — gmail.py login themis.baltzakis@gmail.com "
                                "(consent click as that account)")
 
+    # Ubuntu Pro (WSL OFFICE host) — gates python3-pip/wheel ESM fixes.
+    # Token: ubuntu.com/pro → `sudo pro attach <token>`; unattended-upgrades
+    # ESM origins already configured and self-activate post-attach.
+    try:
+        pro_attached = bool(json.loads(
+            sh("pro status --format json 2>/dev/null")).get("attached"))
+    except Exception:
+        pro_attached = False
+    out["ubuntu_pro"] = ("attached ✅ — ESM fixes live" if pro_attached
+                         else "gate — ubuntu.com/pro token → sudo pro attach")
+
     # infra states
     out["observability"] = "guarded — auto-cancel at T-4d, daily pings Nov20+"
     out["sda1_disk"] = "60% — weekly auto-heal Sundays 04:20"
