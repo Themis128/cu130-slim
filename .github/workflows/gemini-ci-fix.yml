@@ -126,6 +126,20 @@ jobs:
             const failed = jobs.data.jobs.filter(j => j.conclusion === 'failure').map(j => j.name);
             core.setOutput('names', failed.join(', '));
 
+      - name: Quota preflight probe
+        id: quota
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 .devin/skills/ci-autofix-ops/scripts/gemini_quota_probe.py --all || true
+          if python3 .devin/skills/ci-autofix-ops/scripts/gemini_quota_probe.py > /tmp/live-model.txt; then
+            echo "live=true" >> "$GITHUB_OUTPUT"
+            echo "model=$(cat /tmp/live-model.txt)" >> "$GITHUB_OUTPUT"
+          else
+            echo "live=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::all gemini free-tier models quota-dead — skipping silently (no PR noise)"
+          fi
+
       - name: Run Gemini CLI fix
         if: steps.guard.outputs.skip == 'false'
         id: gemini
@@ -171,7 +185,8 @@ jobs:
           # a much larger free allowance. Try models in descending preference;
           # stop at the first run that doesn't die on quota (429/503).
           : > /tmp/gemini-response.txt
-          for MODEL in gemini-2.5-flash gemini-2.5-flash-lite gemini-2.0-flash; do
+          PROBED="${{ steps.quota.outputs.model }}"
+          for MODEL in ${PROBED:-gemini-2.5-flash} gemini-2.5-flash gemini-2.5-flash-lite gemini-2.0-flash; do
             echo "--- attempt model: $MODEL ---" >> /tmp/gemini-response.txt
             npx -y @google/gemini-cli@0.66.0 -p "$(cat /tmp/gemini-prompt.txt)" --yolo \
               --model "$MODEL" >> /tmp/gemini-response.txt 2>&1 || true
@@ -199,7 +214,7 @@ jobs:
           fi
 
       - name: Comment result on PR
-        if: always() && steps.guard.outputs.skip == 'false'
+        if: always() && steps.guard.outputs.skip == 'false' && steps.quota.outputs.live == 'true'
         env:
           GH_TOKEN: ${{ secrets.PR_FIX_PAT }}
           PR_NUMBER: ${{ steps.preflight.outputs.pr }}
