@@ -31,7 +31,7 @@ def docker_exec_http(method, url, data=None, headers=None, timeout=60):
     """Reach local browser services when the WSL published-port path resets connections."""
     local_services = {
         ':9223': ('engagement-browser', '9223'),
-        ':9225': ('linkedin-browser-sidecar', '9225'),
+        ':9225': ('dev-linkedin-browser-sidecar', '9225'),
     }
     match = next((item for item in local_services.items() if item[0] in url), None)
     if not match:
