@@ -66,7 +66,7 @@ def icp_comment_floor() -> float:
 # Platforms whose actor can actually perform a 'like'. Threads has no
 # like/repost API endpoint and skool is post-only, so extra likes are
 # never queued for them.
-LIKE_PLATFORMS = {"facebook", "linkedin", "instagram", "twitter", "tiktok"}
+LIKE_PLATFORMS = {"facebook", "linkedin", "instagram", "twitter", "tiktok", "bluesky"}
 
 
 def like_daily_cap(platform: str) -> int:
@@ -531,7 +531,7 @@ async def queue_engagement(candidate: EngagementCandidate, db) -> dict:
             )
         )
     ).scalar() or 0
-    cap = {"linkedin": 30, "twitter": 60, "instagram": 40, "threads": 40, "facebook": 20, "tiktok": 30}.get(candidate.platform, 25)
+    cap = {"linkedin": 30, "twitter": 60, "instagram": 40, "threads": 40, "facebook": 20, "tiktok": 30, "bluesky": 25}.get(candidate.platform, 25)
     if today >= cap:
         return {"skipped": f"daily cap {cap} reached", "queued_for_tomorrow": True}
 

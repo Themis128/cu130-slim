@@ -47,6 +47,7 @@ celery_app = Celery(
         "app.worker.tasks.engagement_ingest_tt",
         "app.worker.tasks.engagement_ingest_ig",
         "app.worker.tasks.engagement_ingest_fb",
+        "app.worker.tasks.engagement_ingest_bsky",
         "app.worker.tasks.engagement_tiers",
         "app.worker.tasks.engagement_archive",
         "app.worker.tasks.engagement_report",
@@ -496,6 +497,7 @@ celery_app.conf.update(
         "app.worker.tasks.engagement_ingest_tt.ingest_tiktok_tags": {"queue": "default"},
         "app.worker.tasks.engagement_ingest_ig.ingest_ig_feed": {"queue": "default"},
         "app.worker.tasks.engagement_ingest_fb.ingest_fb_groups": {"queue": "default"},
+        "app.worker.tasks.engagement_ingest_bsky.ingest_bluesky_feed": {"queue": "default"},
         "app.worker.tasks.engagement_tiers.update_connection_tiers": {"queue": "default"},
         "app.worker.tasks.engagement_archive.compact_ledger": {"queue": "default"},
         "app.worker.tasks.gate_sweep.run_gate_sweep": {"queue": "default"},
@@ -974,6 +976,10 @@ celery_app.conf.update(
         "engagement-ingest-fb-groups": {
             "task": "app.worker.tasks.engagement_ingest_fb.ingest_fb_groups",
             "schedule": crontab(minute="0,30"),
+        },
+        "engagement-ingest-bsky-feed": {
+            "task": "app.worker.tasks.engagement_ingest_bsky.ingest_bluesky_feed",
+            "schedule": crontab(minute=10),
         },
         "engagement-tiers": {
             "task": "app.worker.tasks.engagement_tiers.update_connection_tiers",

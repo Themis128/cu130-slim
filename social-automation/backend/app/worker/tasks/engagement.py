@@ -400,6 +400,7 @@ async def _run(limit: int):
                     "tiktok": "snssdk1233://",
                     "twitter": "twitter://timeline",
                     "threads": "instagram://app",
+                    "bluesky": "bluesky://",
                 }
                 for a in ping_rows:
                     dl = deeplink.get(a.platform, "")
@@ -432,6 +433,7 @@ async def _run(limit: int):
 
         # 3. dispatch auto-approved actions (likes) in score order
         from app.services.engagement_actors import (
+            bluesky_actor,
             fb_actor,
             ig_actor,
             linkedin_actor,
@@ -448,6 +450,7 @@ async def _run(limit: int):
             "instagram": ig_actor.act,
             "facebook": fb_actor.act,
             "tiktok": tiktok_actor.act,
+            "bluesky": bluesky_actor.act,
             "skool": skool_actor.act,
         }
         # 'approved' rows dispatch ONLY with an explicit human marker —
