@@ -137,6 +137,11 @@ def tap_needle(dev, pattern, timeout=8, desc="", ymax=None):
 
 
 def ensure_ig(dev):
+    # IG restores its deep state (e.g. Accounts Center) on relaunch, which
+    # false-fails the active-account probe that expects the main UI.
+    # Force-stop first so the app cold-starts on the home feed. (2026-12-10)
+    D.sh(f"adb -s {dev} shell am force-stop com.instagram.android", dev)
+    time.sleep(1)
     D.sh(f"adb -s {dev} shell monkey -p com.instagram.android "
          "-c android.intent.category.LAUNCHER 1", dev)
     time.sleep(5)
@@ -228,8 +233,10 @@ def store_codes(codes):
             ["python3", CRED_SET, "META_BACKUP_CODES", "--value-stdin"],
             input=value, text=True, capture_output=True, timeout=60)
         print("cred_set:", "ok" if p.returncode == 0 else p.stderr[-200:])
-        if p.returncode == 0:
-            sync_env_mirrors(value)
+        # cred_set exits 1 whenever its audit finds ANY divergence (even
+        # unrelated keys) — the write itself reports {'d1':..., 'postgres':...}.
+        # Mirror sync must never be gated on that exit code. (2026-12-10)
+        sync_env_mirrors(value)
     except Exception as e:
         print("cred_set failed:", e)
 
