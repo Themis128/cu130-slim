@@ -11,11 +11,13 @@ Usage:
   ig_backup_codes.py                 # full drive: ensure cloudless.gr active,
                                      # navigate, generate, save codes
   ig_backup_codes.py --codes-file=F  # custom output (default ~/ig_backup_codes.enc)
+  ig_backup_codes.py --skip-menu     # skip profile->menu nav (already on IG Settings)
   ig_backup_codes.py --decrypt [F]   # decrypt the enc file to STDOUT (ephemeral
                                      # use only — never redirect to a plaintext file)
 
-Codes are stored via cred_set.py META_BACKUP_CODES (JSON list) — canonical
-lane — and written to the output file ENCRYPTED (openssl aes-256-cbc pbkdf2,
+Codes are stored via cred_set.py META_BACKUP_CODES (comma-separated
+`NNNN NNNN` pairs — the .env mirror format) plus a direct .env mirror sync,
+and written to the output file ENCRYPTED (openssl aes-256-cbc pbkdf2,
 passphrase = RESTIC_CONFIG_BACKUP_PASSWORD read from .env at runtime —
 never written to disk, never in argv). Plaintext-at-rest backup codes are
 forbidden everywhere (user directive 2026-12-06). If the passphrase is
@@ -25,7 +27,6 @@ to stdout (only count), except the explicit --decrypt mode.
 Requires: phone unlocked, not covered, IG installed; reuses
 ig_acct_drive.py primitives (same ADB/wireless config).
 """
-import json
 import os
 import re
 import subprocess
@@ -100,13 +101,16 @@ def decrypt_file(path):
     return 0
 
 # Ordered tap-path from the profile ☰ menu to the backup-codes screen.
+# optional=True steps are skipped (with a warning) when the screen is already
+# past them — e.g. this Meta Account scopes 2FA per login context, so the
+# "cloudless.gr" account row does not always exist.
 PATH = [
-    (r"accounts center|meta account", "Accounts Center entry"),
-    (r"(password and security|login and security)", "Password and security"),
-    (r"two-factor authentication|two factor", "Two-factor authentication"),
-    (r"cloudless\.gr", "cloudless.gr account row"),
-    (r"additional methods|more methods|backup codes", "Backup codes area"),
-    (r"get new codes|get backup codes|generate|continue", "Generate/continue"),
+    (r"accounts center|meta account", "Accounts Center entry", False),
+    (r"(password and security|login and security)", "Password and security", False),
+    (r"two-factor authentication|two factor", "Two-factor authentication", False),
+    (r"cloudless\.gr", "cloudless.gr account row", True),
+    (r"additional methods|more methods|backup codes", "Backup codes area", False),
+    (r"get new codes|get backup codes|generate|continue", "Generate/continue", False),
 ]
 
 
@@ -168,22 +172,59 @@ def open_menu(dev):
 
 
 def extract_codes(dev):
+    """Return backup codes in canonical storage form: comma-separated
+    `NNNN NNNN` pairs (the .env / META_BACKUP_CODES format). Meta renders
+    numeric codes as spaced pairs — they must NOT be joined into 8 digits."""
     text = D.screen_text(dev)
-    codes = re.findall(r"\b[A-Z0-9]{8}\b", text)
+    pairs = [f"{a} {b}" for a, b in
+             re.findall(r"\b(\d{4})\s+(\d{4})\b", text)]
+    alpha = [c for c in re.findall(r"\b[A-Z0-9]{8}\b", text)
+             if re.search(r"[A-Z]", c) and re.search(r"\d", c)]
     seen, out = set(), []
-    for c in codes:
-        if c not in seen and re.search(r"\d", c) and re.search(r"[A-Z]", c):
+    for c in pairs + alpha:
+        if c not in seen:
             seen.add(c)
             out.append(c)
     return out, text
 
 
+ENV_MIRRORS = [
+    os.path.expanduser("~/cu130-slim/.env"),
+    os.path.expanduser("~/cu130-slim/deploy/socialauto-standalone/.env"),
+]
+
+
+def sync_env_mirrors(codes_str):
+    """cred_set does not realign META_BACKUP_CODES into .env mirrors (the key
+    is outside its inventory) — update both by hand so store↔mirror parity
+    holds. codes_str is the canonical comma-separated value."""
+    for path in ENV_MIRRORS:
+        try:
+            with open(path) as f:
+                s = f.read()
+            s2, n = re.subn(r'(?m)^META_BACKUP_CODES=.*$',
+                            'META_BACKUP_CODES="' + codes_str + '"', s)
+            if n:
+                with open(path, "w") as f:
+                    f.write(s2)
+                print(f"  env mirror updated: {path}")
+            else:
+                print(f"  WARN: no META_BACKUP_CODES line in {path}")
+        except OSError as e:
+            print(f"  WARN: env mirror {path}: {e}")
+
+
 def store_codes(codes):
+    """codes = list of canonical code strings -> store as comma-separated
+    value (matches the .env mirror format cred_audit hashes)."""
+    value = ",".join(codes)
     try:
         p = subprocess.run(
             ["python3", CRED_SET, "META_BACKUP_CODES", "--value-stdin"],
-            input=json.dumps(codes), text=True, capture_output=True, timeout=60)
+            input=value, text=True, capture_output=True, timeout=60)
         print("cred_set:", "ok" if p.returncode == 0 else p.stderr[-200:])
+        if p.returncode == 0:
+            sync_env_mirrors(value)
     except Exception as e:
         print("cred_set failed:", e)
 
@@ -212,9 +253,22 @@ def main():
             print("SWITCH FAILED/SESSION_DEAD — resolve IG session first")
             return 3
         time.sleep(8)
-    open_menu(dev)
-    for pat, desc in PATH:
-        if not tap_needle(dev, pat, timeout=8, desc=desc):
+    if "--skip-menu" not in args:
+        open_menu(dev)
+    for pat, desc, optional in PATH:
+        hit = tap_needle(dev, pat, timeout=8, desc=desc)
+        if not hit:
+            # One back-navigation retry — Accounts Center shows interstitials
+            # (e.g. the "supervision for teen accounts" page) that a single
+            # back press clears back to a matchable screen.
+            print("  MISS -> back + retry")
+            D.sh(f"adb -s {dev} shell input keyevent 4", dev)
+            time.sleep(2.5)
+            hit = tap_needle(dev, pat, timeout=8, desc=desc + " (retry)")
+        if not hit:
+            if optional:
+                print(f"  SKIP optional step: {desc}")
+                continue
             print("--- screen now:", D.screen_text(dev)[:400])
             return 5
         time.sleep(3)
@@ -227,7 +281,8 @@ def main():
         codes, text = extract_codes(dev)
     print(f"codes found: {len(codes)}")
     if codes:
-        if write_encrypted(OUT, "\n".join(codes) + "\n"):
+        canonical = ",".join(codes)
+        if write_encrypted(OUT, canonical + "\n"):
             print(f"wrote {OUT} (0600, encrypted)")
         store_codes(codes)
         # Legacy plaintext artifact from pre-directive runs must not linger.
