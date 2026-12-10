@@ -330,6 +330,22 @@
         "-c",
         "trivy plugin install mcp >/dev/null 2>&1 || true; exec trivy mcp --transport stdio"
       ]
+    },
+    "fleet": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@mentu/metamcp@1.0.0",
+        "--config",
+        "/home/tbaltzakis/cu130-slim/.devin/fleet.mcp.json"
+      ],
+      "env": {
+        "LINKEDIN_ACCESS_TOKEN": "${LINKEDIN_ACCESS_TOKEN}",
+        "GOOGLE_PHOTOS_CLIENT_ID": "${GOOGLE_PHOTOS_CLIENT_ID}",
+        "GOOGLE_PHOTOS_CLIENT_SECRET": "${GOOGLE_PHOTOS_CLIENT_SECRET}",
+        "GOOGLE_PHOTOS_REFRESH_TOKEN": "${GOOGLE_PHOTOS_REFRESH_TOKEN}",
+        "GRAFANA_URL": "${GRAFANA_URL}"
+      }
     }
   }
 }
