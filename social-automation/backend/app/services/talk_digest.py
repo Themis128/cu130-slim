@@ -69,10 +69,7 @@ def render_digest(data: dict[str, Any], *, now: datetime | None = None) -> str:
     if failures:
         lines.append("Anomalies 24h:")
         for f in sorted(failures, key=lambda x: -(x.get("count") or 0))[:5]:
-            lines.append(
-                f"- {f['platform']} {f['action']}: {f['count']} failed"
-                f" — drill down {DASHBOARD_BASE}/analytics"
-            )
+            lines.append(f"- {f['platform']} {f['action']}: {f['count']} failed — drill down {DASHBOARD_BASE}/analytics")
     else:
         lines.append("Anomalies 24h: none")
 
@@ -89,7 +86,9 @@ async def collect_digest_data(db: AsyncSession, team_id: UUID) -> dict[str, Any]
     # Follower deltas — latest snapshot per account vs the snapshot closest
     # to 7 days ago, grouped to platform level.
     try:
-        rows = (await db.execute(text("""
+        rows = (
+            await db.execute(
+                text("""
             WITH latest AS (
                 SELECT DISTINCT ON (social_account_id)
                     social_account_id, followers, captured_at
@@ -108,25 +107,31 @@ async def collect_digest_data(db: AsyncSession, team_id: UUID) -> dict[str, Any]
             FROM latest l
             JOIN social_accounts sa ON sa.id = l.social_account_id
             LEFT JOIN week w ON w.social_account_id = l.social_account_id
-        """), {"team": team_id, "week_ago": week_ago})).all()
+        """),
+                {"team": team_id, "week_ago": week_ago},
+            )
+        ).all()
         per_platform: dict[str, dict[str, int]] = {}
         for platform, followers, delta in rows:
             agg = per_platform.setdefault(platform, {"followers": 0, "delta7d": 0})
             agg["followers"] += int(followers or 0)
             agg["delta7d"] += int(delta or 0)
-        data["follower_deltas"] = [
-            {"platform": p, **v} for p, v in per_platform.items()
-        ]
+        data["follower_deltas"] = [{"platform": p, **v} for p, v in per_platform.items()]
     except Exception as exc:  # noqa: BLE001 — section omitted, never fatal
         logger.warning("talk digest follower section failed: %s", exc)
 
     # Engagement acts 24h.
     try:
-        rows = (await db.execute(text("""
+        rows = (
+            await db.execute(
+                text("""
             SELECT platform, action, count(*) FROM engagement_actions
             WHERE acted_at >= :since AND status = 'acted'
             GROUP BY platform, action
-        """), {"since": day_ago})).all()
+        """),
+                {"since": day_ago},
+            )
+        ).all()
         eng: dict[str, dict[str, int]] = {}
         for platform, action, count in rows:
             eng.setdefault(platform, {})[action] = int(count)
@@ -136,33 +141,45 @@ async def collect_digest_data(db: AsyncSession, team_id: UUID) -> dict[str, Any]
 
     # Failure anomalies 24h.
     try:
-        rows = (await db.execute(text("""
+        rows = (
+            await db.execute(
+                text("""
             SELECT platform, action, count(*) FROM engagement_actions
             WHERE created_at >= :since AND status = 'failed'
             GROUP BY platform, action
-        """), {"since": day_ago})).all()
-        data["failures_24h"] = [
-            {"platform": p, "action": a, "count": int(c)} for p, a, c in rows
-        ]
+        """),
+                {"since": day_ago},
+            )
+        ).all()
+        data["failures_24h"] = [{"platform": p, "action": a, "count": int(c)} for p, a, c in rows]
     except Exception as exc:  # noqa: BLE001
         logger.warning("talk digest failure section failed: %s", exc)
 
     # Publish counts.
     try:
         for key, since in (("published_24h", day_ago), ("published_7d", week_ago)):
-            count = (await db.execute(text("""
+            count = (
+                await db.execute(
+                    text("""
                 SELECT count(*) FROM posts
                 WHERE team_id = :team AND status = 'published' AND published_at >= :since
-            """), {"team": team_id, "since": since})).scalar()
+            """),
+                    {"team": team_id, "since": since},
+                )
+            ).scalar()
             data[key] = int(count or 0)
     except Exception as exc:  # noqa: BLE001
         logger.warning("talk digest publish section failed: %s", exc)
 
     # Queue depth.
     try:
-        count = (await db.execute(text("""
+        count = (
+            await db.execute(
+                text("""
             SELECT count(*) FROM publish_queue WHERE status IN ('pending', 'scheduled')
-        """))).scalar()
+        """)
+            )
+        ).scalar()
         data["queue_depth"] = int(count or 0)
     except Exception as exc:  # noqa: BLE001
         logger.warning("talk digest queue section failed: %s", exc)

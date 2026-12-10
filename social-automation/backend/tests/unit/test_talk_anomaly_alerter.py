@@ -14,13 +14,15 @@ from app.services.talk_anomaly_alerter import (
 
 
 def test_render_engagement_spike():
-    out = render_alert({
-        "kind": "engagement_failure_spike",
-        "platform": "linkedin",
-        "action": "like",
-        "last_hour": 14,
-        "baseline_hourly": 0.6,
-    })
+    out = render_alert(
+        {
+            "kind": "engagement_failure_spike",
+            "platform": "linkedin",
+            "action": "like",
+            "last_hour": 14,
+            "baseline_hourly": 0.6,
+        }
+    )
     assert "linkedin like failures spiking" in out
     assert "last hour: 14 failed" in out
     assert "baseline: 0.6/hour" in out

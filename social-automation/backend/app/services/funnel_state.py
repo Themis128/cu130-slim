@@ -334,24 +334,27 @@ async def _collect_postgres(db: Any, team_id: Any) -> dict[str, Any]:
     # playbook submits) — self-identified inbound action.
     out["site_intents"] = (
         await db.execute(
-            select(WebAnalyticsEvent.payload, WebAnalyticsEvent.event_name, WebAnalyticsEvent.occurred_at)
-            .where(WebAnalyticsEvent.team_id == team_id, func.jsonb_exists(WebAnalyticsEvent.payload, "email"))
+            select(WebAnalyticsEvent.payload, WebAnalyticsEvent.event_name, WebAnalyticsEvent.occurred_at).where(
+                WebAnalyticsEvent.team_id == team_id, func.jsonb_exists(WebAnalyticsEvent.payload, "email")
+            )
         )
     ).all()
 
     # WhatsApp inbound messages — keyed by sender phone.
     out["wa_inbound"] = (
         await db.execute(
-            select(WhatsAppMessage.sender_phone, WhatsAppMessage.sender_name, WhatsAppMessage.created_at)
-            .where(WhatsAppMessage.team_id == team_id, WhatsAppMessage.direction == "inbound")
+            select(WhatsAppMessage.sender_phone, WhatsAppMessage.sender_name, WhatsAppMessage.created_at).where(
+                WhatsAppMessage.team_id == team_id, WhatsAppMessage.direction == "inbound"
+            )
         )
     ).all()
 
     # Unified-inbox threads — an existing thread means the person messaged us.
     out["inbox_threads"] = (
         await db.execute(
-            select(InboxSnapshot.platform, InboxSnapshot.thread_id, InboxSnapshot.sender_name, InboxSnapshot.last_activity_at, InboxSnapshot.captured_at)
-            .where(InboxSnapshot.team_id == team_id)
+            select(InboxSnapshot.platform, InboxSnapshot.thread_id, InboxSnapshot.sender_name, InboxSnapshot.last_activity_at, InboxSnapshot.captured_at).where(
+                InboxSnapshot.team_id == team_id
+            )
         )
     ).all()
     return out
@@ -575,7 +578,7 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
         _bump_stage(p, FunnelStage.engaged)
 
     # WhatsApp inbound — join on normalized phone digits.
-    phone_to_key = { "".join(ch for ch in str(p.phone) if ch.isdigit()): k for k, p in people.items() if p.phone }
+    phone_to_key = {"".join(ch for ch in str(p.phone) if ch.isdigit()): k for k, p in people.items() if p.phone}
     for sender_phone, sender_name, created_at in pg["wa_inbound"]:
         digits = "".join(ch for ch in str(sender_phone or "") if ch.isdigit())
         key = phone_to_key.get(digits)

@@ -1,4 +1,5 @@
 """RotatingPhaseSchedule — daily-varying engagement hours (owner directive)."""
+
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -45,9 +46,7 @@ def test_six_hour_lattice_has_four_slots():
 
 def test_period_lattice_rotates_daily():
     s = _sched(6, 50, "scout")
-    residues = {
-        s.slots_for(date(2026, 12, d))[0].hour % 6 for d in range(10, 17)
-    }
+    residues = {s.slots_for(date(2026, 12, d))[0].hour % 6 for d in range(10, 17)}
     assert len(residues) > 1
 
 

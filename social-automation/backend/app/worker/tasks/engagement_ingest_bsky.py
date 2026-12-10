@@ -84,9 +84,7 @@ async def _followed_set(client, dids: list[str]) -> set[str]:
     followed: set[str] = set()
     unique = [d for d in dict.fromkeys(dids) if d]
     for i in range(0, len(unique), 25):
-        data = await client.xrpc(
-            "app.bsky.actor.getProfiles", params={"actors": unique[i : i + 25]}
-        )
+        data = await client.xrpc("app.bsky.actor.getProfiles", params={"actors": unique[i : i + 25]})
         for prof in data.get("profiles", []):
             viewer = prof.get("viewer") or {}
             if viewer.get("following"):
@@ -136,11 +134,7 @@ async def _ingest(db) -> dict:
 
     new = 0
     for p in posts:
-        exists = (
-            await db.execute(
-                select(EngagementCandidate).where(EngagementCandidate.post_id == p["uri"])
-            )
-        ).scalars().first()
+        exists = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == p["uri"]))).scalars().first()
         if exists:
             continue
         db.add(

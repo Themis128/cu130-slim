@@ -1818,7 +1818,8 @@ async def test_dispatch_transport_error_does_not_starve_other_platforms(monkeypa
     from app.services.engagement_actors import linkedin_actor, tiktok_actor
 
     monkeypatch.setattr(
-        linkedin_actor, "act",
+        linkedin_actor,
+        "act",
         AsyncMock(side_effect=httpx.ReadError("sidecar socket dropped")),
     )
     monkeypatch.setattr(tiktok_actor, "act", AsyncMock(return_value={"ok": True}))

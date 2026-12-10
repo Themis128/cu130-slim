@@ -47,11 +47,7 @@ def render_alert(anomaly: dict[str, Any]) -> str:
             f"Drill down: {DASHBOARD_BASE}/analytics?platform={anomaly['platform']}"
         )
     if kind == "publish_failure_burst":
-        return (
-            "Anomaly: publish failures spiking\n"
-            f"- last hour: {anomaly['last_hour']} posts failed\n"
-            f"Drill down: {DASHBOARD_BASE}/posts?status=failed"
-        )
+        return f"Anomaly: publish failures spiking\n- last hour: {anomaly['last_hour']} posts failed\nDrill down: {DASHBOARD_BASE}/posts?status=failed"
     return f"Anomaly: {kind}"
 
 
@@ -69,39 +65,53 @@ async def detect_anomalies(db: AsyncSession, *, now: datetime | None = None) -> 
 
     # Engagement failure spikes.
     try:
-        rows = (await db.execute(text("""
+        rows = (
+            await db.execute(
+                text("""
             SELECT platform, action,
                    count(*) FILTER (WHERE created_at >= :hour_ago) AS last_hour,
                    count(*) FILTER (WHERE created_at < :hour_ago) AS trailing
             FROM engagement_actions
             WHERE created_at >= :day_ago AND status = 'failed'
             GROUP BY platform, action
-        """), {"hour_ago": hour_ago, "day_ago": day_ago})).all()
+        """),
+                {"hour_ago": hour_ago, "day_ago": day_ago},
+            )
+        ).all()
         for platform, action, last_hour, trailing in rows:
             last_hour = int(last_hour or 0)
             baseline_hourly = (int(trailing or 0)) / 23.0
             if last_hour >= ENG_FAILURE_FLOOR and last_hour >= SPIKE_RATIO * max(baseline_hourly, 1.0):
-                out.append({
-                    "kind": "engagement_failure_spike",
-                    "platform": platform,
-                    "action": action,
-                    "last_hour": last_hour,
-                    "baseline_hourly": baseline_hourly,
-                })
+                out.append(
+                    {
+                        "kind": "engagement_failure_spike",
+                        "platform": platform,
+                        "action": action,
+                        "last_hour": last_hour,
+                        "baseline_hourly": baseline_hourly,
+                    }
+                )
     except Exception as exc:  # noqa: BLE001 — detector failure never fatal
         logger.warning("engagement spike detection failed: %s", exc)
 
     # Publish failure bursts.
     try:
-        count = (await db.execute(text("""
+        count = (
+            await db.execute(
+                text("""
             SELECT count(*) FROM posts
             WHERE status = 'failed' AND updated_at >= :hour_ago
-        """), {"hour_ago": hour_ago})).scalar()
+        """),
+                {"hour_ago": hour_ago},
+            )
+        ).scalar()
         if int(count or 0) >= PUB_FAILURE_FLOOR:
-            out.append({
-                "kind": "publish_failure_burst",
-                "last_hour": int(count or 0),
-            })
+            out.append(
+                {
+                    "kind": "publish_failure_burst",
+                    "last_hour": int(count or 0),
+                }
+            )
     except Exception as exc:  # noqa: BLE001
         logger.warning("publish burst detection failed: %s", exc)
 
@@ -115,6 +125,7 @@ async def _dedup_check_and_mark(signature: str) -> bool:
         import redis.asyncio as aioredis
 
         from app.core.config import get_settings
+
         r = aioredis.from_url(get_settings().REDIS_URL)
         try:
             key = f"talk-anomaly:{signature}"
