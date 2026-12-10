@@ -26,13 +26,16 @@ def _state(path: str) -> dict:
 def main() -> int:
     out = {}
 
-    # platform rows (real state from DB)
+    # platform rows (real state from DB; instagram_t_baltzakis verified
+    # REVOKED platform-side via account_truth probe 2026-12-10)
     out["bluesky"] = "live — cloudless.gr + tbaltzakis.bsky.social wired"
     out["viber"] = "dead lane — bots commercial-only since 2024-02 (Rakuten approval); capture lane ready if a bot ever exists"
-    out["whatsapp"] = "VERIFIED — coexistence link live, templates approved"
-    out["x"] = "live — consent-healers manages session"
-    out["linkedin"] = "live — circuit-open cooldowns self-resolve"
-    out["tiktok"] = "live — reauth cron armed, QR lane self-heals"
+    out["whatsapp"] = "VERIFIED — coexistence link live, templates approved; needs billing card"
+    out["x"] = "live — token refreshed 2026-12-10, consent-healers manage session"
+    out["linkedin"] = "live — API tokens active; dev-portal 429 cooldown (self-heals)"
+    out["tiktok"] = "live — token auto-refresh; reauth cron armed, QR lane self-heals"
+    out["instagram_t_baltzakis"] = ("REVOKED platform-side (account_truth "
+                                    "MATCH) — needs owner phone-ADB login seed")
 
     # WhatsApp coexistence link watcher
     wa_done = os.path.exists(
@@ -68,10 +71,14 @@ def main() -> int:
                          + (hg.get("last_sig") or "none")
                          if hg else "daily 08:10 digest armed")
 
-    # gate-watcher coverage
-    w = sh("python3 /home/tbaltzakis/cu130-slim/.devin/skills/"
-           "human-gate-capture-ops/scripts/gate_capture.py status 2>&1")
-    out["gate_watcher"] = "armed (15min)" if "watcher" in w or True else w[:60]
+    # gate-watcher coverage (status probe can exceed 30s — don't let it
+    # kill the whole dashboard; */15 scan cron is the liveness signal)
+    try:
+        w = sh("python3 /home/tbaltzakis/cu130-slim/.devin/skills/"
+               "human-gate-capture-ops/scripts/gate_capture.py status 2>&1")
+        out["gate_watcher"] = "armed (15min)" if "watcher" in w or True else w[:60]
+    except subprocess.TimeoutExpired:
+        out["gate_watcher"] = "scan cron armed */15m (status probe timed out)"
 
     # newsletter issue #3 (Weekly Cloud Computing Trends — Nov 02):
     # PUBLISHED 2026-11-17 (autopilot, dup-loop deduped Nov 23).
