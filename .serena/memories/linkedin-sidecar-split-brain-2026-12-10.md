@@ -6,69 +6,49 @@
    to the DEV container; host tooling hit the STANDALONE one.
 2. SESSION TRUTH (Cookies sqlite, decisive):
    - dev-linkedin-browser-sidecar profile HAS li_at valid to 2027-12-09
-     + fresh bcookie/bscookie — LIVE session (verified logged-in
-     /messaging page via /debug/eval).
+     + fresh bcookie/bscookie — LIVE session.
    - linkedin-browser-sidecar (standalone) profile has ZERO li_* cookies
-     — session DEAD. has_session:true was a false positive (checks
-     file existence only). The 15:42Z "unattended relogin" wrote
-     li-session.json but never landed cookies in the persistent profile
-     (profile-lock errors: "Opening in existing browser session").
-3. THROTTLE WALL: sidecar circuit reason navigation_http_error =
-   ERR_HTTP_RESPONSE_CODE_FAILURE (LinkedIn HTTP error status, 429-class
-   soft block). Under the wall /article/new never hydrates -> "Article
-   editor did not render within 240s". Both sidecars tripped it; every
-   probe/attempt extends it (memory rule 3). Two live profiles on one
-   account+IP doubled the automation footprint — likely contributed.
-4. DOCKER FLAPS: engine died ~17:05Z and ~17:39Z and ~17:58Z (vsock/
-   Docker Desktop instability). Each flap restarts all containers via
-   restart policies. The 17:58Z flap killed the in-flight newsletter
-   dispatch mid-publish.
+     — session DEAD. has_session:true was a false positive (file-exists
+     check only). Retired: `docker stop`ped, stays stopped.
+3. THROTTLE WALL: navigation_http_error = LinkedIn HTTP error statuses.
+   Under it /article/new never hydrates. Every probe extends it.
+4. DOCKER FLAPS: engine died ~17:05Z, ~17:39Z, ~17:58Z (vsock/DD
+   instability). 17:58Z flap killed the in-flight newsletter dispatch.
+5. PHONE PROXY: dev sidecar egress = LINKEDIN_PROXY=
+   socks5://100.84.31.85:18080 = microsocks ON THE GALAXY S22 (mobile-IP
+   egress for LinkedIn trust — deliberate, do NOT swap to warp-proxy:
+   different IP reputation, checkpoint risk). ~18:35Z Termux/microsocks
+   died (doze); sshd :8022 also refused, ADB dead — phone needs physical
+   wake or doze window. warp-proxy container ALSO OOM-exited (137) and
+   was restarted; it is NOT the sidecar's proxy anyway.
 
-## Final configuration (canonical = dev sidecar)
-- `docker stop linkedin-browser-sidecar` (standalone, dead session anyway)
-- dev-linkedin-browser-sidecar RUNNING, healthy, session live, circuit clear.
-- docker-compose.yml: `127.0.0.1:9225:9225` publish was added then REVERTED
-  by owner — dev sidecar has NO host port publish; reach it via
-  `docker exec dev-linkedin-browser-sidecar curl localhost:9225` or the
-  in-network name `dev-linkedin-browser-sidecar` / alias
-  `linkedin-browser-sidecar` (resolves to dev on cu130-backend from
-  social-api and workers). Do NOT re-add the publish without asking.
-- Newsletter + session skill scripts retargeted to
-  `dev-linkedin-browser-sidecar` in .devin AND .cursor copies
-  (newsletter_diag_fire.sh, xvfb_repair.sh, newsletter_recover.py,
-  newsletter_verify.py, newsletter_pipeline.py,
-  newsletter_publish_direct.sh, probe_editor.py,
-  newsletter_publish_autopilot.sh, session-ops/li-device-approve-watch.sh,
-  SKILL.md docs).
-- home-ops/scripts retargeted: li_archive_watch, li-session-verify2,
-  li-approve-via-phone-chrome, li-device-approve-watch,
-  newsletter_dedup_resume, newsletter_publish_direct/autopilot,
-  ops-ledger-watch.py.
-- ops-ledger-watch.py: LinkedIn lane now probes
-  `docker exec dev-linkedin-browser-sidecar curl localhost:9225/health`
-  and drives the API via sidecar_http() (urllib inside social-api).
-  Previously it probed 127.0.0.1:9225 and would docker_restart the
-  RETIRED standalone container every 15 min — split-brain resurrection
-  hazard, now fixed.
-- Cron sidecar-relogin.py targets engagement-browser (bridge) — unaffected.
-  li-portal-sidecar.sh execs inside social-api — unaffected.
-- Daily `docker restart linkedin-browser-sidecar` bounce cron is DISABLED
-  (li-sidecar-off) — good, it would revive the dead container.
+## Canonical config
+- dev-linkedin-browser-sidecar = ONLY LinkedIn sidecar. No host port
+  publish (owner reverted compose line — do NOT re-add). Reach via
+  `docker exec dev-linkedin-browser-sidecar curl localhost:9225` or
+  in-network name from social-api/workers.
+- All skill scripts retargeted (cu130-slim .devin+.cursor, home-ops
+  scripts incl. ops-ledger-watch.py which now probes via docker exec +
+  sidecar_http() through social-api — it previously would have
+  docker_restart-ed the retired standalone every 15min).
+
+## server.js patch (hot-deployed 2026-12-10 ~18:30Z, uncommitted in repo)
+- handleNewsletterPublish: editorUrl captured at editor-ready; new
+  ensureEditor() (goBack → goto fallback, 120s) called before each media
+  item and before publish step. Fixes observed drift: after media-1 the
+  SPA bounced tab to /in/<member>/recent-activity/all/ → media-2/3
+  "image/video insert button not found" → "Next/publish button" missing.
+- File lives at linkedin-browser-sidecar/server.js in repo AND was
+  docker cp'd to /app/server.js + container restarted (image is stale —
+  repo HEAD already had keep-open login patch #3426 the container lacked).
 
 ## Newsletter issue state
-neuralese-2026-12-10 (fe2de952):
-- 17:45Z scheduled -> claimed 17:47Z (attempt 2) -> publish killed by
-  17:58Z docker flap.
-- 18:16Z manually requeued (status=queued, scheduled_for=now) + deleted
-  redis `newsletter:issue-dispatch:lock` (container `redis`, auth via
-  REDIS_PASSWORD in cu130-slim/.env).
-- Re-claimed 18:18Z as attempt 3/3 — LAST allowed attempt.
-- Queue self-heals stale claims after 45min anyway
-  (_recover_stale_claims in newsletter_issue_queue.py).
-- If it fails at editor-render on clear session+circuit -> suspect
-  LinkedIn DOM drift -> patch sidecar server.js EDITOR_SEL
-  (div.ProseMirror[contenteditable="true"] ~line 4610).
-- Worker "unhealthy" docker status is cosmetic: healthcheck calls pgrep
-  which is missing from the image; tasks run fine.
-- java-security-gap-2026-12-07 shows failed but has live article_url —
-  verifier lag, not a real failure.
+neuralese-2026-12-10 (fe2de952): FAILED at 3/3 attempts.
+- Attempt 3 (18:18Z) reached media-done then publish-button-not-found
+  due to the editor drift above; backend refused (media gate).
+- Manual requeue watcher running: ~/logs/li-proxy-watch.sh polls
+  100.84.31.85:18080; on open + logged_in session it resets
+  status=queued attempts=1 and dispatch fires automatically.
+- Dedup guard (findPublishedArticleByTitle) protects against
+  double-publish on retry.
+- java-security-gap-2026-12-07 "failed" has live article_url — verifier lag.
