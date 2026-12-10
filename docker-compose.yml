@@ -3060,7 +3060,7 @@ services:
     <<: *public-dns
 
 volumes:
-  celerybeat_state: null
+  celerybeat-state: null
   continuwuity_data: null
   chroma_data: null
   portainer_data: null
