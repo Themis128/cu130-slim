@@ -20,9 +20,26 @@ The tool:
 5. `--approve` only when zero findings; defaults to COMMENT so a human can
    sanity-check before merge.
 
+## Unattended sweep (the review provider of record)
+
+`scripts/pr_review_sweep.py` runs on cron (`11,41 * * * *`) and posts the
+fallback review automatically for any open PR lacking a substantive review
+(human review, non-Copilot bot, or a Copilot review that isn't a quota
+failure). Verified live: Copilot's reviews on this repo are ~100% quota
+failures, so without this sweep PRs ship unreviewed.
+
+- COMMENT-only verdicts — `--approve` stays a human/agent decision.
+- Dedupe per head sha in `~/.local/state/pr-review-sweep/state.json`;
+  force-pushes get one fresh review.
+- Skips drafts and PRs younger than 5 min.
+- `--dry-run` reports coverage without posting.
+
 ## Rules
 - Copilot review is NOT a required check — `validate` + `secret-scan` gate merges;
   a failed Copilot review never blocks anything.
 - Don't approve code you haven't actually diffed. When in doubt: COMMENT.
 - Required-check failures beat heuristics: check `mergeStateStatus` first —
   BLOCKED-with-failing-checks is a fix, not a review.
+- "Auto-merge armed" ≠ landed on this repo — the branch-land retire sweep
+  can close PRs before checks finish (incident: #3368 closed unmerged
+  2026-12-10). Verify `state=MERGED` on origin/master before declaring done.
