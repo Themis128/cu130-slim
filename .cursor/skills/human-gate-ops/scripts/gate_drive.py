@@ -183,17 +183,15 @@ def drive_meta_submit():
     return {"status": "manual", "how": "meta_app_review_draft.py prints paste-ready text"}
 
 def drive_meta_billing():
-    """Meta/WhatsApp payment method — card entry is PCI/3DS human-only
-    (no public API; verified via BSP docs). This opens the exact
-    Billing & payments page on the debug Chrome so only the card form
-    remains."""
-    opener = Path(__file__).with_name("meta_billing_open.py")
-    if opener.exists():
-        out = subprocess.run([sys.executable, str(opener)],
-                             capture_output=True, text=True, timeout=30)
-        return {"status": "manual", "how": out.stdout.strip()}
-    return {"status": "manual",
-            "how": "business.facebook.com -> WhatsApp accounts -> Payment settings"}
+    """Meta/WhatsApp payment method — NOT a gap: zero-cost operation is the
+    deliberate design (owner cost rule, whatsapp-cost-guard skill). No
+    payment method is required; paid template sends are hard-blocked by
+    wa_cost_guard.py. The opener script remains for the rare case the
+    owner chooses to add a card anyway."""
+    return {"status": "informational",
+            "how": "no action needed — estate runs payment-method-free by "
+                   "design; wa_cost_guard blocks paid sends; "
+                   "meta_billing_open.py opens the page if ever wanted"}
 
 GATES = {
     "fb-sidecar": drive_fb_sidecar,
