@@ -48,6 +48,15 @@ Polls open PRs and merges each the instant `mergeStateStatus` is `CLEAN` (requir
 - `meta_data: dict | None = None` convention on `EngagementCandidate` — keep master's, plus `or {}` safety at call sites.
 - Alembic multi-head PRs: after merge, verify single head — script the revision/down_revision graph (including tuple-style `down_revision = ("a","b")`); check for dangling refs.
 - `.devin/BACKLOG.md` conflicts: union-merge both sides' entries, newest on top.
+- **Competing fix PRs** (two lanes fix the same bug — seen 2026-12-10 on the
+  celery-beat pickle crash-loop, #3354 vs #3355): let the first land, then
+  squash-rebuild the survivor onto fresh master keeping ONLY what the winner
+  lacks (usually its regression test) — force-push the rebuilt branch and let
+  auto-merge land it. Don't close it: the test coverage is the value.
+- **Docs/skill/memory PR churn**: agent lanes emit a stream of trivial
+  docs-only PRs (auto-merge armed, heavy checks `skipping`). They resolve
+  themselves in ~5 min each — poll `gh pr list` on a long interval instead of
+  per-PR babysitting; only intervene on DIRTY/failing state.
 
 ## Gate
 
