@@ -328,6 +328,40 @@ being disabled.
 | Account Status | `https://www.facebook.com/account_status` |
 | Account Quality | `https://www.facebook.com/accountquality` (redirects to BSH if restricted) |
 
+### Submit-gate anatomy (verified 2026-12-10)
+
+The "You must complete all steps before you can submit for review" banner on
+the submissions page has **two independent causes** — do not conflate them:
+
+1. **Test-call detection pending** — Meta must observe live API calls per
+   permission after the "Testing" step is prepared. Detectable on the
+   `…/test` tab: each permission row flips to **Completed** when detected.
+   This phase is what `meta_submit_watch.py`'s reinforcement rounds are for,
+   and it completed overnight 2026-12-09/10 (all 9 permissions: Completed).
+2. **Form sections incomplete** — the submissions wizard is five separate
+   section PAGES (not inline expands): **Verification** (`…/verification/`),
+   **App settings**, **Allowed usage**, **Data handling**,
+   **Reviewer instructions**. Each section's completion is server-side state;
+   expanding/collapsing on the submissions page is cosmetic. Once detection
+   is done, a persistent banner means one of these sections needs a
+   form-drive — reinforcement test calls no longer change anything.
+
+Watcher probe contract: `disabled` = the Submit-for-review button state,
+`mustComplete` = the banner — submit only when BOTH are clear. NOTE: the
+probe reads a freshly-navigated tab; a stale client-rendered tab can lie in
+either direction, and lazy React render means innerText under ~1.4k chars is
+a partially-loaded page, not a small one.
+
+### Driving the wizard — lane choice (2026-12-10)
+
+- **browser-novnc shared bridge** carries the live FB session (c_user/xs)
+  and reaches developers.facebook.com by SSO. It is the preferred lane for
+  form drives IF its busy-hold cooperates (see bridge-session-ops X-Platform).
+- The Windows debug-Chrome CDP lane works post-reboot but under host memory
+  pressure loopback round-trips take ~25s — useless for form driving.
+- facebook-engagement-browser is a FRESH profile — needs full login (the
+  checkpoint-wall lane). Never use it for the wizard.
+
 ### Submission state (2026-09-21)
 
 The draft submission was pruned to only permissions SocialAuto actually uses —
