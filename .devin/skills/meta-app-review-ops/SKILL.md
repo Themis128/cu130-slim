@@ -98,3 +98,14 @@ navigates to "Review in progress".
 Canonical history: serena memory `meta-app-review-1936126137016578.md`
 (~/.serena/memories/ — the GLOBAL store; do NOT write to the project
 .serena/memories which land-watch parks as untracked).
+
+## Verdict watch — Graph API lane (sidecar-free)
+
+`scripts/meta_review_graph_status.py` probes `GET /{app-id}/permissions`
+with the app access token (`{app_id}|{META_APP_SECRET}` from .env) — no
+browser, no contention guard needed. Only `status=live` permissions
+appear, so any submitted perm flipping to live = review granted.
+`--watch` polls every 30min and TG-alerts on newly-granted perms;
+`--json` for cron/dashboard use. Use this as the PRIMARY verdict lane;
+`meta_review_status.py` (sidecar DOM) remains for in-review/rejected/
+action-needed states the Graph edge can't see.

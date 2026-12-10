@@ -226,3 +226,11 @@ resolution (see `phone-web-auth-ops` same-date section):
   professional profile?" gate on personal accounts (cancelled
   2026-12-04 to avoid switching the personal IG). Verify
   cloudless.gr's account type before driving consent.
+
+## Recovery status dashboard
+
+`scripts/ig_recovery_status.py` — read-only one-shot truth: per-IG-row
+lane classification (active / needs-remint / refresh-or-remint),
+META_BACKUP_CODES remaining count (warns <4 — codes are single-use and
+the re-mint drive consumes them), INSTAGRAM_TOTP_SECRET presence.
+Run before starting any recovery drive to see what material exists.
