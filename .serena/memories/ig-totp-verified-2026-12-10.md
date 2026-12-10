@@ -1,7 +1,7 @@
 # IG cloudless.gr TOTP + backup codes — VERIFIED LIVE 2026-12-10
 
 ## State (goal achieved)
-- INSTAGRAM_TOTP_SECRET (= IQON2UDNML76IXI6, store + both .env mirrors)
+- INSTAGRAM_TOTP_SECRET (canonical: secret store + both .env mirrors — NEVER plaintext in memory files)
   corresponds to a LIVE enrolled authenticator on the cloudless.gr IG
   account. Evidence: entered a pyotp-generated code from this seed at the
   enrollment verification step on the phone — Meta accepted and advanced.
@@ -27,3 +27,10 @@
 - cred_set exits 1 on audit divergence — ig_backup_codes.py store_codes()
   treats nonzero as failure and skips env mirror sync. The mirror sync must
   run independently (did by hand this time).
+
+## STORE FORMAT TRUTH (verified end-to-end same night)
+- social_secrets META_BACKUP_CODES must be a JSON ARRAY OF JOINED 8-DIGIT
+  strings (e.g. ["15007371",...]) — that is what ig_oauth_2fa_drive parses
+  (json.loads) and fills verbatim. CSV plaintext = probe reads 0 remaining
+  + heal lane dead. .env mirrors must carry the SAME JSON string for
+  cred_audit hash parity. Fixed in PR #3498.
