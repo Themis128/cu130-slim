@@ -190,3 +190,14 @@ billing prompts — surface as informational, never as an action item.
   restart policy recovered it both times.
 - li-device-approve-watch restarted (was dead); sidecar has_session
   but rate_limited cooldown — LinkedIn device approval still pending.
+
+## Update 9 — X re-recovered 2026-12-10 late evening (see x-recovery-copilot-noise-2026-12-10)
+- X session had died again (harvested cookies invalidated). Re-ran the
+  full chain on bridge :9223 (evaluate-only, no adhoc needed): reset →
+  Gmail code → NEW password → TOTP → logged in → regenerated backup code
+  (old rskv6c97ef4d burned by mem-file leak is DEAD; new one in
+  X_BACKUP_CODE store) → harvested fresh X_WEB_* cookies to store.
+- TWITTER_LOGIN_PASSWORD rotated again and verified by a live relogin
+  (username→password→TOTP auto-submits). All creds in secret store.
+- New jf-drive trick: real pointer/mouse event SEQUENCE advances jf
+  screens (plain .click() works only on Primer/GitHub, not X jf).
