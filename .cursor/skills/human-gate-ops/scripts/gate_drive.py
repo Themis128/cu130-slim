@@ -99,7 +99,9 @@ def drive_linkedin_sidecar():
     pw = _env("LINKEDIN_PASSWORD")
     if not (user and pw):
         return {"status": "no_creds", "needs": "LINKEDIN_USERNAME + LINKEDIN_PASSWORD"}
-    base = "http://linkedin-browser-sidecar:9225"
+    # hostname resolves only inside the docker net; WSL uses the published port
+    base = (_env("LINKEDIN_SIDECAR_URL")
+            or "http://127.0.0.1:9225")
     start = _http(f"{base}/login/start", timeout=120,
                   data=json.dumps({"username": user, "password": pw,
                                    "method": "email"}).encode(),
