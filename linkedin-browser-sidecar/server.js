@@ -4206,6 +4206,32 @@ const authLimiter = rateLimit({
 });
 app.use(apiLimiter);
 
+// Flow mutex: while a long page-driving flow owns the shared tab
+// (newsletter publish, post, DM send — see withFlow), every other
+// endpoint that could navigate or mutate the page gets a 409. Only
+// read-only probes stay live. This is the systemic fix for the
+// warm_linkedin_prospects / session-check hijacks that kept killing
+// in-flight publishes (2026-12-10).
+const FLOW_ALLOW_RE =
+  /^\/(health|session|screenshot|debug\/(eval|frame-eval|page-text|buttons|all-cookies|wait|form-html|screenshot))\/?$/;
+app.use((req, res, next) => {
+  if (!flowInFlight) return next();
+  // POST /session navigates too — only the GET probe is safe mid-flow.
+  if (req.path === "/session" && req.method !== "GET") {
+    return res.status(409).json({
+      error: "browser flow in flight — endpoint refused",
+      busy: true,
+      url: page ? page.url() : null,
+    });
+  }
+  if (FLOW_ALLOW_RE.test(req.path)) return next();
+  res.status(409).json({
+    error: "browser flow in flight — endpoint refused",
+    busy: true,
+    url: page ? page.url() : null,
+  });
+});
+
 // Health check
 app.get("/health", (req, res) => {
   const rl = readRateLimitState();
@@ -4400,6 +4426,16 @@ app.post("/debug/wait", async (req, res) => {
 app.post("/debug/navigate", async (req, res) => {
   const { url } = req.body || {};
   if (!url) return res.status(400).json({ error: "url is required" });
+  // A navigate yanks the shared tab — while a publish/DM flow owns it
+  // this destroys the in-flight editor (warm_linkedin_prospects killed
+  // two newsletter publishes this way, 2026-12-10). Refuse politely.
+  if (flowInFlight) {
+    return res.status(409).json({
+      error: "navigation refused — a browser flow is in flight",
+      busy: true,
+      url: page ? page.url() : null,
+    });
+  }
   try {
     await ensureBrowser();
     await navigate(url);
