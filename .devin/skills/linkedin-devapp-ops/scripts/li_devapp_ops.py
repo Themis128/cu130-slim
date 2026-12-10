@@ -23,7 +23,11 @@ import zlib
 import websocket
 
 CDP = os.environ.get("CDP_URL", "http://127.0.0.1:9229")
-COMPANY = "cloudless.gr"
+# Page association for the new app. Default is the org page; for DMA products
+# (Member Data Portability) LinkedIn REQUIRES the dedicated default company
+# page — set LI_COMPANY + LI_COMPANY_MATCH to override.
+COMPANY = os.environ.get("LI_COMPANY", "cloudless.gr")
+COMPANY_MATCH = os.environ.get("LI_COMPANY_MATCH", COMPANY.split(".")[0])
 PRIVACY = "https://cloudless.gr/privacy"
 EMAIL = "tbaltzakis@cloudless.gr"
 FETCH_CODE = os.path.join(os.path.dirname(__file__), "..", "..", "mail-code-fetch", "scripts", "fetch-code.py")
@@ -106,7 +110,7 @@ def cmd_create(name):
     settext(ws, "#associateCompanyTypeaheadInput", COMPANY)
     time.sleep(3)
     opts = json.loads(ev(ws, """JSON.stringify([...document.querySelectorAll('[role=option],[class*=typeahead] li,[class*=result] *')]
-      .filter(o=>/""" + COMPANY.split(".")[0] + """/i.test(o.innerText||'')&&(o.innerText||'').length<80)
+      .filter(o=>/""" + COMPANY_MATCH + """/i.test(o.innerText||'')&&(o.innerText||'').length<120)
       .map(o=>{const r=o.getBoundingClientRect();return [Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)];}))""") or "[]")
     if opts:
         mclick(ws, *opts[0])
