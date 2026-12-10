@@ -20,6 +20,14 @@ python3 .devin/skills/pr-sweep-ops/scripts/pr_merge_when_green.py          # pol
 
 Polls open PRs and merges each the instant `mergeStateStatus` is `CLEAN` (required checks green + branch up-to-date), `update-branch`s BEHIND ones, and reports DIRTY/BLOCKED for the ladder. Use it to break the merge treadmill when auto-merge stalls on stale BLOCKED state — it never overrides protection.
 
+## Overlap detector (before opening / during sweeps)
+
+```bash
+python3 .devin/skills/pr-sweep-ops/scripts/pr_overlap.py
+```
+
+Groups open PRs by shared changed files and prints each colliding pair with author, title, age and the shared paths. Parallel agents opened duplicate work twice on 2026-12-10 (#3354/#3355 pickle fix, #3361/#3362 wip-rescue) — the second merger ate conflicts or landed dead duplicate defs. Run before opening a PR and at sweep start; on a hit, comment on the newer PR pointing at the older instead of racing auto-merge.
+
 ## Protection facts (verified 2026-10-27)
 
 - `master` is protected, strict mode: branches must be up-to-date AND required checks green (`validate`, `secret-scan`).
