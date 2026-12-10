@@ -2605,12 +2605,6 @@ human: GBP video verification — ONLY remaining gate. Google offers no
   business location (GPS-matched): street signs/neighbors + business name
   on card/license/vehicle + management proof (equipment/booking/branded
   vehicle). Phone is STAGED at the record step (progress 27%).
-  Update 2026-12-10: wizard re-driven end-to-end on phone Chrome —
-  address step completed (Greece / Themistoklis Baltzakis / Cloudless /
-  Thermopilon 15, Koropi 19441), method select re-confirmed video-only
-  (Search Console domain property already verified did NOT unlock
-  email/SMS/postcard), parked again at "Start recording" (27%). Owner
-  action unchanged: open that Chrome tab on the phone and film.
   watch: ~/scripts/gbp-verify-watch.sh (cron */6h :37) probes state via
   phone CDP and TG-alerts transitions: under-review / verified / rejected.
   On 'verified': drive Viber "Connect to Google" (account already signed
@@ -7315,3 +7309,9 @@ mounted in this session's server list.
 - **Owner step remaining**: github.com profile → Copilot settings → Code review → disable "Automatic Copilot code review" — kills the Themis128-side request (one quota-fail email per PR until then).
 - **secret-scan finding on #3457 (real, fixed)**: serena memory `human-gate-sweep-2026-12-10-pm.md` contained plaintext `TWITTER_BACKUP_CODE=<value>` + a partial `TWITTER_TOTP_SECRET` seed. Scrubbed to reference-only form; scan went green, PR merged. The memory-writer lane must never inline recovery-material values — location references only (2026-12-06 directive).
 - [ ] `owner:` X backup code `rskv6c97ef4d` was exposed in pre-scrub commit history on PR #3457 — regenerate X backup codes (Settings → Security → 2FA → Backup codes) to invalidate it; single-use, already in SecretStore.
+
+## 2026-12-10 — X session propagation automated
+
+- `x_session_sync.py` now closes the whole gap: `status` (bridge/store/container-env drift), `sync` (bridge jar → tweety probe → SecretStore → ALL .env mirrors incl. the Windows checkout `C:\Users\tbaltzakis\cu130-slim` → fleet recreate), `converge` (SecretStore → .env → fleet, for sibling-race convergence). Recreate pins `docker.exe` + explicit `--env-file`, sweeps hash-orphans, honors `.deploy.lock`. Root cause documented: `docker.exe compose` resolves env_file relative to the COMPOSE FILE dir — the Windows checkout's stale `.env` resurrected dead token 1d9f88ac.
+- X TOTP enrolled (Authentication app ON), backup code + secret in SecretStore; password + TOTP gates self-serve.
+- Remaining watch: sibling agents still write .env/SecretStore independently — `converge` is the reconciliation command when drift reappears.

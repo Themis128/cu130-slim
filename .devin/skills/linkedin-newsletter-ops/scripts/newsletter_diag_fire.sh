@@ -10,7 +10,7 @@ ISSUE="${1:?usage: newsletter_diag_fire.sh <issue-uuid> [--wait SECS]}"
 WAIT=300
 [ "${2:-}" = "--wait" ] && WAIT="${3:-300}"
 
-SIDECAR=linkedin-browser-sidecar
+SIDECAR=dev-linkedin-browser-sidecar
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echo "== stage 1: display =="

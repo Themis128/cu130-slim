@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # newsletter_publish_direct.sh — publish a LinkedIn newsletter issue by
-# POSTing DIRECTLY to the linkedin-browser-sidecar (:9225/newsletter/publish),
+# POSTing DIRECTLY to the dev-linkedin-browser-sidecar (:9225/newsletter/publish),
 # bypassing social-api's 420s->900s client timeout and its restart-prone
 # request path. Use when /api/v1/newsletter/linkedin/issue keeps dying to
 # Docker/WSL engine bounces or pr-land-watch service restarts.
@@ -28,7 +28,7 @@ REPO="${REPO:-$HOME/cu130-slim}"
 UPLOADS_HOST="$REPO/social-automation/uploads"
 RESULT_LOG="$HOME/logs/newsletter_sidecar_result.json"
 CURL_LOG="$HOME/logs/newsletter_sidecar_curl.log"
-SIDECAR="linkedin-browser-sidecar"
+SIDECAR="dev-linkedin-browser-sidecar"
 API="social-api"
 
 SLUG="2026-11-02-weekly-cloud-computing-trends"

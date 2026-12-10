@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # xvfb_repair.sh — detect + repair the Xvfb zombie failure class inside
-# linkedin-browser-sidecar. "Zombie" = pgrep counts Xvfb but xdpyinfo
+# dev-linkedin-browser-sidecar. "Zombie" = pgrep counts Xvfb but xdpyinfo
 # cannot open :99, so x11vnc accepts websockets yet serves nothing
 # (noVNC "failed to connect", empty RFB banner).
 #
 # Usage: xvfb_repair.sh [--check|--repair]   (default: check, repair if broken)
 # Exit 0 = display healthy (or repaired), 1 = repair failed.
 set -u
-C=linkedin-browser-sidecar
+C=dev-linkedin-browser-sidecar
 
 healthy() {
   docker exec "$C" sh -c 'DISPLAY=:99 xdpyinfo >/dev/null 2>&1'
