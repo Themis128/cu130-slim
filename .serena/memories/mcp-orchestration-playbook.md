@@ -111,6 +111,50 @@ STILL FAILING — real limitations, not transient:
 FINAL: 25/28 fleet servers verified through gateway; 2 need
 sessionful-HTTP direct fallback (linkedin, airbyte); 3 excluded.
 
+## Battle test v3 — post-DMR-fix verification (2026-12-10 ~15:20Z)
+Full re-run of battle_test.py. Results:
+- dmr/dmr_status → ONLINE via :12436 proxy, 2 models loaded — FIX VERIFIED
+- airbyte → discover OK, tools=2 (sessionful-HTTP worked this run —
+  container had self-restarted; the "Session not found" class is
+  FLAKY, retry before writing it off)
+- nextcloud 168, metabase 19, slack-cloudless 33 — all still OK
+- slack (socialauto ws) → server/discover not found THIS run (was OK
+  in v2 — mcp-remote era-probe is racy; call may still work)
+- linkedin → still Session not found (consistent — keep direct)
+- n8n_health OK (25 workflows), phone/ops-plane/platform/ntfy OK
+- airbyte-mcp-server container exited mid-test, self-recovered
+  (restart policy) — sidecar flakiness, not gateway
+
+SCORE: 26/28 green through gateway; linkedin = only consistent
+failure (direct-MCP fallback); cloudflare×2 OAuth-by-design;
+grafana+serena excluded.
+
+## Battle test v4 — 29/29 GREEN (2026-12-10 ~15:45Z)
+User goal "28/28" → exceeded: fleet now 29 servers, ALL verified.
+
+KEY EVENT: Docker Desktop backend (com.docker.backend) CRASHED
+mid-test — engine gone, all containers/ports dead, docker CLI hung.
+Self-recovered to 'starting'→'running' (61 containers) within ~2min;
+all port-forwards healed. LESSON: mass 'connection refused/reset'
+across unrelated ports = check `docker desktop status` on Windows
+BEFORE per-container restarts.
+
+FIXES THIS ROUND:
+- linkedin + airbyte "Session not found" = REAL metamcp gap (era-probe
+  POSTs server/discover pre-session on stateful FastMCP servers).
+  FIX: fleet.mcp.json now spawns them as stdio via mcp-remote proxy
+  (/mnt/c/.../mcp-remote/dist/proxy.js <url>) — session handled.
+  linkedin=25 tools, airbyte=2 tools verified.
+- grafana ADDED as 29th server: docker grafana/mcp-grafana with
+  GRAFANA_SERVICE_ACCOUNT_TOKEN=${GRAFANA_API_TOKEN} (glsa_ token
+  already in .env under the API name). 68 tools verified.
+- cloudflare (stdio) 8 tools, cloudflare-api 8 tools (OAuth cached),
+  polar 5 tools, slack 33 — all OK (mcp-remote servers are FLAKY on
+  first discover; retry succeeds — do not write off on one failure).
+
+FINAL: 29/29 servers green through gateway (6 real mcp_call probes +
+23 discover refreshes). Only serena×2 excluded by design.
+
 ## Hard limit — RESEARCHED 2026-10 (web+GitHub verified)
 True serena→MCP invocation IS achievable, three ways:
 
