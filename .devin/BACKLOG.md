@@ -7267,3 +7267,9 @@ mounted in this session's server list.
 ## 2026-12-10 — PR sweep closeout: #3355 landed (session note)
 
 - #3355 merged via auto-merge after test + integration-test went green — the pickle round-trip regression test is now on master alongside #3354's `__reduce__` fix. Zero open PRs across cu130-slim, cloudless.gr, devoptimizer at close of sweep.
+
+## 2026-12-10 — PR sweep tail: #3360 + #3362 landed (session note)
+
+- Watch-only pass after the #3355 closeout: #3360 (serena session memories) and #3362 (orphaned-branch work: estate-docs, app-review-watch, sidecar-names, wip scripts) both landed via auto-merge on green required checks — no fixes needed from this lane.
+- #3355 verification complete: `__reduce__` fix (#3354) + pickle-roundtrip regression test (#3355) both on master; celery-beat shelve unpickle crash-loop resolved. Serena memory: `celery-beat-pickle-crashloop-2026-12-10`.
+- Zero open PRs across cu130-slim, cloudless.gr, devoptimizer at 10:45Z.
