@@ -13,9 +13,11 @@ Same flow as x_totp_drive --drive:
   -> (password confirm) -> capture base32 secret -> confirm with pyotp
   -> store TWITTER_TOTP_SECRET (SecretStore + .env mirror) -> TG #ops.
 
-Runs INSIDE social-api (the bridge port isn't published to the host):
-  docker cp x_totp_bridge.py social-api:/tmp/ && \\
-  docker exec social-api python3 /tmp/x_totp_bridge.py --drive
+Run INSIDE browser-novnc (stable container — siblings recreate social-api
+mid-drive and wipe /tmp; the bridge container holds the session anyway):
+  docker cp x_totp_bridge.py browser-novnc:/tmp/ && \\
+  docker exec browser-novnc sh -c \\
+    'nohup python3 -u /tmp/x_totp_bridge.py --drive > /tmp/x_totp.log 2>&1 &'
 The bridge session mutex is shared — retries /session/start with backoff
 until the facebook consumer releases.
 
@@ -34,7 +36,7 @@ import time
 import urllib.error
 import urllib.request
 
-BRIDGE = "http://browser-novnc:9223"
+BRIDGE = os.environ.get("BRIDGE_URL", "http://localhost:9223")
 VERIFY_URL = "https://x.com/settings/account/login_verification"
 ENV_PATH = os.path.expanduser("~/cu130-slim/.env")
 STATE = os.path.expanduser("~/.local/state/x-totp-bridge/state.json")
@@ -45,8 +47,11 @@ NAV_SETTLE = 7
 def _req(ep, payload=None, method="POST", timeout=30):
     url = BRIDGE + ep
     data = json.dumps(payload).encode() if payload is not None else None
+    # X-Platform is the busy-hold key: untagged calls get 409 while another
+    # platform owns the mutex; tagged calls let us own it after /session/start.
     req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json",
+                                          "X-Platform": "twitter"})
     try:
         return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
     except urllib.error.HTTPError as e:
@@ -56,9 +61,14 @@ def _req(ep, payload=None, method="POST", timeout=30):
         return {"_err": f"{type(e).__name__}: {e}"}
 
 
-def _ev(expr, timeout=30):
-    r = _req("/session/evaluate", {"expression": expr}, timeout=timeout)
-    return r.get("result") if isinstance(r, dict) else None
+def _ev(expr, timeout=30, retries=6):
+    for _ in range(retries):
+        r = _req("/session/evaluate", {"expression": expr}, timeout=timeout)
+        if r.get("_http") == 409:
+            time.sleep(6)
+            continue
+        return r.get("result") if isinstance(r, dict) else None
+    return None
 
 
 def _nav(url):
@@ -66,18 +76,28 @@ def _nav(url):
     time.sleep(NAV_SETTLE)
 
 
-def _click(selector, text=None):
+def _click(selector, text=None, retries=4):
     p = {"selector": selector}
     if text:
         p["text"] = text
-    r = _req("/session/click", p)
-    return r.get("status") == "ok"
+    for _ in range(retries):
+        r = _req("/session/click", p)
+        if r.get("_http") == 409:
+            time.sleep(6)
+            continue
+        return r.get("status") == "ok"
+    return False
 
 
-def _fill(selector, value):
+def _fill(selector, value, retries=4):
     # NOTE: the fill response echoes `value` — never print it for secrets.
-    r = _req("/session/fill", {"selector": selector, "value": value})
-    return r.get("status") == "ok"
+    for _ in range(retries):
+        r = _req("/session/fill", {"selector": selector, "value": value})
+        if r.get("_http") == 409:
+            time.sleep(6)
+            continue
+        return r.get("status") == "ok"
+    return False
 
 
 def _body(n=3000):
@@ -110,6 +130,57 @@ def _attach():
             return False
         return True
     return False
+
+
+def _inject_session():
+    """Push the extracted X cookies into the live bridge context — the
+    profile sits at the login flow after consumer churn even though the
+    harvested session is live. Sources (first hit wins): local
+    /app/cookies/twitter_*.txt files (running inside browser-novnc), or
+    SecretStore X_WEB_* (running inside social-api)."""
+    jar = {}
+    for name in ("auth_token", "ct0", "twid", "guest_id"):
+        try:
+            v = open(f"/app/cookies/twitter_{name}.txt").read().strip()
+            if v:
+                jar[name] = v
+        except OSError:
+            pass
+    # env-var jar (launch wrapper passes X_WEB_* from .env — covers the
+    # adhoc bridge container which has neither cookies dir nor SecretStore)
+    if "auth_token" not in jar:
+        try:
+            jar.update(json.loads(os.environ.get("X_WEB_COOKIES_JSON", "")))
+        except Exception:
+            pass
+        for evar, ck in (("X_WEB_AUTH_TOKEN", "auth_token"),
+                         ("X_WEB_CT0", "ct0")):
+            v = os.environ.get(evar, "")
+            if v:
+                jar[ck] = v
+    if "auth_token" not in jar:
+        try:
+            import asyncio
+            from app.services.secret_store import SecretStore
+            ss = SecretStore()
+
+            async def _get(k):
+                return await ss.get(k)
+            raw = asyncio.run(_get("X_WEB_COOKIES_JSON")) or ""
+            jar.update(json.loads(raw) if raw.strip() else {})
+            for k in ("X_WEB_AUTH_TOKEN", "X_WEB_CT0"):
+                v = asyncio.run(_get(k))
+                if v:
+                    jar[k[6:].lower()] = v
+        except Exception as e:
+            print("store read err:", type(e).__name__, str(e)[:120])
+    if "auth_token" not in jar:
+        return False
+    cookies = [{"name": k, "value": v, "domain": ".x.com", "path": "/",
+                "secure": True, "sameSite": "None"}
+               for k, v in jar.items() if v]
+    r = _req("/session/cookies", {"cookies": cookies})
+    return r.get("status") == "ok"
 
 
 def _store_secret(secret):
@@ -177,18 +248,36 @@ def cmd_drive():
         _state(status="mutex_timeout", at=time.time())
         return 2
     print("attached — driving enrollment")
+    if not _inject_session():
+        print("no extracted cookies to inject")
+        _state(status="no_cookies", at=time.time())
+        return 2
+    _nav("https://x.com/home")
+    # X retired SideNav_AccountSwitcher_Button — detect the logged-in home
+    # by the personalized feed instead ("For you" tab + account handle).
+    if not _ev("document.body && (document.body.innerText.includes('@TBaltzakis')"
+               " || !!document.querySelector('[data-testid=ScrollSnap-List]'))"):
+        print("x.com/home shows logged-out — session dead in context")
+        _state(status="session_dead", at=time.time())
+        return 2
+    print("session live in context")
     _nav(VERIFY_URL)
+    # the settings layer renders on top of the feed — body.innerText leads
+    # with background home text, so match the 2FA layer specifically.
+    _ev("""(() => new Promise(res => {
+      const t0 = Date.now();
+      const iv = setInterval(() => {
+        if (/Authentication app/.test(document.body.innerText)
+            || Date.now() - t0 > 20000) { clearInterval(iv); res(1); }
+      }, 500);
+    }))()""")
     # click through to Authentication app
     for _ in range(3):
-        if _click("div[role=button],a,span", "Authentication app"):
+        if _click("div[role=button],div[role=link],a,span",
+                  "Authentication app"):
             break
         _nav(VERIFY_URL)
     time.sleep(6)
-    body = _body()
-    if "Something went wrong" in body:
-        _ev("location.reload(); 'r'")
-        time.sleep(9)
-        body = _body()
     # password confirm gate
     if _ev("!!document.querySelector('input[type=password]')"):
         if not pw:
@@ -197,27 +286,58 @@ def cmd_drive():
             return 3
         _fill("input[type=password]", pw)
         time.sleep(1)
-        _click("div[role=button],button", "Confirm") or \
-            _click("div[role=button],button", "Next") or \
-            _click("div[role=button],button", "Continue")
+        for t in ("Confirm", "Next", "Continue"):
+            if _click("div[role=button],button", t):
+                break
         time.sleep(7)
-        body = _body()
-    # the base32 secret is shown for manual entry
-    m = re.search(r"\b([A-Z2-7]{16,32})\b", body)
-    if not m:
-        print("no secret on page — body head:", body[:200].replace("\n", " "))
+    # the base32 secret is shown for manual entry — X may hide it behind a
+    # "can't scan / enter manually" toggle; also collect any otpauth URI.
+    body = _body(12000)
+    secret = None
+    m = re.search(r"otpauth://totp/[^?\s]+\?[^\"'\s]*secret=([A-Z2-7]{16,32})",
+                  body)
+    if m:
+        secret = m.group(1)
+    else:
+        m = re.search(r"\b([A-Z2-7]{16,32})\b", body)
+        if m:
+            secret = m.group(1)
+    if not secret:
+        # try flipping the manual-key reveal and re-read
+        for t in ("enter a text code", "Can't scan", "Or enter code",
+                  "text code", "Copy"):
+            if _click("div[role=button],button,span,a", t):
+                time.sleep(4)
+                body = _body(12000)
+                m = re.search(r"\b([A-Z2-7]{16,32})\b", body)
+                if m:
+                    secret = m.group(1)
+                    break
+    if not secret:
+        print("no secret on page — body tail:",
+              body[-400:].replace("\n", " "))
         _state(status="no_secret", at=time.time())
         return 4
-    secret = m.group(1)
     _store_secret(secret)
     print("secret captured -> store+.env (masked)")
-    # confirm with a live code
+    # confirm with a live code (pyotp, or inline HMAC-SHA1 fallback —
+    # browser-novnc has no pyotp)
     code = None
     try:
         import pyotp
         code = pyotp.TOTP(secret).now()
     except ImportError:
-        pass
+        try:
+            import base64 as b64, hashlib, hmac, struct
+            key = b64.b32decode(secret.upper())
+            ctr = int(time.time()) // 30
+            digest = hmac.new(key, struct.pack(">Q", ctr),
+                              hashlib.sha1).digest()
+            off = digest[-1] & 0x0F
+            code = str(struct.unpack(">I", digest[off:off+4])[0]
+                       & 0x7FFFFFFF).zfill(6)[-6:]
+        except Exception:
+            pass
     if code and _ev("!!document.querySelector('input[inputmode=numeric],"
                     "input[autocomplete=one-time-code]')"):
         _fill("input[inputmode=numeric],input[autocomplete=one-time-code]",
