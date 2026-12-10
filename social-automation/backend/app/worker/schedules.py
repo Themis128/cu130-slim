@@ -56,6 +56,21 @@ class RotatingPhaseSchedule(schedule):
         self.window_end = window_end
         self._phase_mod = min(period_hours, window_end - window_start + 1)
 
+    def __reduce__(self):
+        """Pickle with the REAL constructor args.
+
+        celery's stock ``schedule.__reduce__`` returns
+        ``(type(self), (self.run_every,))`` — unpickling then passes a
+        ``timedelta`` as ``period_hours`` and ``period_hours < 1`` raises
+        TypeError, which crash-loops celery-beat on every restart
+        (first hit 2026-12-10 after a host reboot).
+        """
+        return (
+            type(self),
+            (self.period_hours, self.minute, self.salt,
+             self.window_start, self.window_end),
+        )
+
     def _phase(self, day: date) -> int:
         seed = hashlib.md5(f"{self.salt}:{day.isoformat()}".encode()).hexdigest()
         return int(seed[:8], 16) % self._phase_mod
