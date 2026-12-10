@@ -19,7 +19,7 @@ driven through the debug Chrome CDP session (`:9229` relay → Windows
 |---|---|---|
 | Member DP (Member) | app `265077368` → Products → Request access modal | business-email verify click inside modal |
 | Member DP (3rd Party) | same | legal/business info + privacy policy + email verify |
-| Matched Audiences | app `264925843` product | support case (denied "business verification failed") — check case status in portal Support |
+| Matched Audiences | app `264925843` product | support case `CAS-12515147-Z9F1G9` pending — **API truth (2026-12-10): reads work, writes 403** (`partnerApiDmpSegments.CREATE` needs `rw_dmp_segments`). See memory `linkedin-matched-audiences-truth-2026-12` |
 | CM Standard Tier | Qualtrics `SV_3Q1SbLSZoImyw6O` | ~2 min screen recording w/ US-English audio — see `cm-survey-ops` for post-recording automation |
 
 ## Probe
