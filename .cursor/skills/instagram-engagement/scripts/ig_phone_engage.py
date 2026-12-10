@@ -114,20 +114,60 @@ def _feed_visible(d) -> bool:
     return sum(m in joined for m in FEED_MARKERS) >= 2
 
 
+def _click_home_tab(d) -> bool:
+    """Tap the bottom-nav Home tab when it is visible.
+
+    IG keeps the tab bar on profile/search/reels surfaces too, so merely
+    seeing tab labels is not proof that the main loop is on the home feed.
+    Restrict the match to the lower nav zone to avoid post text containing
+    the word "Home".
+    """
+    h = d.dump_hierarchy()
+    cands = []
+    for m in re.finditer(
+        r'content-desc="Home[^"]*"[^>]*'
+        r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',
+        h,
+    ):
+        x1, y1, x2, y2 = map(int, m.groups())
+        cy = (y1 + y2) // 2
+        if cy > 1900:
+            cands.append((cy, (x1 + x2) // 2))
+    if not cands:
+        return False
+    cy, cx = max(cands)
+    d.click(cx, cy)
+    return True
+
+
 def ensure_feed(d, serial: str) -> bool:
-    """Back out of viewers/sheets until the tab bar is visible."""
+    """Back out of viewers/sheets, relaunch IG if needed, then explicitly
+    select the Home tab. The tab bar is visible on profile/search surfaces
+    too; without selecting Home the engagement loop can keep scrolling the
+    wrong surface after a follow-back detour."""
     for _ in range(4):
         if _dead_session(d):
             print("SESSION_DEAD markers on screen", file=sys.stderr)
             return False
         if _feed_visible(d):
+            if _click_home_tab(d):
+                time.sleep(2.0)
             return True
-        d.press("back")
-        time.sleep(1.5)
+        current = (d.app_current().get("package") or "")
+        if IG_PKG not in current:
+            d.app_start(IG_PKG)
+            time.sleep(4)
+        else:
+            d.press("back")
+            time.sleep(1.5)
     d.shell(["am", "start", "-n",
              f"{IG_PKG}/.activity.MainTabActivity"])
     time.sleep(4)
-    return _feed_visible(d)
+    if _feed_visible(d):
+        if _click_home_tab(d):
+            time.sleep(2.0)
+        return True
+    return False
 
 
 def connect(serial: str):
@@ -372,7 +412,12 @@ def goto_followers_list(d) -> bool:
     x1, y1, x2, y2 = map(int, m.groups())
     d.click((x1 + x2) // 2, (y1 + y2) // 2)
     time.sleep(3)
-    return bool(_follow_buttons(d))
+    h = d.dump_hierarchy()
+    return bool(
+        _follow_buttons(d)
+        or re.search(r'(?:text|content-desc)="Followers"', h)
+        or re.search(r'(?:text|content-desc)="Following"', h)
+    )
 
 
 def scroll_feed(d):
@@ -419,7 +464,10 @@ def main() -> int:
             print("followers list unreachable", file=sys.stderr)
         d.press("back")
         time.sleep(2)
-        ensure_feed(d, args.serial)
+        if not ensure_feed(d, args.serial):
+            print("could not restore home feed after follow-back lane — aborting",
+                  file=sys.stderr)
+            return 3
 
     while (time.time() < deadline
            and (likes < args.likes or comments < args.comments
