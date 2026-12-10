@@ -36,7 +36,6 @@ Topology notes (hard-won):
   - Meta keeps one passkey row per device class; a second enrollment shows
     "Passkey updated" (replace semantics).
 """
-import base64
 import json
 import os
 import subprocess
@@ -220,8 +219,8 @@ def cmd_enroll() -> int:
         existing = open(ENV_FILE).read() if os.path.exists(ENV_FILE) else ""
         line = f"META_PASSKEY_CRED_ENC={enc}"
         if "META_PASSKEY_CRED_ENC=" in existing:
-            lines = [line if l.startswith("META_PASSKEY_CRED_ENC=") else l
-                     for l in existing.splitlines()]
+            lines = [line if ln.startswith("META_PASSKEY_CRED_ENC=") else ln
+                     for ln in existing.splitlines()]
             open(ENV_FILE, "w").write("\n".join(lines) + "\n")
         else:
             with open(ENV_FILE, "a") as f:
