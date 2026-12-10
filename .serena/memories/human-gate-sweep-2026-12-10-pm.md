@@ -61,3 +61,63 @@
 - viber watch: in-container run verified HITS:0 (PR #3410 fix live).
 - fb-sidecar: has_session true, page_ok true after restart — earlier
   gate_drive 'live?' inconclusive is cosmetic.
+
+## Update 4 — battle test + physical-gate tools landed (PRs #3429 #3430 #3435)
+- gbp_verify_options.py live-verified on phone Chrome: reaches
+  business.google.com/locations, clicks row + Get verified. Fixed:
+  phone_cdp has `targets` not `tabs`, eval takes URL substring not id,
+  empty substr hits pages[0] (can be unrelated tab — never use), SPA
+  needs real pointer/mouse sequence, classify only parsed methods list.
+- gbp_unblock.py: CF zone 7025298073d6a5c645a6ad9add0cbf0e confirmed;
+  --add-txt writes google-site-verification TXT via CF API.
+- meta_id_upload.py: CDP DOM.setFileInputFiles for Meta upload-id step;
+  refuses repo paths; --walk-first chains meta_verify_drive.
+- meta_verify_drive.py walks BSH identity wizard, auto-OTP via
+  phone_gmail_otp/ADB SMS, stops at ID/passkey/card.
+- Stale branches chore/li-phone-lane-wip + fix/li-phone-watch-guards
+  DELETED 2026-12-10 — content fully on master via rebuilds #3438/#3439.
+- Remaining owner actions: SC domain verify (gbp_unblock), ID scan file
+  outside repo (meta_id_upload), GBP live shoot if still video-only,
+  billing cards, LinkedIn push tap, Meta identity action in BSH.
+
+## Update 5 — LinkedIn Member DP gate CLEARED (2026-12-10 eve)
+- `r_dma_portability_self_serve` token minted via portal OAuth Token Tools
+  on phone Chrome CDP lane — bypassed dead :9225/:9229 browser sessions.
+- App `cloudless-gr-dma-member` (265100977). Token stored as
+  `LINKEDIN_MEMBER_DP_TOKEN` in secret store (store-only key, verified).
+- Verified live: GET memberAuthorizations returns DMA authorization,
+  archiving ACTIVE. DMA endpoints need `Linkedin-Version: 202312` ONLY —
+  monthly versions all 426 NONEXISTENT_VERSION.
+- Full runbook + endpoint cheat sheet: memory `linkedin-member-dp-live-2026-12`.
+- LinkedIn browser sessions still dead (reCAPTCHA) but NO LONGER block
+  Member DP data pulls; portal UI gates (Matched Audiences case, dev-app
+  management) still need a login.
+## Owner directive — FREE TIER ONLY (2026-12-10)
+Billing cards are a DECLINED gate, not pending: the estate stays on free
+tiers deliberately. Never add a payment method to WhatsApp/Meta (or any
+platform) unless the owner explicitly reverses this. whatsapp-cost-guard
+already hard-blocks paid sends; extend the same posture to any future
+billing prompts — surface as informational, never as an action item.
+
+## Update 5 — late sweep: gates re-triaged
+- TELEGRAM PHONE-CODE GATE IS CLOSED (stale listing): TG_API_ID/HASH are
+  in .env and the Telethon archive session ~/.local/share/telegram-archive/
+  archive.session is LIVE — `telegram_archive.py status`/`sync` just
+  pulled 31 msgs across all channels (hourly cron `17 * * * *`). The
+  tg_login_phone.py lane exists if the session ever dies; no human step
+  remains for telegram-archive. The optional chigwell telegram-mcp
+  server is NOT registered in .devin/mcp_config.json — not a gate.
+- X TOTP --drive reached enrollment URL
+  (x.com/settings/account/login_verification/authentication_app) with
+  session live; X rendered its transient "Something went wrong" page.
+  CDP relay :9229 flaps (200→000 cycles, relay proc restarts ~hourly) —
+  re-run --drive when stable; no credential blocker remains.
+- Meta ID scan upload: no ID-named file found in Windows Downloads/
+  Documents/Desktop or ~/Downloads — genuinely needs the owner to drop
+  one scan file outside the repo for meta_id_upload.py (PR #3430 lane).
+- LinkedIn device approval: fresh device_approval challenge fired at
+  14:19Z; watcher restarted (24-iter rounds x3, proactive in-app tap at
+  iters 4/16). ntfy P3 already sent for prior exhaustion.
+- GBP verify census snapshot showed LinkedIn access-code wall — the
+  gbp_verify_options phone-Chrome lane needs a live LinkedIn session;
+  tied to the same device-approval gate.
