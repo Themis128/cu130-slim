@@ -166,3 +166,27 @@ billing prompts — surface as informational, never as an action item.
   re-fetched via GET /session/cookies).
 - SMS lane dead: X phone-verify SMS to +306977777838 never arrived in
   the SMS provider (>10min) — abandoned; email reset was the working lane.
+
+## Update 8 — X password truth RESTORED + full chain verified
+- Deliberate password reset completed on browser-novnc-adhoc:9224:
+  settings -> Account information -> "Forgot password?" -> Email
+  (mouse-click REQUIRED — JS .click() doesn't fire X's handlers) ->
+  code 117685 via gmail-local -> "Choose a new password" -> new
+  TWITTER_LOGIN_PASSWORD set (23-char random) -> "password has been
+  changed".
+- New password stored: .env TWITTER_LOGIN_PASSWORD + SecretStore
+  TWITTER_LOGIN_PASSWORD (verified equal).
+- END-TO-END PROOF: fresh login on adhoc — email+new password ->
+  "Enter your two factor code" -> TOTP 578705 generated inline from
+  stored TWITTER_TOTP_SECRET -> x.com/home logged in. The full
+  credential+2FA chain is now unattended-capable.
+- Fresh post-login cookies re-synced everywhere (browser-novnc +
+  adhoc /app/cookies, .env X_WEB_*, SecretStore X_WEB_*).
+- GOTCHA for future drives: X JF onboarding buttons need REAL mouse
+  events (/session/mouse-click at element coords); el.click() and
+  /session/click text-match silently no-op on several screens.
+  Code inputs may have no name attr — use input[type=text].
+- social-api restarted twice mid-drive (host RAM pressure, 11GB total);
+  restart policy recovered it both times.
+- li-device-approve-watch restarted (was dead); sidecar has_session
+  but rate_limited cooldown — LinkedIn device approval still pending.
