@@ -10,6 +10,7 @@ itself + shreds the file.**
 |---|---|
 | `bsky*.txt` | `bsky_provision.py connect --handle cloudless.gr --password <secret>` |
 | `viber*.txt` | `viber_provision.py --token <secret>` |
+| `ubuntu-pro*.txt` / `ubuntu_pro*.txt` | `~/home-ops/scripts/pro-attach.py --file` → `sudo -n pro attach` + ESM upgrade verify (host lane, WSL passwordless sudo) |
 
 ## Tool
 
