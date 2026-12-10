@@ -38,6 +38,25 @@ EspoCRM / Postgres / Polar stay authoritative; these tables only project.
   after dedupe. `status`: proposed → approved/rejected → done/failed;
   `requires_approval`, `priority`, `est_sends`, `payload`, `outcome`.
 
+### Projection sources (updated 2026-12-10, engagement sync)
+
+`funnel_state.rebuild()` merges these signals into the person graph:
+
+| Source | Stage effect |
+|---|---|
+| EspoCRM leads/contacts/opps | lead_new → won/lost by status |
+| local `leads` + email recipients | lead_new → lead_nurtured |
+| survey responses / site-intent forms | engaged |
+| WhatsApp inbound | engaged — unknown senders project as phone-keyed persons |
+| unified-inbox threads (IG/Messenger/WA) | engaged — unknown senders project as thread-keyed persons (`handle:<platform>:dm:<thread>`) |
+| `engagement_candidates` (engagement lanes) | audience; a resolvable LinkedIn slug → lead_new + `linkedin_reachable` |
+| agency audits/proposals/projects | audit_done / proposal_sent / won |
+
+Engagement-candidate persons key as `handle:<platform>:<slug-or-name>`;
+exact LinkedIn-slug matches enrich existing persons instead of
+duplicating, own-account handles are self-excluded, and
+`meta.engagement_orbit` carries per-platform post counts/tier/connection.
+
 ## SENSE → PLAN (`app/services/funnel_brain.py`)
 
 `collect()` builds a `FunnelSnapshot` with cohorts:
