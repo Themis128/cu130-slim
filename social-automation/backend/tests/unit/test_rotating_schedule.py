@@ -72,3 +72,19 @@ def test_window_validation():
         _sched(24, 0, "x", window_start=22, window_end=8)
     with pytest.raises(ValueError):
         _sched(0, 0, "x")
+
+
+def test_pickle_roundtrip_via_shelve_rebuilds_schedule(tmp_path):
+    """PersistentScheduler shelve stores pickled ScheduleEntry objects —
+    unpickling must rebuild RotatingPhaseSchedule with its own __init__
+    signature, not celery's base (run_every, relative, nowfun)."""
+    import pickle
+
+    s = RotatingPhaseSchedule(24, 30, "tiers", window_start=8, window_end=22)
+    s2 = pickle.loads(pickle.dumps(s))
+    assert (s2.period_hours, s2.minute, s2.salt) == (24, 30, "tiers")
+    assert (s2.window_start, s2.window_end) == (8, 22)
+    assert s2.slots_for(date(2026, 12, 10)) == s.slots_for(date(2026, 12, 10))
+    # is_due must return the (due, seconds) tuple celery's tick expects.
+    due, nxt = s2.is_due(NOW - timedelta(days=1))
+    assert isinstance(nxt, float)
