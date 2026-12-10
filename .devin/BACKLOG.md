@@ -7251,7 +7251,7 @@ mounted in this session's server list.
 
 - [x] Owner directive implemented: engagement strategies run at different hours daily.
   - Celery: `RotatingPhaseSchedule` (app/worker/schedules.py) on 6 lanes; `daily-engagement-summary` beat 23:50 Athens → `tasks/engagement_report.py` emails the day's slots + act counts via send_email digest + Redis dedupe.
-  - Host cron: `~/scripts/engagement_daily_vary.py` (home-ops bd980db) — hourly cron gate, md5-rotated slots; 6 lanes incl. newly-scheduled fb-engage-pass (:53).
-  - Tests: tests/unit/test_rotating_schedule.py (8 tests). Serena memory: engagement-daily-varying-hours-2026-12-10.
+  - Host cron: `~/scripts/engagement_daily_vary.py` (home-ops bd980db) — hourly cron gate, md5-rotated slots. fb-engage-pass is omitted because the owner reverted that scheduled lane; bluesky-engage-pass is omitted while PR #3341 is compliance-blocked.
+  - Tests: tests/unit/test_rotating_schedule.py + tests/unit/test_engagement_report.py. Serena memory: engagement-daily-varying-hours-2026-12-10.
 - [ ] `watch:` after merge+deploy — first daily-engagement-summary email ~23:50 Athens; verify slots in email match crontab dispatcher output.
-- [ ] `watch:` PRs #3346/#3347/#3341/#3270 still open (auto-merge armed, CI-bound).
+- [ ] `watch:` PR #3341 remains draft/compliance-blocked; #3270 is the remaining CI-concurrency PR.
