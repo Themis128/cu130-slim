@@ -165,9 +165,25 @@ def watch() -> int:
         res = (out.stdout + out.stderr).strip()
         print(res[:400])
         if "HITS:0" not in res and "HITS:" in res and not st.get("alerted"):
+            # attach the terms-vs-rate-card analysis when viber_terms.py
+            # sits next to this script (host lane; cron must docker cp
+            # BOTH files into the container)
+            analysis = ""
+            terms = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "viber_terms.py")
+            if os.path.exists(terms):
+                try:
+                    t = subprocess.run(
+                        [sys.executable, terms, "reply"],
+                        capture_output=True, text=True, timeout=90,
+                        env=_env_with_mail_pw())
+                    analysis = (t.stdout or t.stderr).strip()[:800]
+                except Exception as te:
+                    analysis = f"terms analysis failed: {te}"
             _alert_ops(
                 "Viber application reply received — commercial terms "
-                "need owner decision. Check tbaltzakis@cloudless.gr")
+                "need owner decision. Check tbaltzakis@cloudless.gr"
+                + (f"\n\n{analysis}" if analysis else ""))
             os.makedirs(os.path.dirname(STATE), exist_ok=True)
             json.dump({"alerted": True, "at": time.time()}, open(STATE, "w"))
     except Exception as e:
