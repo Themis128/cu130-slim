@@ -123,9 +123,16 @@ class TestStageDerivation:
         p = _person(email="a@b.c", has_project=True)
         assert _derive_stage(p) == FunnelStage.won
 
-    def test_handle_only_is_audience(self):
-        p = _person(person_key="handle:li:foo", linkedin_handle="li:foo")
+    def test_handle_only_without_identity_is_audience(self):
+        p = _person(person_key="handle:twitter:@someone")
         assert _derive_stage(p) == FunnelStage.audience
+
+    def test_handle_only_with_linkedin_slug_is_lead_new(self):
+        # A resolvable LinkedIn identity is reachable by the human-paced
+        # connect/DM lane — the same class as the connections.csv harvest
+        # leads the funnel already treats as lead_new + linkedin_reachable.
+        p = _person(person_key="handle:linkedin:jane-prospect", linkedin_handle="jane-prospect")
+        assert _derive_stage(p) == FunnelStage.lead_new
 
 
 class TestScoreTier:

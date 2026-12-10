@@ -106,6 +106,8 @@ def _pg_bundle(**over):
         "site_intents": [],
         "wa_inbound": [],
         "inbox_threads": [],
+        "engagement_candidates": [],
+        "own_handles": {},
     }
     pg.update(over)
     return pg
@@ -172,6 +174,8 @@ class TestCollectPostgres:
                 [({"email": "a@b.c"}, "contact_submit", _NOW)],  # site_intents
                 [("+30 697 000 0000", "Sender", _NOW)],  # wa_inbound
                 [("messenger", "t1", "Sender", "2026-12-01 10:00:00", _NOW)],  # inbox_threads
+                [("linkedin", "someone", "Some One", _NOW, True, True, "high", {})],  # engagement_candidates
+                [("linkedin", "cloudless-gr")],  # own account row
             ]
         )
         out = await fs._collect_postgres(db, uuid.uuid4())
@@ -184,6 +188,8 @@ class TestCollectPostgres:
         assert out["site_intents"][0][1] == "contact_submit"
         assert out["wa_inbound"][0][0] == "+30 697 000 0000"
         assert out["inbox_threads"][0][1] == "t1"
+        assert out["engagement_candidates"][0][0] == "linkedin"
+        assert "cloudless-gr" in out["own_handles"]["linkedin"]
 
 
 class TestPrimaryTeamId:
@@ -358,7 +364,7 @@ class TestInboundSignalFolds:
                 wa_inbound=[
                     ("+30 697-111-2222", "Person A", _NOW),  # exact digits
                     ("306973334444", "Person C", _NOW),  # 12 digits → last-10 match
-                    ("99999999", "Ghost", _NOW),  # no person → skipped
+                    ("99999999", "Ghost", _NOW),  # no person → new phone-keyed person
                 ]
             ),
         )
@@ -366,7 +372,12 @@ class TestInboundSignalFolds:
         assert pa.inbound_msg_count == 1 and pa.last_inbound_at == _NOW
         assert fs._derive_stage(pa) == FunnelStage.engaged
         assert people["email:c@d.e"].inbound_msg_count == 1
-        assert len(people) == 2  # unmatched sender creates nothing
+        # unmatched sender now projects as a phone-keyed engaged person —
+        # an inbound WhatsApp message is the strongest engagement signal
+        ghost = people["handle:whatsapp:99999999"]
+        assert ghost.inbound_msg_count == 1 and ghost.display_name == "Ghost"
+        assert fs._derive_stage(ghost) == FunnelStage.engaged
+        assert len(people) == 3
 
     def test_inbox_threads_unique_name_match_dedup_and_fallbacks(self):
         people: dict = {}
@@ -380,7 +391,7 @@ class TestInboundSignalFolds:
                     ("messenger", "t1", "Sofia Nikolaidou", "2026-12-01 10:00:00", _NOW),
                     ("messenger", "t1", "Sofia Nikolaidou", "2026-12-02 10:00:00", _NOW),  # same thread → deduped
                     ("messenger", "t2", "shared name", None, _NOW),  # ambiguous → skipped
-                    ("instagram", "t3", "Unknown Person", None, _NOW),  # no match → skipped
+                    ("instagram", "t3", "Unknown Person", None, _NOW),  # no match → thread-keyed person
                     ("whatsapp", None, "Sofia Nikolaidou", "2026-12-03 10:00:00", _NOW),  # no thread_id → tkey by name
                 ]
             ),
@@ -390,6 +401,10 @@ class TestInboundSignalFolds:
         assert sofia.last_inbound_at == fs._parse_dt("2026-12-03 10:00:00")
         assert fs._derive_stage(sofia) == FunnelStage.engaged
         assert people["email:a@x.io"].inbound_msg_count == 0
+        unknown = people["handle:instagram:dm:t3"]
+        assert unknown.display_name == "Unknown Person"
+        assert unknown.inbound_msg_count == 1
+        assert fs._derive_stage(unknown) == FunnelStage.engaged
 
     def test_inbox_threads_fall_back_to_captured_at(self):
         people: dict = {}
@@ -400,6 +415,159 @@ class TestInboundSignalFolds:
         )
         p = people["email:x@x.io"]
         assert p.inbound_msg_count == 1 and p.last_inbound_at == _NOW
+
+
+class TestEngagementCandidateFold:
+    """engagement_candidates → funnel persons — the social engagement →
+    funnel sync. Niche authors project as audience; 1st-degree connections
+    bump to lead_new and become LinkedIn-reachable when a slug is known."""
+
+    def _cand(self, platform="linkedin", handle="Jane Prospect", name=None, is_conn=False, tier="medium", meta=None, posted=None):
+        return (platform, handle, name or handle, posted or _NOW, is_conn, True, tier, meta or {})
+
+    def test_candidate_projects_audience_person(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(engagement_candidates=[self._cand(platform="twitter", handle="@nichedev")]),
+        )
+        p = people["handle:twitter:@nichedev"]
+        assert p.engagement_count == 1 and p.touch_count == 1
+        assert "engagement" in p.meta["lanes"]
+        assert fs._derive_stage(p) == FunnelStage.audience
+
+    def test_posts_by_same_author_merge_into_one_person(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                engagement_candidates=[
+                    self._cand(handle="Jane Prospect", posted=_NOW - timedelta(days=2)),
+                    self._cand(handle="jane prospect", posted=_NOW),
+                ]
+            ),
+        )
+        keyed = [k for k in people if "jane" in k]
+        assert len(keyed) == 1
+        p = people[keyed[0]]
+        assert p.engagement_count == 1  # one orbit touch per author
+        assert p.meta["engagement_orbit"]["linkedin"]["posts"] == 2
+
+    def test_linkedin_connection_bumps_lead_new_and_reachable(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                engagement_candidates=[
+                    self._cand(is_conn=True, meta={"prospect_handle": "jane-prospect"}),
+                ]
+            ),
+        )
+        p = people["handle:linkedin:jane-prospect"]
+        assert fs._derive_stage(p) == FunnelStage.lead_new
+        assert p.linkedin_handle == "jane-prospect"
+        fin = fs._finalize(p, uuid.uuid4())
+        assert fin["linkedin_reachable"] is True
+
+    def test_display_name_only_candidate_not_linkedin_reachable(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(engagement_candidates=[self._cand(is_conn=True)]),  # no slug in meta
+        )
+        p = people["handle:linkedin:jane prospect"]
+        assert fs._derive_stage(p) == FunnelStage.audience  # display names can't drive automation
+        fin = fs._finalize(p, uuid.uuid4())
+        assert fin["linkedin_reachable"] is False
+
+    def test_candidate_with_blank_handle_skipped(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(engagement_candidates=[("linkedin", "  ", "Jane Prospect", _NOW, False, True, "medium", {})]),
+        )
+        assert not people
+
+    def test_candidate_first_seen_tracks_earliest_post(self):
+        # Rows arrive out of order — first_seen must be the earliest post.
+        people: dict = {}
+        earlier = _NOW - timedelta(days=5)
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                engagement_candidates=[
+                    self._cand(handle="Jane Prospect", posted=_NOW),
+                    self._cand(handle="jane prospect", posted=earlier),
+                ]
+            ),
+        )
+        p = people["handle:linkedin:jane prospect"]
+        assert p.first_seen_at == earlier
+
+    def test_wa_inbound_sender_without_digits_skipped(self):
+        people: dict = {}
+        fs._apply_postgres(people, _pg_bundle(wa_inbound=[("not-a-phone", "Name", _NOW)]))
+        assert not people
+
+    def test_inbox_unknown_sender_matching_own_account_skipped(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                inbox_threads=[("instagram", "t5", "cloudless.gr", None, _NOW)],
+                own_handles={"instagram": {"cloudless.gr", "cloudlessgr"}},
+            ),
+        )
+        assert not people
+
+    def test_inbox_unknown_sender_whitespace_thread_skipped(self):
+        # thread_id truthy-but-blank normalizes to nothing — without a
+        # thread part there is no stable key to project the sender under.
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(inbox_threads=[("instagram", "   ", "Total Stranger", None, _NOW)]),
+        )
+        assert not people
+
+    def test_slug_matches_existing_person_enriches_instead_of_duplicating(self):
+        people: dict = {}
+        fs._merge_person(people, "email:jane@corp.example", linkedin_handle="https://www.linkedin.com/in/jane-prospect/")
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                engagement_candidates=[
+                    self._cand(is_conn=True, meta={"prospect_handle": "jane-prospect"}),
+                ]
+            ),
+        )
+        assert "handle:linkedin:jane-prospect" not in people
+        p = people["email:jane@corp.example"]
+        assert p.engagement_count == 1 and "engagement" in p.meta["lanes"]
+
+    def test_own_account_handles_excluded(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                engagement_candidates=[
+                    self._cand(platform="instagram", handle="cloudless.gr"),
+                    self._cand(platform="instagram", handle="realprospect"),
+                ],
+                own_handles={"instagram": {"cloudless.gr"}},
+            ),
+        )
+        assert not any("cloudless" in k for k in people)
+        assert "handle:instagram:realprospect" in people
+
+    def test_test_flagged_names_marked(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(engagement_candidates=[self._cand(platform="tiktok", handle="test-account", name="test acc")]),
+        )
+        assert people["handle:tiktok:test-account"].is_test is True
+
 
 
 class TestPersonKeysFor:
@@ -618,6 +786,8 @@ class TestStageEnteredAt:
                 [],  # site_intents
                 [],  # wa_inbound
                 [],  # inbox_threads
+                [],  # engagement_candidates
+                [],  # own_handles
                 [
                     ("email:a@x.io", FunnelStage.lead_nurtured, old_same),
                     ("email:b@x.io", "audience", old_other),
