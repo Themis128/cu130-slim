@@ -7246,3 +7246,12 @@ mounted in this session's server list.
 - **Still open at note time**: #3270, #3281, #3341 — all auto-merge armed; blocked only on `test`/`integration-test` CI.
 - **Infra flake class (recurring)**: self-hosted `cu130-slim` runners lose `unix:///var/run/docker.sock` during docker-desktop/WSL flaps (07:26Z, 19:10Z instances) killing containerized jobs at init; `container-scan` hit HTTP 403 on a github archive fetch (shared-IP rate limit); the vitest step emitted ~100MB of jsdom console dumps turning a ~25min suite into 45-85min marathons that hit job timeouts. Parallel lane responses: #3309 vitest worker cap, `58008857c` fleet serialization, `418e9e70f` test-title fixture fix on #3281.
 - **Tooling note**: GH_TOKEN lacks `actions:write` (rerun-failed API 404s); reruns go through `mcp-docker` `actions_run_trigger` (rerun_failed_jobs works once the run completes — 403 "already running" while in flight) or update-branch/retrigger commits.
+
+## 2026-12-10 — Engagement rotating hours + daily summary (PR #3348)
+
+- [x] Owner directive implemented: engagement strategies run at different hours daily.
+  - Celery: `RotatingPhaseSchedule` (app/worker/schedules.py) on 6 lanes; `daily-engagement-summary` beat 23:50 Athens → `tasks/engagement_report.py` emails the day's slots + act counts via send_email digest + Redis dedupe.
+  - Host cron: `~/scripts/engagement_daily_vary.py` (home-ops bd980db) — hourly cron gate, md5-rotated slots. fb-engage-pass is omitted because the owner reverted that scheduled lane; bluesky-engage-pass is omitted while PR #3341 is compliance-blocked.
+  - Tests: tests/unit/test_rotating_schedule.py + tests/unit/test_engagement_report.py. Serena memory: engagement-daily-varying-hours-2026-12-10.
+- [ ] `watch:` after merge+deploy — first daily-engagement-summary email ~23:50 Athens; verify slots in email match crontab dispatcher output.
+- [ ] `watch:` PR #3341 remains draft/compliance-blocked; #3270 is the remaining CI-concurrency PR.
