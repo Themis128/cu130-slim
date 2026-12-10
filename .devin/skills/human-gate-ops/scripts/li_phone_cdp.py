@@ -58,7 +58,7 @@ E = _env()
 LI_USER = E.get("LINKEDIN_USERNAME") or E.get("LINKEDIN_EMAIL")
 LI_PASS = E.get("LINKEDIN_PASSWORD")
 
-class CDP:
+class CDPSession:
     def __init__(self):
         ver = json.loads(urllib.request.urlopen(
             CDP + "/json/version", timeout=8).read())
@@ -138,7 +138,7 @@ def main():
         print(json.dumps({"stage": "cdp_unreachable"})); return
     print("device:", dev, "cdp: ok", flush=True)
 
-    c = CDP()
+    c = CDPSession()
     # fresh target — existing tabs are frozen and stall commands
     r = c.call("Target.createTarget",
                {"url": LOGIN_URL, "newWindow": False, "background": False})
