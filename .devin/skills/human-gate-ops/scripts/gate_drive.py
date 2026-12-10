@@ -252,7 +252,26 @@ def drive_meta_billing():
                    "design; wa_cost_guard blocks paid sends; "
                    "meta_billing_open.py opens the page if ever wanted"}
 
+def drive_creds_probe():
+    """Stored-credential freshness across every gated platform — tells a
+    gate whether its blocker is a dead session (seeder fixes) or a dead
+    secret (human re-capture needed)."""
+    tool = Path(__file__).with_name("gate_creds_probe.py")
+    r = subprocess.run([sys.executable, str(tool)],
+                       capture_output=True, text=True, timeout=300)
+    return {"status": "probed", "report": (r.stdout + r.stderr).strip()[:2000]}
+
+def drive_leadgen_test():
+    """leads_retrieval App Review evidence — fires a Graph test_lead so the
+    webhook path is exercised end-to-end without ad spend."""
+    tool = Path(__file__).with_name("leadgen_test_drive.py")
+    r = subprocess.run([sys.executable, str(tool), "status"],
+                       capture_output=True, text=True, timeout=120)
+    return {"status": "probed", "report": (r.stdout + r.stderr).strip()[:1200]}
+
 GATES = {
+    "creds": drive_creds_probe,
+    "leadgen": drive_leadgen_test,
     "fb-sidecar": drive_fb_sidecar,
     "fb-reset": drive_fb_reset,
     "linkedin-sidecar": drive_linkedin_sidecar,
