@@ -62,6 +62,18 @@ python3 .devin/skills/gh-run-wedge-ops/scripts/gh_wedge.py watch <pr> --minutes 
 4. **Last resort:** GitHub Support — a stuck run can keep blocking
    later runs in the same `concurrency` group (actions/runner#3872).
 
+## Rerun permissions gap (2026-12-10)
+
+`GH_TOKEN`/`~/.git-credentials` lacks `actions:write` —
+`POST .../rerun-failed` 404s even on completed runs. Working rerun lanes:
+
+- `mcp-docker` toolbox `actions_run_trigger` (`rerun_failed_jobs`) — has
+  proper actions:write; returns 403 "already running" while the run is
+  still in progress, so only fire AFTER the run completes.
+- `gh run rerun --failed` when the token DOES have scope (cloud agents
+  with fuller tokens).
+- The retrigger-on-new-head ladder above — always works, no scope needed.
+
 ## Facts that save time
 
 - A cancelled-then-rerun attempt returns HTTP 409 "Cannot cancel a
