@@ -84,3 +84,13 @@ business.facebook.com/latest/settings/business_info.
   `~/.local/state/meta-bsh-snapshot.json` for the next agent run.
   Anything needing ID upload / passkey / card is the single remaining
   human action — surface it, don't fake it.
+
+## Identity-verification wizard walk — `meta_verify_drive.py`
+When BSH's "What you can do" leads to an identity check, this driver
+walks the wizard on debug Chrome :9229: classifies each step
+(otp-email / otp-phone / upload-id / passkey / card), auto-fetches OTPs
+via phone_gmail_otp.py / ADB SMS, submits them, and stops with the exact
+remaining human action at any physical step (ID upload, passkey, card).
+Full step transcript → `~/.local/state/meta-verify-walk.jsonl`.
+Requires live FB session in debug Chrome (FB_COOKIES_JSON seed) — if it
+lands on a login wall, run the fb_reauth lane first.
