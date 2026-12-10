@@ -50,6 +50,10 @@ Conflict rule that worked: when both sides edited the same lines and master's
 version references NEWER incidents/fixes (dates, resurrected services), keep
 HEAD. Verify compose files still parse: `docker compose -f <file> config -q`.
 
+Shared-checkout hazard: parallel agent sessions flip the main checkout's
+branch mid-command — a staged file can vanish on checkout. Do branch work in
+a `git worktree`, never the shared `~/cu130-slim` checkout.
+
 ## After landing
 
 - Delete the source remote branch ONLY after its PR merges and the user
