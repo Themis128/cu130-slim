@@ -46,4 +46,10 @@ jobs:
           (cd env-manager/backend && ruff check .) || status=1
           pip install -q "ruff==0.16.0"
           (cd slack-apps/socialauto-digest && ruff check .) || status=1
+
+          # celery schedule pickle guard — custom celery.schedules subclasses
+          # MUST define __reduce__ or beat shelve unpickles crash-loop it
+          # (2026-12-10 outage). Zero-dep AST scan, see celery-beat-ops skill.
+          python3 .devin/skills/celery-beat-ops/scripts/schedule_pickle_guard.py \
+            social-automation/backend || status=1
           exit $status

@@ -45,10 +45,14 @@ def beat_unhealthy():
 
 
 def shelve_loadable():
+    # copy-first: beat holds an exclusive gdbm lock on the live file
     p = run(["docker", "exec", CONTAINER, "python", "-c",
-             "import shelve;"
-             f"s=shelve.open('{SHELVE_DIR}/celerybeat-schedule',flag='r');"
-             "sum(1 for _ in s.values())"],
+             "import shelve,shutil,glob,os;"
+             f"src=glob.glob('{SHELVE_DIR}/celerybeat-schedule*');"
+             "shutil.copy(src[0],'/tmp/sched-test');"
+             "s=shelve.open('/tmp/sched-test',flag='r');"
+             "sum(1 for _ in s.values());"
+             "os.remove('/tmp/sched-test')"],
             timeout=60, check=False)
     return p.returncode == 0
 
