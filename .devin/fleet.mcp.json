@@ -56,7 +56,10 @@
    "command": "python3",
    "args": [
     "/home/tbaltzakis/cu130-slim/.devin/skills/docker-model-runner/scripts/dmr-mcp-server.py"
-   ]
+   ],
+   "env": {
+    "DMR_BASE": "http://localhost:12436"
+   }
   },
   "socialauto": {
    "transport": "stdio",

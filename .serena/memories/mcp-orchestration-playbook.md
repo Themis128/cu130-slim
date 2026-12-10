@@ -79,6 +79,38 @@ verified end-to-end. The 5 discover failures are child-server issues
 Prefer direct MCPs for the broken five until fixed; `mcp_call` may
 still work on slack-cloudless despite discover failing.
 
+## Battle test v2 — remediation pass (2026-12-10 ~14:45Z)
+Root cause of most v1 failures: a Docker sidecar restart wave
+(~14:18Z) wedged published-port forwards — app healthy inside,
+127.0.0.1:<port> resets. `docker restart <sidecar>` heals the forward.
+
+FIXED:
+- metabase → 19 tools; nextcloud → 168 tools (post-restart);
+  slack-cloudless → 33 tools; n8n → restart healed :5678,
+  n8n_health OK, 25 active workflows
+
+STILL FAILING — real limitations, not transient:
+- linkedin (:9227), airbyte (:9228) → metamcp era-probe POSTs before
+  session init; stateful FastMCP servers answer -32600 "Session not
+  found". metamcp lacks session-id tracking for these. KEEP AS DIRECT
+  MCPs (still registered in mcp_config.json).
+- dmr → FIXED ~15:05Z. Engine was NEVER down: DMR API healthy on
+  Windows :12435 (com.docker.backend); the break was WSL→Windows
+  localhost forwarding for that port. Containers reach it via
+  host.docker.internal; WSL host tools cannot. Fix: dmr-lan-proxy
+  container (:12436 → host.docker.internal:12435) + DMR_BASE env
+  override in BOTH .devin/mcp_config.json and .devin/fleet.mcp.json.
+  dmr_status verified ONLINE, 2 models loaded. GOTCHA: any future
+  'DMR API not reachable' from WSL = check localhost:12435 vs
+  localhost:12436 before assuming engine death; dmr-watchdog's
+  docker-model-runner restart path is a dead end (no such container —
+  DMR is Desktop-internal, not a compose container).
+- cloudflare/cloudflare-api → interactive OAuth (by design; cf CLI)
+- grafana, serena×2 → excluded at config time
+
+FINAL: 25/28 fleet servers verified through gateway; 2 need
+sessionful-HTTP direct fallback (linkedin, airbyte); 3 excluded.
+
 ## Hard limit — RESEARCHED 2026-10 (web+GitHub verified)
 True serena→MCP invocation IS achievable, three ways:
 
