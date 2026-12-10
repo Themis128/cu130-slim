@@ -150,10 +150,9 @@ billing prompts — surface as informational, never as an action item.
 - x_totp_bridge.py --drive (PR #3451, merged) ran on adhoc; password
   gate was SKIPPED on the fresh post-reset session. Enrollment
   completed: settings shows "Authentication app is on".
-  TWITTER_TOTP_SECRET (base32, 16 chars, SWRL...) written to SecretStore
-  + .env mirror at 18:06 — the drive's _store_secret + confirm-code
-  flow verified on-page.
-- TWITTER_BACKUP_CODE=rskv6c97ef4d (single-use) stored in SecretStore.
+  TWITTER_TOTP_SECRET written to SecretStore + .env mirror at 18:06 —
+  the drive's _store_secret + confirm-code flow verified on-page.
+- TWITTER_BACKUP_CODE (single-use) stored in SecretStore.
 - Fresh session cookies harvested -> browser-novnc /app/cookies/
   twitter_*.txt + .env X_WEB_COOKIES_JSON + SecretStore X_WEB_* all synced.
 - CAVEAT: TWITTER_LOGIN_PASSWORD is likely STALE — the reset changed the
