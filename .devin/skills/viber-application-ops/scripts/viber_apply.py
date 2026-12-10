@@ -13,7 +13,12 @@ import sys
 import time
 
 PKG_PATH = "/tmp/viber_application.md"
-STATE = os.path.expanduser("~/.local/state/viber-application/state.json")
+# Runs both on the host and inside social-api (cron docker-execs it there):
+# inside a container HOME is /root, so keep container state on /tmp instead.
+STATE = os.environ.get(
+    "VIBER_STATE",
+    "/tmp/viber-application-state.json" if os.path.exists("/.dockerenv")
+    else os.path.expanduser("~/.local/state/viber-application/state.json"))
 
 PACKAGE = """# Rakuten Viber chatbot application — cloudless.gr
 
@@ -88,19 +93,13 @@ def _state() -> dict:
         return {}
 
 
-def watch() -> int:
-    """Poll the mailbox (via the gmail-ops lane inside the estate) for
-    viber/rakuten replies; alert TG #ops when commercial terms arrive."""
-    st = _state()
-    try:
-        out = subprocess.run(
-            ["docker", "exec", "social-api", "python", "-c", """
+IMAP_SNIPPET = r"""
 import imaplib, os, re
-host = os.environ.get("IMAP_HOST", "mail.cloudless.gr")
-user = os.environ.get("SMTP_USER", "tbaltzakis@cloudless.gr")
-pw = os.environ.get("SMTP_PASSWORD", "")
+host = os.environ.get("IMAP_HOST") or os.environ.get("OMV_IMAP_HOST") or "mail.cloudless.gr"
+user = os.environ.get("IMAP_USER") or os.environ.get("SMTP_USER", "tbaltzakis@cloudless.gr")
+pw = os.environ.get("IMAP_PASSWORD") or os.environ.get("SMTP_PASSWORD", "")
 if not pw:
-    print("no SMTP_PASSWORD in env — skip"); raise SystemExit(0)
+    print("no mail password in env — skip"); raise SystemExit(0)
 M = imaplib.IMAP4_SSL(host)
 M.login(user, pw)
 M.select("INBOX")
@@ -111,21 +110,64 @@ for num in (data[0] or b"").split()[-60:]:
     typ, msg = M.fetch(num, "(BODY[HEADER.FIELDS (FROM SUBJECT)])")
     hdr = msg[0][1].decode("utf-8", "replace") if msg and msg[0] else ""
     if re.search(r"viber|rakuten", hdr, re.I):
-        hits.append(hdr.replace("\\n", " ")[:200])
+        hits.append(hdr.replace("\n", " ")[:200])
 print("HITS:" + str(len(hits)))
 for h in hits[:5]:
     print(h)
 M.logout()
-"""], capture_output=True, text=True, timeout=60)
+"""
+
+
+def _env_with_mail_pw() -> dict:
+    env = dict(os.environ)
+    if "SMTP_PASSWORD" not in env and not os.path.exists("/.dockerenv"):
+        envf = os.path.expanduser("~/cu130-slim/.env")
+        if os.path.exists(envf):
+            for line in open(envf):
+                if line.startswith("SMTP_PASSWORD="):
+                    env["SMTP_PASSWORD"] = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    break
+    return env
+
+
+def _alert_ops(text: str) -> None:
+    """TG #ops alert — host lane via tg_alert.py, in-container lane via the
+    Bot API directly (TG_BOT_TOKEN + TG_CH_OPS are already in social-api env)."""
+    tg_alert = os.path.expanduser(
+        "~/cu130-slim/.devin/skills/telegram-alert-ops/scripts/tg_alert.py")
+    if not os.path.exists("/.dockerenv") and os.path.exists(tg_alert):
+        subprocess.run(["python3", tg_alert, "ops", text],
+                       capture_output=True, timeout=30)
+        return
+    token = os.environ.get("TG_BOT_TOKEN") or os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TG_CH_OPS")
+    if token and chat:
+        import urllib.parse
+        import urllib.request
+        data = urllib.parse.urlencode(
+            {"chat_id": chat, "text": text}).encode()
+        urllib.request.urlopen(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            data=data, timeout=15)
+
+
+def watch() -> int:
+    """Poll the mailbox for viber/rakuten replies; alert TG #ops when
+    commercial terms arrive. Runs the IMAP scan in-process so it works both
+    on the host and inside social-api (the cron docker-execs it there —
+    there is no docker binary in the container)."""
+    st = _state()
+    try:
+        out = subprocess.run(
+            [sys.executable, "-c", IMAP_SNIPPET],
+            capture_output=True, text=True, timeout=60,
+            env=_env_with_mail_pw())
         res = (out.stdout + out.stderr).strip()
         print(res[:400])
         if "HITS:0" not in res and "HITS:" in res and not st.get("alerted"):
-            subprocess.run(
-                ["python3", "/home/tbaltzakis/cu130-slim/.devin/skills/"
-                 "telegram-alert-ops/scripts/tg_alert.py",
-                 "ops", "Viber application reply received — commercial terms "
-                 "need owner decision. Check tbaltzakis@cloudless.gr"],
-                capture_output=True, timeout=30)
+            _alert_ops(
+                "Viber application reply received — commercial terms "
+                "need owner decision. Check tbaltzakis@cloudless.gr")
             os.makedirs(os.path.dirname(STATE), exist_ok=True)
             json.dump({"alerted": True, "at": time.time()}, open(STATE, "w"))
     except Exception as e:
