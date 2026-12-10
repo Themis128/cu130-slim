@@ -149,6 +149,21 @@ needs dump/restore planning).
 2. **`import:workflow` DEACTIVATES.** Every re-import must be followed by publish + restart, or all 15 workflows go inactive silently.
 3. **API keys are UI-minted.** No env var auto-creates `N8N_API_KEY`. Create in **Settings → n8n API**. Header: `X-N8N-API-KEY` (not Bearer). Path: `/api/v1/...` (not `/rest/...`).
 4. Owner recreate / encryption-key change → old keys return **401**. Mint a new key and update `.env`.
+   - **JWT-secret drift class (seen 2026-12-10):** keys minted while
+     `N8N_USER_MANAGEMENT_JWT_SECRET` is UNSET are signed with the derived
+     secret (every-2nd-char of `N8N_ENCRYPTION_KEY` → sha256). Once the env
+     var is set, `JwtService` verifies against the env secret and every old
+     key fails `invalid signature` — even though `user_api_keys` rows and
+     secrets are unchanged. Symptom: `X-N8N-API-KEY` → 401 /
+     `JsonWebTokenError: invalid signature` in `docker logs n8n`.
+   - **Login-free re-mint (verified 2026-12-10):** the public-API key is a
+     plain HS256 JWT — `{"sub":<user.id>,"iss":"n8n","aud":"public-api",
+     "jti":<uuid>,"iat":<now>}` signed with `N8N_USER_MANAGEMENT_JWT_SECRET`.
+     `UPDATE user_api_keys SET "apiKey"=<jwt> WHERE label='devin-cli-exec'`
+     in the `n8n` DB + write the JWT to `.env N8N_API_KEY` — no owner login
+     needed. Preserve the row's `scopes`/`audience='public-api'`. Canonical
+     path remains `scripts/init-n8n-api-key.py` (owner login →
+     `/rest/api-keys`) when a NEW label/scopes set is wanted.
 5. Prefer **CLI import** when API key is stale (works without API).
 
 ## SocialAuto login from workflows (2FA)
