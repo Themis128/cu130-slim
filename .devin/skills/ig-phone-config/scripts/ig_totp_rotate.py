@@ -140,12 +140,10 @@ def store_seed(seed):
 
 def main():
     dev = D.pick_device()
-    st = D.preflight(dev)
-    if st is False:
-        log("PREFLIGHT FAIL")
-        return 2
 
-    # contention pre-check: IG must be able to hold foreground 10s
+    # contention pre-check first: IG must be able to hold foreground.
+    # Launch BEFORE preflight — preflight() itself requires IG in focus,
+    # and it returns a (ok, reason) tuple, never bare False.
     subprocess.run(f"adb -s {dev} shell am start -n com.instagram.android/.activity.MainTabActivity".split(),
                    capture_output=True)
     time.sleep(6)
@@ -154,6 +152,11 @@ def main():
         return 4
     time.sleep(4)
     guard(dev)
+
+    ok, reason = D.preflight(dev)
+    if not ok:
+        log(f"PREFLIGHT FAIL: {reason}")
+        return 2
 
     # navigate: profile -> menu -> accounts center -> login and security -> 2fa
     tap_needle(dev, r"^profile$", timeout=6, desc="Profile tab", ymax=2290, required=False) or \
