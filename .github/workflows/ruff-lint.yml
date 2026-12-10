@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'pull_request' || github.event.action == 'synchronize' }}
 
 jobs:
   ruff:
@@ -32,11 +32,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: |
-            social-automation/backend/pyproject.toml
-            env-manager/backend/requirements.txt
-            slack-apps/socialauto-digest/requirements.txt
 
       # Each dir is linted with the ruff version its own manifest pins, so a
       # required check never disagrees with what a dev runs locally:
