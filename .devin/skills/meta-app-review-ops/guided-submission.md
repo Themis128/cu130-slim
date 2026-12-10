@@ -1,5 +1,12 @@
 # Meta App Review — guided finish (~15 min, one-time)
 
+> **STATUS 2026-12-10: submission 2047300442565813 is IN REVIEW.** This doc is
+> preserved as the template for the NEXT submission (rejection fix cycle or a
+> new app). The verified submit mechanics are in SKILL.md — read it first;
+> the accordion click-path below was superseded (page-level Submit enables
+> directly once counters read Completed; only the confirm-modal checkbox
+> matters).
+
 Everything below is prepared. You only click through Meta's wizard, paste, and upload.
 
 ## Artifacts (in this package)
