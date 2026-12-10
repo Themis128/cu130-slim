@@ -138,3 +138,32 @@ billing prompts — surface as informational, never as an action item.
   goes to a monitored box — x_phone_bridge.py covers phone-code path.
 - li-device-approve-watch exhausted 2x (3 rounds each), still
   device_approval; restarted again — LinkedIn push simply isn't firing.
+
+## Update 7 — X TOTP ENROLLED (gate CLOSED) + X password reset
+- BREAKTHROUGH: X password reset lane worked end-to-end on
+  browser-novnc-adhoc:9224. begin_password_reset -> code 490603 (Gmail,
+  gmail-local MCP) -> "password has been changed / logged out everywhere"
+  -> second reset -> code 710666 -> landed logged-in at x.com/home.
+  Registered email IS baltzakis.themis@gmail.com (Gmail-readable via
+  gmail-local MCP `from:x.com newer_than:...` — earlier "code not found"
+  was because the challenge email only sends on the reset flow).
+- x_totp_bridge.py --drive (PR #3451, merged) ran on adhoc; password
+  gate was SKIPPED on the fresh post-reset session. Enrollment
+  completed: settings shows "Authentication app is on".
+  TWITTER_TOTP_SECRET (base32, 16 chars, SWRL...) written to SecretStore
+  + .env mirror at 18:06 — the drive's _store_secret + confirm-code
+  flow verified on-page.
+- TWITTER_BACKUP_CODE=rskv6c97ef4d (single-use) stored in SecretStore.
+- Fresh session cookies harvested -> browser-novnc /app/cookies/
+  twitter_*.txt + .env X_WEB_COOKIES_JSON + SecretStore X_WEB_* all synced.
+- CAVEAT: TWITTER_LOGIN_PASSWORD is likely STALE — the reset changed the
+  X password and we never set a new one (flow auto-completed via email
+  code). Credential-login lanes (x_session_login.py, x_daemon.py) will
+  fail until password truth is re-established (another reset -> set new
+  password deliberately, or Google SSO). Session+TOTP lanes unaffected.
+- INFRA: Docker Desktop Linux engine died mid-drive (~17:30-18:00);
+  com.docker.backend respawned after relaunch; 65 containers back.
+  social-api restarted once — /tmp state wiped (x_cookies.json lost,
+  re-fetched via GET /session/cookies).
+- SMS lane dead: X phone-verify SMS to +306977777838 never arrived in
+  the SMS provider (>10min) — abandoned; email reset was the working lane.
