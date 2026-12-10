@@ -37,8 +37,9 @@ description: >
    business facts; the package is the source. First submission sent
    2026-12-10; state in `~/.local/state/viber-application/state.json`.
 3. `viber_apply.py watch` — mailbox poll for replies from viber.com /
-   rakuten domains; on hit, extracts the commercial terms and alerts
-   Telegram #ops with the exact decision the owner must make.
+   rakuten domains; on hit, runs `viber_terms.py reply` (must sit next
+   to it — the */30 cron docker-cps BOTH scripts into social-api:/tmp)
+   and alerts Telegram #ops with the quoted-vs-card EUR diff + verdict.
 4. The day a bot exists: `viber_phone_capture.py` (viber-bot-ops) pulls
    the token off the phone unattended — already built.
 
