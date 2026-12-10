@@ -4,6 +4,7 @@
 Drop conventions (any filename match; first line = the secret):
     bsky*.txt       → bsky password/app-password → bsky_provision connect
     viber*.txt      → viber bot token           → viber_provision --token
+    ubuntu-pro*.txt → Ubuntu Pro attach token   → pro-attach.py (host sudo)
     (files are consumed + shredded after a successful wire)
 
 Telegram drops: message the bot "bsky <pw>" / "viber <tok>" /
@@ -246,6 +247,19 @@ def scan() -> int:
                             "--app-password", sec])
             print(f"bsky drop → rc={rc} {out[:80]}")
             if rc == 0:
+                _mark(f)
+                os.remove(f); hits += 1
+        elif name.startswith(("ubuntu-pro", "ubuntu_pro")) and \
+                name.endswith((".txt", ".key")):
+            # Host-level gate: WSL passwordless sudo → `pro attach`.
+            # Runs on the host (this script's cron), NOT in social-api.
+            r = subprocess.run(
+                ["python3", "/home/tbaltzakis/home-ops/scripts/pro-attach.py",
+                 "--file", f],
+                capture_output=True, text=True, timeout=300)
+            print(f"ubuntu-pro drop → rc={r.returncode} "
+                  f"{(r.stdout + r.stderr)[-120:]}")
+            if r.returncode == 0:
                 _mark(f)
                 os.remove(f); hits += 1
         elif name.startswith("viber") and name.endswith((".txt", ".key")):
