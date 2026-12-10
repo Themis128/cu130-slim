@@ -134,6 +134,33 @@ class TestStageDerivation:
         p = _person(person_key="handle:linkedin:jane-prospect", linkedin_handle="jane-prospect")
         assert _derive_stage(p) == FunnelStage.lead_new
 
+    def test_stage_floor_raises_base_within_nonterminal_progression(self):
+        # _bump_stage captures intent the raw signals can't — the accumulator
+        # is a floor: an Espo lead being worked (non-new status) is past
+        # first-touch even before any local signal fires.
+        p = _person(espo_lead_id="L1")
+        p._stage = FunnelStage.lead_nurtured  # as _bump_stage leaves it
+        assert _derive_stage(p) == FunnelStage.lead_nurtured
+
+    def test_stage_floor_never_lowers_or_overrides_hard_signals(self):
+        p = _person(email="a@b.c", has_proposal_sent=True)
+        p._stage = FunnelStage.lead_nurtured
+        assert _derive_stage(p) == FunnelStage.proposal_sent
+
+    def test_terminal_floor_ignored(self):
+        # won/lost truth comes from hard signals only — a stale or speculative
+        # terminal bump must not manufacture a won/lost person.
+        p = _person(email="a@b.c")
+        p._stage = FunnelStage.won
+        assert _derive_stage(p) == FunnelStage.lead_new
+        p._stage = FunnelStage.lost
+        assert _derive_stage(p) == FunnelStage.lead_new
+
+    def test_terminal_hard_signal_still_dominates(self):
+        p = _person(espo_lead_id="L1", espo_status="Dead")
+        p._stage = FunnelStage.lead_nurtured
+        assert _derive_stage(p) == FunnelStage.lost
+
 
 class TestScoreTier:
     def test_new_lead_without_signals_is_cold(self):

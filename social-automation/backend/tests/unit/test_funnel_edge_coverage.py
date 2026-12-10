@@ -118,6 +118,7 @@ def _collect_results(**over):
         "posts_7d": 3,
         "persons_new": 0,
         "survey_responses": 0,
+        "li_lane_stamps": 2,
     }
     r.update(over)
     results = [r["stage_counts"], r["latest_day"]]
@@ -126,6 +127,7 @@ def _collect_results(**over):
     for i in range(6):
         results += [r["cohort_counts"][i], r["cohort_reachable"][i], r["cohort_rows"][i]]
     results += [
+        r["li_lane_stamps"],
         r["pending_stale"],
         r["stuck_proposals"],
         r["stuck_audits"],

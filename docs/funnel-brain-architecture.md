@@ -65,7 +65,7 @@ duplicating, own-account handles are self-excluded, and
 |---|---|
 | `nurture_due` | `lead_nurtured`/`engaged` persons past `nurture_next_due` |
 | `nurture_unenrolled` | funnel persons with no `leads` row → unreachable by `nurture_sweep` |
-| `linkedin_only` | leads reachable only via LinkedIn (no email) |
+| `linkedin_only` | leads reachable only via LinkedIn (no email) — drained by the automated invite lane (`linkedin_invite_outreach`); the brain stays silent while lane stamps land in a 7d window and escalates only when the lane stalls |
 | `proposal_stuck` | `AgencyProposal` drafts >48h |
 | `audit_stuck` | `AgencyAudit` pending/running too long |
 | `survey_pending` | survey leads never converted |
@@ -141,6 +141,23 @@ approve → dispatch or `done`/`acknowledged` for `human_gate`.
 - Known-live proposed decisions at merge time: `proposal_stuck`
   (2 drafts >48h), `linkedin_only` (179 leads) — actionable via the new
   approval lane once deployed.
+
+## Stage floor + lane-aware gates (2026-12-10)
+
+Two degenerate-loop fixes landed after the engagement-sync review:
+
+- **`_derive_stage` honors the `_bump_stage` accumulator as a floor** inside
+  the non-terminal progression. The accumulator captures intent the raw
+  signals can't — an Espo lead in any non-new status is being worked, so it
+  is past the first-touch drip cohort even before a local signal fires.
+  Terminal floors are ignored: won/lost truth comes from hard signals only,
+  and the accumulator never persists across rebuild passes.
+- **The `linkedin_only` human_gate is gone.** Approving it dispatched
+  nothing ("acknowledged"), so the brain re-proposed daily and half the
+  decisions expired unactioned — pure alert fatigue on the approval lane.
+  The automated invite lane already drains the cohort at platform-safe
+  pace; the brain now escalates only when zero lane stamps land in 7d,
+  with an instruction pointing at the lane (beat, sidecar, budget).
 
 ## Operator tooling (2026-12-02)
 

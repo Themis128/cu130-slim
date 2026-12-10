@@ -65,11 +65,24 @@ class TestOrdering:
         gate = next(d for d in out if d.cohort == "proposal_stuck")
         assert gate.kind == "human_gate" and gate.requires_approval is True
 
-    def test_linkedin_only_is_human_gate(self):
+    def test_linkedin_only_lane_active_is_silent(self):
+        # While the automated invite lane is draining the cohort at
+        # platform-safe pace there is no human action to take — the old
+        # daily ceremonial human_gate was pure alert fatigue.
+        snap = _snap({"linkedin_only": _cohort("linkedin_only", 40)})
+        snap.lane_activity["linkedin_invites_7d"] = 3
+        out = decide(snap)
+        assert not [d for d in out if d.cohort == "linkedin_only"]
+
+    def test_linkedin_only_lane_stalled_escalates(self):
+        # Zero stamps in 7d while leads wait = the lane itself is broken;
+        # escalate with an instruction that points at the lane, not at
+        # manual follow-up the approval button can't perform.
         snap = _snap({"linkedin_only": _cohort("linkedin_only", 40)})
         out = decide(snap)
         li = next(d for d in out if d.cohort == "linkedin_only")
-        assert li.kind == "human_gate" and li.requires_approval is True
+        assert li.kind == "escalate" and li.requires_approval is True
+        assert "invite lane" in li.instruction
 
     def test_nurture_wave_is_reversible_no_approval(self):
         snap = _snap({"nurture_due": _cohort("nurture_due", 20, est_reachable=15)})
