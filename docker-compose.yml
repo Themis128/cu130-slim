@@ -2136,13 +2136,12 @@ services:
     build:
       context: ./linkedin-browser-sidecar
       dockerfile: Dockerfile
-    # DEV COPY ONLY (profile-gated). The canonical runtime owner is
-    # deploy/socialauto-standalone — it pins container_name: linkedin-browser-sidecar.
-    # This copy must NEVER take that name: an explicit
-    # `docker compose up -d linkedin-browser-sidecar` from this dir bypasses the profile
-    # gate and steals the prod container_name under project cu130-slim
-    # (2026-12-09: facebook+linkedin theft — heal lanes then re-own to
-    # the wrong project and sessions strand on the wrong volume).
+    # CANONICAL COPY (profile-gated dev service name, production runtime lane).
+    # Despite the `dev-` container name, this is the only LinkedIn sidecar that
+    # should run on the primary host. It owns the `linkedin-browser-sidecar`
+    # alias on cu130-backend for workers while avoiding the host port publish.
+    # The legacy standalone container in deploy/socialauto-standalone is retired
+    # and must stay stopped there; never start both copies.
     container_name: dev-linkedin-browser-sidecar
     init: true  # browser processes spawn zombies
     networks:
