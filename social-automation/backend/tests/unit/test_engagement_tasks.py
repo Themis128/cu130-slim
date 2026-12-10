@@ -1309,9 +1309,10 @@ def _tt_sidecar(posts_result=None, has_session=True, blocked=False, state_result
         if req.url.path == "/health":
             return httpx.Response(200, json={"has_session": has_session})
         if req.url.path == "/browse":
-            if browse_fails and browse_fails(json.loads(req.content)["url"]):
+            url = json.loads(req.content)["url"]
+            if browse_fails and browse_fails(url):
                 raise httpx.ConnectError("refused", request=req)
-            return httpx.Response(200, json={})
+            return httpx.Response(200, json={"url": url, "logged_in": True})
         if req.url.path == "/evaluate":
             expr = json.loads(req.content)["expression"]
             if expr == ING_TT.BLOCKED_JS:
@@ -1416,6 +1417,43 @@ async def test_ingest_tt_state_fallback(monkeypatch):
     ]
     assert db.added[0].meta_data["views"] == 7700 and db.added[0].meta_data["viral"] is True
     assert db.added[1].meta_data["views"] == 0
+
+
+@pytest.mark.asyncio
+async def test_ingest_tt_wrong_navigation_surface_is_not_scraped(monkeypatch):
+    """A failed/refused tag navigation must not turn the browser's previous
+    page into hashtag candidates — notification pages carry video links too."""
+    monkeypatch.setattr(ING_TT.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("TIKTOK_TARGET_TAGS", "serverless")
+    posts = [{"href": "/@someone/video/111", "author": "someone", "txt": "real tag post"}]
+    base = _tt_sidecar(json.dumps(posts))
+
+    def h(req):
+        if req.url.path == "/browse":
+            return httpx.Response(200, json={"url": "https://www.tiktok.com/notifications", "logged_in": True})
+        return base(req)
+
+    calls = _mock_http(monkeypatch, ING_TT, h)
+    db = _use_db(monkeypatch, _DB())
+    assert await ING_TT._run() == {"new_candidates": 0}
+    assert db.added == []
+    assert not any(c.url.path == "/evaluate" for c in calls)
+
+
+@pytest.mark.asyncio
+async def test_ingest_tt_drops_notification_card_noise(monkeypatch):
+    """Notification-card activity text is not post copy even when the card
+    links to a real video; it must never become an engagement candidate."""
+    monkeypatch.setattr(ING_TT.asyncio, "sleep", _nosleep)
+    monkeypatch.setenv("TIKTOK_TARGET_TAGS", "serverless")
+    posts = [
+        {"href": "/@123456789/video/111", "author": "123456789", "txt": "Alice liked your video. · 13h"},
+        {"href": "/@realcreator/video/222", "author": "realcreator", "txt": "serverless build notes"},
+    ]
+    _mock_http(monkeypatch, ING_TT, _tt_sidecar(json.dumps(posts)))
+    db = _use_db(monkeypatch, _DB([[]]))
+    assert await ING_TT._run() == {"new_candidates": 1}
+    assert db.added[0].author_handle == "realcreator"
 
 
 @pytest.mark.asyncio
