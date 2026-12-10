@@ -30,7 +30,6 @@ PG = ["docker", "exec", "social-postgres", "psql", "-U", "social_user",
       "-d", "social_automation", "-tA", "-c"]
 
 INGEST_TASKS = [
-    "app.worker.tasks.engagement_ingest.ingest_x_feed",
     "app.worker.tasks.engagement_ingest_li.ingest_linkedin_feed",
     "app.worker.tasks.engagement_ingest_ig.ingest_ig_feed",
     "app.worker.tasks.engagement_ingest_tt.ingest_tiktok_tags",
