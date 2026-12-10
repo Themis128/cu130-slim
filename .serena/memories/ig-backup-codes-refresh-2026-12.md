@@ -46,3 +46,10 @@ Fresh Meta Account backup codes generated on the Galaxy S22+ and stored canonica
 - The flagged ig_backup_codes.py bugs are ALL already upstreamed: --skip-menu exists, back+retry on interstitial MISS exists, and the cloudless.gr row is optional=True in PATH. No patch needed — earlier "4 bugs" list was stale.
 - Accounts Center "1 recommended action" identified = **Passkey enrollment** (Meta Security Checkup nudge). Benign — not a security problem; Windows Hello passkey already covers the Win11 Meta PWAs. No action taken (security-config changes need owner consent).
 - Advanced Protection is ON for the Meta Account (covers cloudless.gr + 6 profiles).
+
+## UPDATE ~19:00Z — codes rotated + INSTAGRAM_TOTP_SECRET verified live
+- Backup codes rotated: the 5 previously stored codes were regenerated in-app (Meta Account → Login and security → Two-factor authentication → Backup codes → Get new codes). New 5 stored canonically: secret store `META_BACKUP_CODES` (cred_set) + both `.env` mirrors + `~/ig_backup_codes.enc`. Old set now INVALID.
+- INSTAGRAM_TOTP_SECRET now VERIFIED-LIVE: enrolled a third authenticator `socialauto-vault-3` via Authentication app → Add → name → copied setup key → confirmed by submitting a pyotp-generated code (Meta accepted). Secret stored via cred_set + both `.env` mirrors (key outside cred_set mirror inventory — hand-align).
+- Connected devices on the 2FA page now: socialauto-vault, socialauto-vault-2, socialauto-vault-3, My Authenticator app. The two older vault seeds may still be live but are unverified; the canonical key points at vault-3.
+- Profile context: this Accounts Center 2FA surface entered via the IG app (cloudless.gr active) goes straight to the page — NO profile picker (picker only appears for Advanced Protection). Codes generated here proved IG-valid earlier (t_baltzakis re-mint consumed 5 of them).
+- Nav gotcha: a keyboard can cover the "Enter code" button on the setup-key page — press ESC/back to dismiss, scroll, then tap.
