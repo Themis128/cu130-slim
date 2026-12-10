@@ -121,3 +121,20 @@ billing prompts — surface as informational, never as an action item.
 - GBP verify census snapshot showed LinkedIn access-code wall — the
   gbp_verify_options phone-Chrome lane needs a live LinkedIn session;
   tied to the same device-approval gate.
+
+## Update 6 — X session drive outcome
+- x_session_login.py (human-gate-ops, in-container) credential login
+  WORKED: bridge :9223 logged in as @TBaltzakis — but X then demanded an
+  email verification code at /settings/account/login_verification.
+  Code is NOT in baltzakis.themis@gmail.com (gmail-local in:anywhere),
+  NOT in omv-ha IMAP (12h), NOT a phone notification. The X account's
+  registered email is unknown/unmonitored — this is now a TRUE human
+  gate: owner must read the code from wherever X sends it (likely the
+  X mobile app's logged-in account or an old email) OR approve in-app.
+- If code obtained: bridge /session/fill + Next completes login, then
+  re-run x_totp_drive.py --drive on :9229 for TOTP enrollment.
+- x-recovery-ops/x_daemon.py remains the fallback (password reset lane)
+  but hits the same unknown-email wall for reset codes unless the code
+  goes to a monitored box — x_phone_bridge.py covers phone-code path.
+- li-device-approve-watch exhausted 2x (3 rounds each), still
+  device_approval; restarted again — LinkedIn push simply isn't firing.
