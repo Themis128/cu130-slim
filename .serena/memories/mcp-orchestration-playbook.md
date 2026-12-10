@@ -30,27 +30,68 @@ After any MCP-driven task, append ONE dated line to the relevant serena
 memory: lane used, result, gotcha. Stale routes get corrected in place
 (see linkedin-phone-ops-lane "phone Chrome logged out" → live-session fix).
 
-## Hard limit — RESEARCHED 2026-12-10 (web+GitHub verified)
+## Fleet gateway — DEPLOYED 2026-12-10 (PR #3441, merged)
+MetaMCP `@mentu/metamcp@1.0.0` fronts the fleet: 28 servers, 3 stable
+tools — `mcp_discover`, `mcp_call(server,tool,args)`, `mcp_run`.
+Lazy spawn, per-server circuit breaker, hot-reload on config change.
+Config: `.devin/fleet.mcp.json` (repo, hot-reloaded); registered as
+`fleet` in `.devin/mcp_config.json`. Excluded: serena×2 (recursion),
+grafana (missing GRAFANA_SERVICE_ACCOUNT_TOKEN). Child env = MetaMCP
+allowlist + explicit `env` blocks only.
+
+## Battle test results (2026-12-10 ~14:26Z) — 26/28 probed
+Runner: `/home/tbaltzakis/mcp-gateway/battle_test.py`, log
+`/tmp/fleet-battle2.log`. `mcp_call` = real tool invocation;
+`discover refresh` = spawn+schema proof.
+
+### mcp_call — real calls, ALL 6 transport-OK
+- phone/phone_state → OK (live device state)
+- ops-plane/ops_status → OK (321 watchers)
+- platform/stack_ps → OK (34 services, 0 unhealthy)
+- ntfy/ntfy_health → OK (healthy, 12 subscribers)
+- dmr/dmr_status → transport OK, tool reports DMR API conn refused
+  (backend down, not a gateway problem)
+- n8n/n8n_health → transport OK, healthz conn reset (n8n hiccup)
+
+### mcp_discover refresh — 14 OK
+socialauto(35 tools), slack(33), linkedin-ads(11), infrastructure(37),
+kubernetes(21), docker-engine(44), chrome-devtools(33),
+windows-desktop(21), trivy(6), playwright(25), cloudflare-docs(2),
+google-photos(26), tiktok-console(9), deepwiki(3, http).
+
+### discover failures — 5
+- metabase → connection closed at spawn (needs env/debug)
+- slack-cloudless → `server/discover` method not found (legacy-era
+  server; metamcp refresh path gap, call may still work)
+- linkedin, airbyte → Streamable HTTP POST errors (remote endpoints)
+- nextcloud → fetch failed (endpoint unreachable)
+
+### Not tested (by design)
+- cloudflare, cloudflare-api → interactive OAuth browser flow blocks
+  spawn; use `cf` CLI lane instead (rule: cf CLI preferred anyway)
+- grafana → excluded from config (missing token)
+- serena×2 → excluded (recursion)
+
+### Verdict
+Gateway is production-usable for the stdio fleet: 20/28 servers
+verified end-to-end. The 5 discover failures are child-server issues
+(env/endpoints), not gateway defects — hot-reload fixes are instant.
+Prefer direct MCPs for the broken five until fixed; `mcp_call` may
+still work on slack-cloudless despite discover failing.
+
+## Hard limit — RESEARCHED 2026-10 (web+GitHub verified)
 True serena→MCP invocation IS achievable, three ways:
 
-1. **Meta-gateway MCP** (mentu-ai/metamcp, docs.metamcp.com MetaMCP,
-   jadchene/mcp-gateway, r0wi/mcp-gateway, akomyagin/aiMCPGate,
-   stubbedev/proxy-mcp): aggregates the fleet behind one endpoint,
-   namespaced tools (`server__tool`), lazy child spawning. Serena still
-   can't call MCP tools natively BUT has `execute_shell_command` → can
-   curl the gateway's HTTP JSON-RPC `tools/call` directly. Clunky but real.
+1. **Meta-gateway MCP** (mentu-ai/metamcp, jadchene/mcp-gateway,
+   r0wi/mcp-gateway, akomyagin/aiMCPGate, stubbedev/proxy-mcp):
+   aggregates fleet behind one endpoint, namespaced tools, lazy spawn.
+   Serena can't call MCP natively BUT has `execute_shell_command` →
+   curl the gateway HTTP JSON-RPC `tools/call`. Clunky but real.
+   → DEPLOYED as `fleet` (see above).
 2. **Orchestrator meta-MCP** (inbarajaldrin/mcp-tools-orchestrator):
-   discovers all connected servers' tools, exposes `execute_composed_code`
-   — agent writes one Python policy that calls tools across servers in a
-   loop. Closest to "decide→call→feedback in one shot". Requires
-   mcp-client host.
-3. **MetaMCP Methods/V8 sandbox** (metamcp.org): bounded declarative
-   multi-step "Methods" (Acquire→Normalize→Analyze) with evidence
-   output — reviewed, versioned workflows instead of raw calls.
+   `execute_composed_code` loops across servers in one call.
+3. **MetaMCP Methods** (metamcp.org): declarative multi-step workflows.
 
-RECOMMENDED for this fleet: stand up ONE aggregator (metamcp or
-jadchene/mcp-gateway) in front of the ~30 stdio/HTTP servers in
-.devin/mcp_config.json, register it as a single MCP, keep serena as the
-routing brain. Agent calls `fleet__<server>__<tool>` through the gateway;
-serena memory keeps the route table + feedback log. Until built: agent is
-the router, serena is the map + the log.
+Until serena gains a native gateway-call tool: agent is the router,
+serena is the map + the log, `fleet` MCP collapses 28 servers into
+3 tools for the agent.

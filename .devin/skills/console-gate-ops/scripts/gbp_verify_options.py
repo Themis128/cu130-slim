@@ -171,7 +171,9 @@ def drive() -> int:
     # pick the tab the clicks navigated to — NEVER "" (first page can be
     # an unrelated LinkedIn/login tab, verified in battle test).
     best = ""
-    for cand in ("google.com/search", "google.com/local",
+    # "google.com/search?" (with ?) — bare "google.com/search" also
+    # matches search.google.com/search-console (battle-tested bug)
+    for cand in ("google.com/search?", "google.com/local",
                  "business.google.com"):
         tl = cdp("targets")
         if cand in tl:

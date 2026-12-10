@@ -120,9 +120,15 @@ def drive() -> int:
     st = sc_status()
     print(str(st)[:1500])
     low = str(st).lower()
-    if "cloudless.gr" in low and ("verified" in low or "owner" in low):
-        print("domain property appears verified already — skip to census")
-    else:
+    # verified = property resource_id loads with live data (performance/
+    # indexing numbers prove ownership — SC doesn't print "verified")
+    sc_verified = ("resource_id=https://cloudless.gr" in low
+                   or "resource_id=sc-domain:cloudless.gr" in low) \
+        and ("indexed" in low or "clicks" in low or "impressions" in low)
+    if sc_verified:
+        print("cloudless.gr Search Console property VERIFIED "
+              "(live data visible) — skip to census")
+    elif "cloudless.gr" not in low:
         print("""
 NEXT (manual-ish but drivable): in Search Console add Domain property
 'cloudless.gr', copy the google-site-verification TXT token it shows,

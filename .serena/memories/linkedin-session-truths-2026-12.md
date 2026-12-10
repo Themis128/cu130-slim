@@ -22,6 +22,15 @@
    crashed repeatedly; native apt binaries only.
 6. Newsletters are desktop-web-only (no mobile composer) and media attachments
    hard-require the dedicated sidecar — the engagement bridge can't substitute.
+7. **Phone Chrome is a THIRD live LinkedIn surface (2026-12-10)** — the
+   Galaxy S22+ Chrome holds a valid session independent of the app and the
+   dead sidecars. Full CDP via `adb forward tcp:9333
+   localabstract:chrome_devtools_remote`; existing tabs freeze (Memory
+   Saver) so drive fresh targets via browser-level ws
+   (Target.createTarget → attachToTarget flatten → sessionId). li_at
+   harvested but NOT transplantable (rule 1). Engagement acts can run
+   in-page via Voyager fetch on this lane — see
+   human-gate-ops/scripts/li_phone_cdp.py.
 
 ## Publish-window memory gate (validated 2026-12-09)
 

@@ -48,3 +48,10 @@
 - hypothesis: approval may be queued on the stale "Chrome on Linux" VPN-IP sessions (old sidecar/bridge sessions) rather than the phone — dev-sidecar session probe after 12:42Z circuit expiry is the next data point.
 - Windows debug Chrome :9229 RECOVERED (Chrome/159 via cdp_relay) — TOTP/consent lanes unlocked.
 - Ubuntu Pro ATTACHED — WSL patch gap closed.
+
+## 2026-12-10 ~16:0xZ — BREAKTHROUGH: phone Chrome CDP lane is LIVE with real LinkedIn session
+- `li_phone_cdp.py` (human-gate-ops) drove the phone's real Chrome via `adb forward tcp:9333 localabstract:chrome_devtools_remote` → stage=feed_logged_in. Phone Chrome holds a VALID session independent of app+sidecars.
+- CDP mechanics: existing background tabs FROZEN (Memory Saver) — commands stall; must use browser-level ws + Target.createTarget → attachToTarget(flatten) → sessionId-scoped Runtime.evaluate. /json/new PUT 500s on Android Chrome 158.
+- li_at + 16 LI cookies harvested to /tmp/li_phone_cookies.json — DO NOT transplant (fingerprint-bound, global revoke kills the good session — see linkedin-session-truths #1).
+- Phone Chrome CDP = scriptable LinkedIn web surface on the trusted device: Voyager in-page fetch for react/comment/repost acts. Sidecar session still dead but no longer the only web lane.
+- PRs: all merged through #3439; master clean at 475ce142b.
