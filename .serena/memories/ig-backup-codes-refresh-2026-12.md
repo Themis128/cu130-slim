@@ -1,0 +1,29 @@
+# IG backup codes refresh — 2026-12-10 (gate CLOSED)
+
+Fresh Meta Account backup codes generated on the Galaxy S22+ and stored canonically. This was the last open seed for the IG/Meta credential-recovery lane.
+
+## What was done
+- Phone over tailnet ADB (100.84.31.85:34933; rearmed via adb_rearm.py → legacy :5555 when the TLS port dropped).
+- IG already on the right surface: profile → Settings and activity → Meta Account → Password and security → Two-factor authentication → Backup codes → Get new codes.
+- 5 fresh codes captured, stored THREE ways, all verified:
+  - Secret store `META_BACKUP_CODES` via cred_set.py — value format is comma-separated `NNNN NNNN` pairs (NOT 8-digit joins, NOT JSON list — cred_set audit hashes diverge otherwise).
+  - `.env` mirrors: `cu130-slim/.env:373` and `deploy/socialauto-standalone/.env:373` — cred_set does NOT realign this key (not in its mirror inventory), update both by hand.
+  - `~/ig_backup_codes.enc` — openssl aes-256-cbc pbkdf2, passphrase = RESTIC_CONFIG_BACKUP_PASSWORD. Verified decrypt → 5 codes.
+- cred_audit now reports 0 diverged for the key.
+
+## ig_backup_codes.py bugs found (script needs a patch PR)
+1. Teen-supervision interstitial inside Accounts Center ("supervision for teen accounts") blocks PATH[0] — needs back-navigation retry on MISS.
+2. Assumes a `cloudless\.gr` account row after 2FA — this Meta Account scopes 2FA per-login-context; the row isn't always present. Make that step optional (skip on double-miss if screen already shows backup-codes area).
+3. codes-extract regex joins `NNNN NNNN` into 8 digits — WRONG format; canonical storage is the spaced pairs (see above). store_codes() sends JSON list — wrong.
+4. Working manual path used a /tmp patched copy (--skip-menu + back-retry); consider upstreaming.
+
+## Still-open human gates (as of 2026-12-10)
+- Ubuntu Pro attach (WSL OFFICE): `sudo pro attach <token>` — free token at ubuntu.com/pro; gates pip/wheel ESM fixes.
+- Telegram MCP session (`~/tools/telegram-mcp`): one interactive phone-code login.
+- Viber bot: Rakuten commercial application — business decision.
+- Meta billing: no card on file — owner decision (daily reminder armed).
+- X paid tier / like.write: owner spend decision (free tier is write-only).
+- LinkedIn portal gates: member_dp_probe.py — CDP :9229 LinkedIn session logged out + dev-portal 429 cooldown; li_session_heal crons DISABLED ("li-sidecar-off" 2026-12-07).
+- INSTAGRAM_TOTP_SECRET: goal state not reached — needs second-authenticator enrollment in IG Accounts Center on phone (META_TOTP_SECRET_IG exists and is mirrored; the IG-specific secret does not).
+- IG t_baltzakis account still revoked — recovery lane now unblocked seed-wise (fresh backup codes in store + ADB live); next step is the phone-ADB recovery drive.
+- Meta App Review: in review; post-approval cleanup = delete reviewer@cloudless.gr test account.
