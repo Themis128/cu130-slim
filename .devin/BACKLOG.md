@@ -7334,3 +7334,10 @@ mounted in this session's server list.
 - Operator note for future sweeps: the parallel rebuild lanes (`*-rebuilt` branches) resolve conflicts on their own ~30-60s after a DIRTY flip — coordinate, don't double-rebuild.
 
 - [ ] **Rotate IG backup codes** (hygiene, low-risk): one code of the current valid set leaked into git history of the serena memory (redacted going forward, but history carries it). Second-factor-only exposure — password uncompromised. When phone ADB is healthy AND foreground is uncontended: run `python3 .devin/skills/ig-phone-config/scripts/ig_backup_codes.py` (all fixes merged: picker, cold-start, store format). Verify with `ig_recovery_status.py` — remaining must be 5 and the old example dead. Context: serena memory ig-totp-verified-2026-12-10.
+
+## 2026-12-10 — newsletter lane healed + next issue produced (Devin, serena-lane)
+
+- **False-failed issue healed**: java-security-gap-2026-12-07 was live on LinkedIn all along (published fine Dec 7, post-publish media step died on that day's proxy outage; 17 retries never checked existence). `newsletter_recover.py` requeued; `findPublishedArticleByTitle` dedupe adopted the live article, row now `published`. No double-publish.
+- **Next issue produced end-to-end** (trend-driven): `iis-zeroday-2026-12-11` on CVE-2026-105519 (IIS path-equivalence zero day, OOB patched same day). Signal source: `trendwatch.py` LEADER classification (BBC, 5000+). Audit score 100/0w/0f. Two branded infographics (attack path, patch priority checklist). Enqueued 20:51Z with 2h hold — verify publication ~22:51Z in newsletter_issues.
+- **trend_signals table is empty** — the trendwatch lane writes rows only when run; consider wiring it to a beat if trend-driven content becomes the standing pattern.
+- MCP gateway 8013 died mid-session; recovered via `mcp-full-recovery.ps1` (Windows path — the WSL wrapper passes a `/mnt/c` path PowerShell can't read, use winrun with `C:\Users\...`). `/health` curl is NOT a valid liveness probe — the gateway only serves `/mcp`; verify with a real MCP call instead.
