@@ -106,9 +106,24 @@ def main():
     user, pw = env_creds()
     print("device:", dev, flush=True)
 
+    # Launch Chrome — monkey is more reliable than am start VIEW on Samsung
+    adb(dev, "shell", "monkey", "-p", CHROME, "-c",
+        "android.intent.category.LAUNCHER", "1")
+    time.sleep(3)
     adb(dev, "shell", "am", "start", "-a", "android.intent.action.VIEW",
         "-d", LOGIN_URL, CHROME)
-    time.sleep(8)
+    # wait until Chrome actually owns the foreground (phone may be in use)
+    for _ in range(15):
+        time.sleep(2)
+        foc = adb(dev, "shell", "dumpsys", "window")
+        if "com.android.chrome" in foc.split("mCurrentFocus")[-1]:
+            break
+    # wait for the page to render — LinkedIn mobile web is JS-heavy
+    for _ in range(15):
+        time.sleep(2)
+        xml = dump_ui(dev)
+        if len(xml) > 3000 and "Web View" not in xml:
+            break
     xml = dump_ui(dev)
     stage, txt = classify(xml)
     print("initial:", stage, flush=True)
