@@ -32,6 +32,14 @@ on:
       - "Trivy Security Scan"
     types:
       - completed
+  workflow_dispatch:
+    inputs:
+      head_branch:
+        description: "PR head branch to auto-fix"
+        required: true
+      failed_run_id:
+        description: "Failed workflow run id the fix should target"
+        required: true
 
 permissions:
   contents: write
@@ -42,21 +50,22 @@ permissions:
 jobs:
   auto-fix:
     if: |
-      github.event.workflow_run.conclusion == 'failure' &&
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       github.event.workflow_run.head_branch != 'master' &&
       github.event.workflow_run.actor.login != 'dependabot[bot]' &&
       !startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
-      !startsWith(github.event.workflow_run.head_branch, 'gemini-ci-fix-')
+      !startsWith(github.event.workflow_run.head_branch, 'gemini-ci-fix-'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
-      group: gemini-ci-fix-${{ github.event.workflow_run.head_branch }}
+      group: gemini-ci-fix-${{ github.event_name == 'workflow_dispatch' && inputs.head_branch || github.event.workflow_run.head_branch }}
       cancel-in-progress: false
     env:
-      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-      FAILED_RUN_ID: ${{ github.event.workflow_run.id }}
-      FAILED_RUN_URL: ${{ github.event.workflow_run.html_url }}
+      HEAD_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.head_branch || github.event.workflow_run.head_branch }}
+      FAILED_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.failed_run_id || github.event.workflow_run.id }}
+      FAILED_RUN_URL: ${{ github.event_name == 'workflow_dispatch' && format('https://github.com/{0}/actions/runs/{1}', github.repository, inputs.failed_run_id) || github.event.workflow_run.html_url }}
     steps:
       # workflow_run.pull_requests is empirically EMPTY even for
       # pull_request-event runs (verified 2026-12-07: both failed runs on
