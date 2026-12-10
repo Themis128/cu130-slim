@@ -7263,3 +7263,7 @@ mounted in this session's server list.
 - **Also landed on its own auto-merge**: #3354 (RotatingPhaseSchedule `__reduce__` pickle fix — the celery-beat crash-loop fix).
 - **Still open**: #3355 — duplicate of the #3354 fix (its merge produces two `__reduce__` defs in schedules.py; second wins, dead code remains). Commented recommending close-or-rebase; auto-merge still armed, checks running.
 - **Infra note**: Docker Desktop daemon on this host flaked twice mid-scan (`unexpected EOF` on container start, `docker info` hang ~60s) — consistent with the documented vsock/fspbridge flake class; recovered unaided.
+
+## 2026-12-10 — PR sweep closeout: #3355 landed (session note)
+
+- #3355 merged via auto-merge after test + integration-test went green — the pickle round-trip regression test is now on master alongside #3354's `__reduce__` fix. Zero open PRs across cu130-slim, cloudless.gr, devoptimizer at close of sweep.
