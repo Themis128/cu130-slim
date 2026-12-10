@@ -13,6 +13,7 @@ projects. ``rebuild()`` is safe to run repeatedly (upsert on
 from __future__ import annotations
 
 import logging
+import re
 from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -23,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.db.session import async_session_maker
 from app.models.agency import AgencyAudit, AgencyProject, AgencyProposal
 from app.models.email_campaign import EmailCampaign, EmailRecipient, EmailSuppression, SurveyResponse
+from app.models.engagement import EngagementCandidate
 from app.models.funnel_state import (
     FunnelEmailStatus,
     FunnelPerson,
@@ -81,6 +83,25 @@ def _person_key(*, email: str | None, espo_lead_id: str | None, handle: str | No
     if espo_lead_id:
         return f"espo:{espo_lead_id}"
     return f"handle:{handle or 'unknown'}"
+
+
+def _norm_handle(value: Any) -> str:
+    """Lowercase, whitespace-collapsed handle/name for stable keying."""
+    return re.sub(r"\s+", " ", str(value or "").strip().lower())
+
+
+def _li_vanity(value: Any) -> str:
+    """Extract a LinkedIn vanity slug from a URL-ish or bare-slug handle."""
+    v = str(value or "").strip().lower()
+    if not v:
+        return ""
+    m = re.search(r"linkedin\.com/(?:in|company)/([^/?\s]+)", v)
+    return (m.group(1) if m else v).strip("/")
+
+
+def _alnum(value: Any) -> str:
+    """Alphanumeric-only lowercase form — cross-surface identity compare."""
+    return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
 
 
 def _is_reserved_or_test(email: str | None, name: str | None = None, meta: dict | None = None) -> bool:
@@ -170,6 +191,7 @@ class _Person:
         self.survey_count = 0
         self.inbound_msg_count = 0
         self.site_intent_count = 0
+        self.engagement_count = 0
         self.has_audit = False
         self.audit_completed = False
         self.has_proposal_sent = False
@@ -188,7 +210,7 @@ class _Person:
 
     @property
     def touch_count(self) -> int:
-        return self.sent_count + self.survey_count + self.inbound_msg_count + self.site_intent_count
+        return self.sent_count + self.survey_count + self.inbound_msg_count + self.site_intent_count + self.engagement_count
 
     @property
     def last_touch_at(self) -> datetime | None:
@@ -232,7 +254,9 @@ def _derive_stage(p: _Person) -> FunnelStage:
         return FunnelStage.engaged
     if p.sent_count or p.has_audit:
         return FunnelStage.lead_nurtured
-    if p.espo_lead_id or p.local_lead_id or p.email or p.espo_contact_id:
+    if p.espo_lead_id or p.local_lead_id or p.email or p.espo_contact_id or p.linkedin_handle:
+        # A resolvable LinkedIn slug also means lead_new: the connect/DM lane
+        # can reach that person, which is what separates a lead from audience.
         return FunnelStage.lead_new
     return FunnelStage.audience
 
@@ -357,6 +381,37 @@ async def _collect_postgres(db: Any, team_id: Any) -> dict[str, Any]:
             )
         )
     ).all()
+
+    # Engagement candidates — niche authors the engagement lanes orbit
+    # (outbound likes/comments/follows). Team-agnostic table: like EspoCRM
+    # records they project under the primary team. These are real identified
+    # humans (platform + handle + connection tier) and are the social top of
+    # funnel — without this fold they never become funnel persons at all.
+    out["engagement_candidates"] = (
+        await db.execute(
+            select(
+                EngagementCandidate.platform,
+                EngagementCandidate.author_handle,
+                EngagementCandidate.author_name,
+                EngagementCandidate.posted_at,
+                EngagementCandidate.is_connection,
+                EngagementCandidate.is_followed,
+                EngagementCandidate.connection_tier,
+                EngagementCandidate.meta_data,
+            )
+        )
+    ).all()
+
+    # Own account handles per platform — self-exclusion so our own posts /
+    # threads never project as marketable persons.
+    from app.models.social_account import SocialAccount
+
+    own: dict[str, set[str]] = defaultdict(set)
+    for platform, username in (await db.execute(select(SocialAccount.platform, SocialAccount.username).where(SocialAccount.team_id == team_id))).all():
+        if username:
+            own[str(platform)].add(_norm_handle(username))
+            own[str(platform)].add(_alnum(username))
+    out["own_handles"] = own
     return out
 
 
@@ -577,6 +632,85 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
         p.touch(occurred_at, "site_intent")
         _bump_stage(p, FunnelStage.engaged)
 
+    # Engagement candidates — the social top of funnel. Niche authors the
+    # engagement lanes orbit project as audience persons keyed by
+    # platform+handle; 1st-degree connections bump to lead_new and, when a
+    # real LinkedIn slug is known, become LinkedIn-reachable for the brain's
+    # human-paced connect/DM cohort. Without this fold the engagement
+    # automation's identified humans never entered the funnel at all.
+    tier_rank = {"high": 3, "medium": 2, "low": 1}
+    li_vanity_to_key: dict[str, str] = {}
+    for k, p0 in people.items():
+        if p0.linkedin_handle:
+            v0 = _li_vanity(p0.linkedin_handle)
+            if v0:
+                li_vanity_to_key.setdefault(v0, k)
+    own_handles: dict[str, set[str]] = pg.get("own_handles") or {}
+    own_names: set[str] = {h for handles in own_handles.values() for h in handles}
+    cand_by_key: dict[str, dict[str, Any]] = {}
+    for row in pg.get("engagement_candidates") or []:
+        platform, author_handle, author_name, posted_at, is_conn, is_followed, tier, meta = row
+        meta = meta or {}
+        norm = _norm_handle(author_handle)
+        if not norm:
+            continue
+        slug = _li_vanity(meta.get("prospect_handle") or meta.get("profile_slug")) if platform == "linkedin" else ""
+        own = own_handles.get(str(platform), set())
+        if norm in own or _alnum(author_handle) in own or (slug and slug in own):
+            continue  # our own account — never a funnel person
+        key = f"handle:{platform}:{slug or norm}"
+        e = cand_by_key.setdefault(
+            key,
+            {
+                "platform": str(platform),
+                "slug": slug,
+                "name": author_name or author_handle,
+                "first": posted_at,
+                "latest": posted_at,
+                "posts": 0,
+                "is_conn": False,
+                "tier": "",
+                "meta": meta,
+            },
+        )
+        e["posts"] += 1
+        e["is_conn"] = e["is_conn"] or bool(is_conn)
+        if tier_rank.get(str(tier or ""), 0) > tier_rank.get(e["tier"], 0):
+            e["tier"] = str(tier or "")
+        if posted_at:
+            if e["latest"] is None or posted_at > e["latest"]:
+                e["latest"] = posted_at
+            if e["first"] is None or posted_at < e["first"]:
+                e["first"] = posted_at
+
+    for key, e in cand_by_key.items():
+        target_key = li_vanity_to_key.get(e["slug"], key) if e["slug"] else key
+        p = _merge_person(
+            people,
+            target_key,
+            display_name=e["name"],
+            first_seen_at=e["first"] or e["latest"],
+        )
+        if e["slug"] and not p.linkedin_handle:
+            p.linkedin_handle = e["slug"]
+        p.engagement_count += 1  # one orbit touch per author, not per post
+        p.touch(e["latest"], f"engagement:{e['platform']}")
+        if e["is_conn"]:
+            # A 1st-degree connection is network you can reach — same class
+            # as the connections.csv harvest leads the funnel already knows.
+            _bump_stage(p, FunnelStage.lead_new)
+        if _is_reserved_or_test(None, e["name"], e["meta"]):
+            p.is_test = True
+        p.meta.setdefault("lanes", set()).add("engagement")
+        orbit = p.meta.get("engagement_orbit") or {}
+        prev = orbit.get(e["platform"]) or {}
+        orbit[e["platform"]] = {
+            "posts": max(int(prev.get("posts") or 0), e["posts"]),
+            "tier": e["tier"] or prev.get("tier") or "",
+            "connection": bool(prev.get("connection")) or e["is_conn"],
+        }
+        p.meta["engagement_orbit"] = orbit
+
     # WhatsApp inbound — join on normalized phone digits.
     phone_to_key = {"".join(ch for ch in str(p.phone) if ch.isdigit()): k for k, p in people.items() if p.phone}
     for sender_phone, sender_name, created_at in pg["wa_inbound"]:
@@ -585,8 +719,16 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
         if key is None and len(digits) > 10:
             key = phone_to_key.get(digits[-10:])  # country-code prefixed form
         if key is None or key not in people:
-            continue
-        p = people[key]
+            if not digits:
+                continue
+            # Unknown inbound sender — they messaged us first, the strongest
+            # engagement signal there is. Project them keyed by phone; the
+            # digits join above re-resolves them on every later pass.
+            key = f"handle:whatsapp:{digits}"
+            p = _merge_person(people, key, display_name=sender_name or None, phone=str(sender_phone or ""), first_seen_at=created_at)
+            p.meta.setdefault("lanes", set()).add("inbox")
+        else:
+            p = people[key]
         p.inbound_msg_count += 1
         p.last_inbound_at = max(p.last_inbound_at, created_at) if p.last_inbound_at and created_at else (created_at or p.last_inbound_at)
         p.touch(created_at, "whatsapp")
@@ -604,12 +746,24 @@ def _apply_postgres(people: dict[str, _Person], pg: dict[str, Any]) -> None:
         if tkey in seen_threads:
             continue
         seen_threads.add(tkey)
-        keys = name_to_keys.get(str(sender_name or "").strip().lower()) or []
-        if len(keys) != 1:  # ambiguous name match — skip
-            continue
-        p = people[keys[0]]
-        p.inbound_msg_count += 1
         at = _parse_dt(last_activity) or captured_at
+        keys = name_to_keys.get(str(sender_name or "").strip().lower()) or []
+        if len(keys) > 1:
+            continue  # ambiguous name match — skip
+        if len(keys) == 1:
+            p = people[keys[0]]
+        else:
+            # Unknown inbound sender — an inbound DM is a hot engagement
+            # signal even when the person was never a lead. Project them
+            # keyed by thread identity so the brain can see them.
+            if not _norm_handle(sender_name) or _alnum(sender_name) in own_names:
+                continue
+            thread_part = _norm_handle(thread_id) if thread_id else _norm_handle(sender_name)
+            if not thread_part:
+                continue
+            p = _merge_person(people, f"handle:{platform}:dm:{thread_part}", display_name=sender_name, first_seen_at=at)
+            p.meta.setdefault("lanes", set()).add("inbox")
+        p.inbound_msg_count += 1
         p.last_inbound_at = max(p.last_inbound_at, at) if p.last_inbound_at and at else (at or p.last_inbound_at)
         p.touch(at, f"inbox:{platform}")
         _bump_stage(p, FunnelStage.engaged)
