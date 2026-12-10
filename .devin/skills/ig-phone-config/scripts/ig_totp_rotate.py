@@ -144,9 +144,13 @@ def main():
     # contention pre-check first: IG must be able to hold foreground.
     # Launch BEFORE preflight — preflight() itself requires IG in focus,
     # and it returns a (ok, reason) tuple, never bare False.
-    subprocess.run(f"adb -s {dev} shell am start -n com.instagram.android/.activity.MainTabActivity".split(),
-                   capture_output=True)
-    time.sleep(6)
+    # force-stop cold-start — IG restores deep state (stories, Accounts
+    # Center) on plain am start, which hides the main-UI nav (2026-12-10)
+    subprocess.run(f"adb -s {dev} shell am force-stop com.instagram.android".split(), capture_output=True)
+    time.sleep(1.5)
+    subprocess.run((f"adb -s {dev} shell monkey -p com.instagram.android "
+                    "-c android.intent.category.LAUNCHER 1").split(), capture_output=True)
+    time.sleep(12)
     if not foreground_ok(dev):
         log("contention pre-check FAIL — phone in use, aborting quietly")
         return 4
@@ -179,7 +183,8 @@ def main():
     guard(dev)
 
     # authenticator-app row — entry point for managing enrollments
-    tap_needle(dev, r"authenticator", desc="Authenticator app row")
+    tap_needle(dev, r"^authentication app,", desc="Authentication app row", required=False) or \
+        tap_needle(dev, r"authenticat", desc="Authentication app row fallback")
     time.sleep(3)
     labels = screen_texts(dev)
     log("authenticator screen: " + str([l[:50] for l in labels[:12]]))
