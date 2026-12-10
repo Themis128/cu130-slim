@@ -203,7 +203,7 @@ def sync_env_mirrors(codes_str):
             with open(path) as f:
                 s = f.read()
             s2, n = re.subn(r'(?m)^META_BACKUP_CODES=.*$',
-                            'META_BACKUP_CODES="' + codes_str + '"', s)
+                            "META_BACKUP_CODES='" + codes_str + "'", s)
             if n:
                 with open(path, "w") as f:
                     f.write(s2)
@@ -215,9 +215,14 @@ def sync_env_mirrors(codes_str):
 
 
 def store_codes(codes):
-    """codes = list of canonical code strings -> store as comma-separated
-    value (matches the .env mirror format cred_audit hashes)."""
-    value = ",".join(codes)
+    """codes = list of canonical code strings -> store as a JSON array of
+    joined 8-digit strings. That is the contract the heal lane
+    (ig_oauth_2fa_drive.api_secret_codes / consume_backup_code) parses:
+    json.loads(decrypt_secret(...)) then fills the code verbatim into IG's
+    8-digit input. A comma-separated plaintext value silently kills the
+    lane (parse error -> zero remaining codes); verified 2026-12-10."""
+    import json as _json
+    value = _json.dumps([c.replace(" ", "") for c in codes])
     try:
         p = subprocess.run(
             ["python3", CRED_SET, "META_BACKUP_CODES", "--value-stdin"],
