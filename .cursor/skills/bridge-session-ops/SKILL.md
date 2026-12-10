@@ -108,3 +108,45 @@ Gotchas that cost time:
 - `click`/`fill`/`clickxy`/`shot`/`login` are now bridge_sessions.py
   commands — `fill` masks the value in output; `login` reads the
   password from stdin.
+
+## 2026-12-03 — full bridge heal without noVNC (verified)
+
+All LOGIN_WALL platforms healed unattended:
+
+- **X/twitter** — `/session/login` 400s on X's unified flow (input is
+  `name=username_or_email`, not `username`; page needs ~12s to render).
+  Working chain: force-start → `/session/fill` username_or_email →
+  mouse-click Continue → at the verification wall do NOT click "Use
+  password" (the `.env` TWITTER_LOGIN_PASSWORD is STALE — wrong-password
+  error) — the default lane emails a code to baltzakis.themis@gmail.com
+  → read it off the phone's Gmail app via uiautomator → fill → Continue
+  → `x.com/home`. X web cookies (X_WEB_AUTH_TOKEN/ct0) are dead too —
+  the email-OTP lane is currently the ONLY working X web auth.
+- **LinkedIn** — persistent-profile li_at was still valid: force-start
+  alone extracted 6/6 cookies; verified live at linkedin.com/feed.
+- **Skool** — was never dead: profile session persisted; LOGIN_WALL was
+  a false probe. Verify with a feed render before driving creds.
+- `/session/start` needs `force:true` + retries — healer daemons
+  re-grab the bridge constantly (tumblr/facebook sessions).
+- `/session/fill` echoes the secret value back in its JSON response —
+  never log the raw result.
+
+## X-Platform busy-hold mechanics (verified 2026-12-10)
+
+The 409 is not a simple lock — it is a per-platform busy-hold
+(`browser-bridge.py` `_ensure_live_page`):
+
+- Callers tag themselves with the **`X-Platform` header**. While the hold is
+  active, foreign-platform AND untagged calls get 409; calls carrying the
+  owning platform's tag pass through and SHARE the page.
+- Every page interaction re-extends `busy_until` (900s interactive) — a
+  poller lane that touches the page every few minutes holds the bridge
+  forever, and a container restart does NOT help because the lane re-tags
+  immediately.
+- `/session/status` answers regardless (it is not page-touching);
+  `/session/page-info` and `/session/evaluate` 409.
+- So: a 409 is never a reason to restart the container — it means another
+  platform lane is live. Either tag your calls with the same platform (when
+  sharing is safe, e.g. read-only probes) or wait for the lane to finish.
+- Steering the page (navigate) while a lane is mid-compose breaks that
+  lane's work — only navigate after checking page-info first.
