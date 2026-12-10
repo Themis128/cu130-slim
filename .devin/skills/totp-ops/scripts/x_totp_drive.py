@@ -196,6 +196,17 @@ def _logged_in(tab):
     return "@" in txt and ("Post" in txt or "Home" in txt)
 
 
+def _settle_login(tab, tries=5, delay=4):
+    """Poll _logged_in after nav — x.com takes several seconds to render the
+    logged-in chrome; checking immediately reads an empty/loading page as a
+    login wall (false negative, 2026-12-10)."""
+    for _ in range(tries):
+        time.sleep(delay)
+        if _logged_in(tab):
+            return True
+    return False
+
+
 def cmd_check():
     host = _pick_host()
     print("cdp:", "bound " + host if host else "not bound")
@@ -207,7 +218,7 @@ def cmd_check():
         time.sleep(8)
         _inject(tab, _cookies(env))
         tab.nav("https://x.com/home")
-        print("x session:", "live" if _logged_in(tab) else "dead/login wall")
+        print("x session:", "live" if _settle_login(tab) else "dead/login wall")
     except Exception as e:
         print("probe error:", str(e)[:120])
     sec = None
@@ -262,7 +273,7 @@ def cmd_drive():
         time.sleep(8)
         _inject(tab, _cookies(env))
         tab.nav("https://x.com/home")
-        if not _logged_in(tab):
+        if not _settle_login(tab):
             print("X session dead on debug chrome — needs interactive login "
                   "(x-login gate) before TOTP enrollment")
             _state(status="needs_x_login", at=time.time())

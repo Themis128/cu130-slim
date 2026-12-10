@@ -39,3 +39,25 @@
 - Gotcha: gate_drive.py and friends must be run with .env reachable —
   the self-load fix covers the script itself, but ad-hoc invocations of
   OTHER gate tools still need `set -a; . ~/cu130-slim/.env; set +a`.
+
+## Update 4 — evening sweep (PRs #3428 merged, #3437)
+- Ubuntu Pro: CONFIRMED attached — `pro status` shows esm-apps + esm-infra
+  entitled/enabled. Gate closed.
+- X TOTP false negative fixed: x_totp_drive checked _logged_in() with no
+  settle after nav — x.com renders logged-in chrome slowly, empty/loading
+  page read as 'dead/login wall'. _settle_login() polls ~20s. Verified:
+  --check now 'x session: live' (cookie transplant into :9229 works).
+  --drive attempted twice: first 'Connection reset by peer', then CDP
+  relay :9229 wedged (/json timeout — transient, auto-heals via
+  cdp_watch). Re-run --drive when CDP stable.
+- LinkedIn device approval: deployed ~/scripts/li-device-approve-watch.sh
+  was STALE (missing proactive in-app block) — synced from repo; watcher
+  running (pid live), sidecar restarted after wedged page target
+  (page.goto 'browser has been closed'), healthy again, still
+  stage=device_approval — approval pending on phone, watcher will
+  proactive-tap at loop iters 4/16.
+- app-review-watch last run: cdp_down/session_lost — CDP :9229 flap,
+  cron retries every 2h (:37); self-heals.
+- viber watch: in-container run verified HITS:0 (PR #3410 fix live).
+- fb-sidecar: has_session true, page_ok true after restart — earlier
+  gate_drive 'live?' inconclusive is cosmetic.
