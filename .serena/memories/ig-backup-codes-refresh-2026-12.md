@@ -27,3 +27,10 @@ Fresh Meta Account backup codes generated on the Galaxy S22+ and stored canonica
 - INSTAGRAM_TOTP_SECRET: goal state not reached — needs second-authenticator enrollment in IG Accounts Center on phone (META_TOTP_SECRET_IG exists and is mirrored; the IG-specific secret does not).
 - IG t_baltzakis account still revoked — recovery lane now unblocked seed-wise (fresh backup codes in store + ADB live); next step is the phone-ADB recovery drive.
 - Meta App Review: in review; post-approval cleanup = delete reviewer@cloudless.gr test account.
+
+## UPDATE ~13:45Z — t_baltzakis RESOLVED + format note
+- `t_baltzakis | business` flipped **active** (token_expires 2027-02-08); verified live via `instagram_tool.py -a 7155c5fd me` (52 followers, 493 media). Re-mint consumed 5 of the 10 stored codes — joined 8-digit format in the JSON array WORKED (contradicts the spaced-pairs note above; Meta's numeric field accepts joined digits — keep joined format, it's what ig_backup_codes.py extract_codes produces).
+- META_BACKUP_CODES now 5 remaining. Store value = JSON array of joined codes; .env mirrors hand-aligned (cred_audit doesn't track this key).
+- New master tools (PR #3400): `ig-business-login-ops/scripts/ig_recovery_status.py` (lane classifier + code count + TOTP check) and `meta-app-review-ops/scripts/meta_review_graph_status.py` (Graph-API verdict probe, cron 09:47 daily --alert).
+- meta_flip_check.py "Completed" counter bug fixed (home-ops).
+- Still open: Meta App Review 2047300442565813 in review (0/7 perms live); post-approval cleanup = delete reviewer@cloudless.gr.
