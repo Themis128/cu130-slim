@@ -204,6 +204,27 @@ class BlueskyClient:
         self.did = data.get("did", self.did)
         return data
 
+    async def xrpc(
+        self,
+        method: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Generic authenticated XRPC call — GET with ``params`` or POST
+        with ``json_body``. Used by engagement/reads that have no dedicated
+        client method yet (feed reads, likes, reposts, follows)."""
+        url = self._xrpc(method)
+        headers = self._auth_headers()
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            if params is not None:
+                resp = await client.get(url, params=params, headers=headers)
+            else:
+                resp = await client.post(url, json=json_body, headers=headers)
+        if resp.status_code != 200:
+            raise BlueskyAPIError(resp.status_code, resp.text, url)
+        return resp.json() if resp.text else {}
+
     async def create_app_password(self, name: str = "socialauto") -> dict[str, Any]:
         """``POST com.atproto.server.createAppPassword`` — mint a new app
         password. Requires a FULL-account session (main password) — app

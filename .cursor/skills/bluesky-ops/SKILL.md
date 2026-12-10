@@ -54,6 +54,19 @@ docker exec social-api python3 /app/scripts/bluesky_tool.py <cmd>
 - Success → `platform_post_id` = AT URI (`at://did:plc:…/app.bsky.feed.post/<rkey>`),
   `platform_url` = `https://bsky.app/profile/<handle>/post/<rkey>`.
 
+## Engagement lane (2026-12-10)
+
+Engagement runs through the standard SocialAuto pipeline — no direct-act
+script (retired 2026-12-10: ungated replies bypassed the quality/grounding/
+serena/human-gate chain). `ingest_bluesky_feed` (celery beat hourly :10)
+pulls timeline + one rotated niche `searchPosts` query into
+`engagement_candidates`; `dispatch_engagements` scores/gates/drafts and
+`engagement_actors/bluesky_actor.py` executes like / repost / reply via
+`app.bsky.feed.like|repost|post` records. Session reuse + persisted JWT
+refresh in `account.meta_data["bsky_session"]`; `bsky_backoff_until`
+(120 min) gates callers during createSession 429 storms; actor maps API
+429s to `skip` + backoff so rate limits never fail rows permanently.
+
 ## Constraints / honest notes
 
 - No DMs via this client (chat.bsky.* needs a separate scope setup).
