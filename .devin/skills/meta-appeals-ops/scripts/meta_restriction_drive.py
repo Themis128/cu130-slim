@@ -208,10 +208,18 @@ def drive() -> int:
     print("probe:", json.dumps({k: p[k] for k in p
                                 if k != "error"}, indent=1)[:400])
 
-    # 2. Seed FB cookies then drive BSH on debug Chrome
-    print("cookie-seed:", seed_fb_cookies())
+    # 2. Seed FB cookies ONLY on a login wall — the static .env mirror
+    # clobbers fresher live browser cookies and logs the session out.
     cdp_navigate("https://www.facebook.com/")
     time.sleep(5)
+    st = cdp_eval("({pw:!!document.querySelector("
+                  "'input[type=\"password\"]')})").get("result") or {}
+    if st.get("pw"):
+        print("cookie-seed:", seed_fb_cookies())
+        cdp_navigate("https://www.facebook.com/")
+        time.sleep(5)
+    else:
+        print("session already live — skipping cookie seed")
     cdp_navigate(BM_INFO.format(bid=bid))
     time.sleep(6)
     state = cdp_eval("({u: location.href, t: document.title})")
