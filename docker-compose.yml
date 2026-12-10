@@ -3066,7 +3066,8 @@ volumes:
   continuwuity_data: null
   chroma_data: null
   portainer_data: null
-  postgres_data: null
+  postgres_data:
+    name: cu130-slim_postgres_data_dev
   social_postgres_data: null
   # Pre-created via docker volume create during the PG16→17 migration;
   # external keeps `compose down -v` from ever deleting the live data.
