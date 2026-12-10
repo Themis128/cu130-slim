@@ -208,8 +208,19 @@ def cmd_account(dev, _):
     The bottom-left tap formerly used here actually hit Home on current IG
     builds, so a visible feed author could be misreported as the active
     account. Navigate through the real Profile tab node when available.
+    IG restores deep state (Accounts Center / settings sheets have no tab
+    bar) — back out until a Profile tab node appears before probing.
     """
     prof = find_box(dev, "Profile", ymin=2000)
+    for _ in range(6):
+        if prof:
+            break
+        focus = sh("dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp'", dev)
+        if "com.instagram.android" not in focus:
+            break  # backed out of the app entirely — stop pressing
+        sh("input keyevent 4", dev)
+        time.sleep(2)
+        prof = find_box(dev, "Profile", ymin=2000)
     if prof:
         tap_xy(dev, prof[1], prof[2])
     else:
