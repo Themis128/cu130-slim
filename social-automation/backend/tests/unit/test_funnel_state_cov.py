@@ -480,6 +480,56 @@ class TestEngagementCandidateFold:
         fin = fs._finalize(p, uuid.uuid4())
         assert fin["linkedin_reachable"] is False
 
+    def test_candidate_with_blank_handle_skipped(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(engagement_candidates=[("linkedin", "  ", "Jane Prospect", _NOW, False, True, "medium", {})]),
+        )
+        assert not people
+
+    def test_candidate_first_seen_tracks_earliest_post(self):
+        # Rows arrive out of order — first_seen must be the earliest post.
+        people: dict = {}
+        earlier = _NOW - timedelta(days=5)
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                engagement_candidates=[
+                    self._cand(handle="Jane Prospect", posted=_NOW),
+                    self._cand(handle="jane prospect", posted=earlier),
+                ]
+            ),
+        )
+        p = people["handle:linkedin:jane prospect"]
+        assert p.first_seen_at == earlier
+
+    def test_wa_inbound_sender_without_digits_skipped(self):
+        people: dict = {}
+        fs._apply_postgres(people, _pg_bundle(wa_inbound=[("not-a-phone", "Name", _NOW)]))
+        assert not people
+
+    def test_inbox_unknown_sender_matching_own_account_skipped(self):
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(
+                inbox_threads=[("instagram", "t5", "cloudless.gr", None, _NOW)],
+                own_handles={"instagram": {"cloudless.gr", "cloudlessgr"}},
+            ),
+        )
+        assert not people
+
+    def test_inbox_unknown_sender_whitespace_thread_skipped(self):
+        # thread_id truthy-but-blank normalizes to nothing — without a
+        # thread part there is no stable key to project the sender under.
+        people: dict = {}
+        fs._apply_postgres(
+            people,
+            _pg_bundle(inbox_threads=[("instagram", "   ", "Total Stranger", None, _NOW)]),
+        )
+        assert not people
+
     def test_slug_matches_existing_person_enriches_instead_of_duplicating(self):
         people: dict = {}
         fs._merge_person(people, "email:jane@corp.example", linkedin_handle="https://www.linkedin.com/in/jane-prospect/")
