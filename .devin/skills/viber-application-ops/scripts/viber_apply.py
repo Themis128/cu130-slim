@@ -120,13 +120,13 @@ M.logout()
 
 def _env_with_mail_pw() -> dict:
     env = dict(os.environ)
-    if "SMTP_PASSWORD" not in env and not os.path.exists("/.dockerenv"):
+    if not os.path.exists("/.dockerenv"):
         envf = os.path.expanduser("~/cu130-slim/.env")
         if os.path.exists(envf):
             for line in open(envf):
-                if line.startswith("SMTP_PASSWORD="):
-                    env["SMTP_PASSWORD"] = line.split("=", 1)[1].strip().strip('"').strip("'")
-                    break
+                for key in ("SMTP_PASSWORD", "OMV_IMAP_HOST"):
+                    if line.startswith(key + "=") and key not in env:
+                        env[key] = line.split("=", 1)[1].strip().strip('"').strip("'")
     return env
 
 
