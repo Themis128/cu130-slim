@@ -14,11 +14,11 @@ API = "http://127.0.0.1:8000"
 
 def _env(k): return os.environ.get(k, "")
 
-def _http(url, **kw):
+def _http(url, timeout=15, **kw):
     import urllib.request, urllib.error
     req = urllib.request.Request(url, **kw)
     try:
-        return json.loads(urllib.request.urlopen(req, timeout=15).read())
+        return json.loads(urllib.request.urlopen(req, timeout=timeout).read())
     except urllib.error.HTTPError as e:
         return {"_status": e.code, "_body": e.read()[:200].decode()}
     except Exception as e:
@@ -88,14 +88,52 @@ def drive_fb_sidecar():
     return {"status": "fired", "result": r}
 
 def drive_linkedin_sidecar():
+    """LinkedIn sidecar login via the two-phase /login/start flow.
+
+    Stages (verified 2026-12-10): done | enter_code | device_approval |
+    checkpoint | failed. enter_code → fetch PIN from mailbox → /login/verify.
+    device_approval = hard human gate (phone tap or manual login); this
+    driver fires the challenge and returns exact instructions + arms the
+    ADB approval watcher when the phone is reachable."""
     user = _env("LINKEDIN_USERNAME") or _env("LINKEDIN_EMAIL")
     pw = _env("LINKEDIN_PASSWORD")
     if not (user and pw):
         return {"status": "no_creds", "needs": "LINKEDIN_USERNAME + LINKEDIN_PASSWORD"}
-    r = _http("http://linkedin-browser-sidecar:9225/login",
-              data=json.dumps({"username": user, "password": pw}).encode(),
+    base = "http://linkedin-browser-sidecar:9225"
+    start = _http(f"{base}/login/start", timeout=120,
+                  data=json.dumps({"username": user, "password": pw,
+                                   "method": "email"}).encode(),
+                  headers={"Content-Type": "application/json"})
+    stage = start.get("stage")
+    if stage == "done":
+        _http(f"{base}/session/clear-rate-limit", data=b"{}",
               headers={"Content-Type": "application/json"})
-    return {"status": "fired", "result": r}
+        return {"status": "restored", "result": start}
+    if stage == "enter_code":
+        code = _imap_code("linkedin", since_min=15) or _imap_code("linkedin", since_min=1440)
+        if not code:
+            return {"status": "enter_code_no_mail", "result": start,
+                    "how": "code mailed to login mailbox — fetch manually then POST /login/verify"}
+        v = _http(f"{base}/login/verify", timeout=120,
+                  data=json.dumps({"code": code}).encode(),
+                  headers={"Content-Type": "application/json"})
+        return {"status": "verify_fired", "result": v}
+    if stage == "device_approval":
+        candidates = [
+            Path.home() / "scripts/li-device-approve-watch.sh",
+            Path(__file__).resolve().parents[2] / "session-ops/scripts/li-device-approve-watch.sh",
+        ]
+        watcher = next((p for p in candidates if p.exists()), None)
+        armed = False
+        if watcher:
+            subprocess.Popen(["setsid", "nohup", "bash", str(watcher)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            armed = True
+        return {"status": "human_gate_device_approval",
+                "how": "approve LinkedIn sign-in on the phone app (push or app open), "
+                       "or log in manually in any browser — then re-run this gate",
+                "watcher_armed": armed, "result": start}
+    return {"status": f"stage_{stage or 'unknown'}", "result": start}
 
 def drive_x_oauth(platform="twitter"):
     """Drive OAuth approve on the bridge when a session exists."""
@@ -144,6 +182,19 @@ def drive_meta_submit():
                 "draft": out.stdout}
     return {"status": "manual", "how": "meta_app_review_draft.py prints paste-ready text"}
 
+def drive_meta_billing():
+    """Meta/WhatsApp payment method — card entry is PCI/3DS human-only
+    (no public API; verified via BSP docs). This opens the exact
+    Billing & payments page on the debug Chrome so only the card form
+    remains."""
+    opener = Path(__file__).with_name("meta_billing_open.py")
+    if opener.exists():
+        out = subprocess.run([sys.executable, str(opener)],
+                             capture_output=True, text=True, timeout=30)
+        return {"status": "manual", "how": out.stdout.strip()}
+    return {"status": "manual",
+            "how": "business.facebook.com -> WhatsApp accounts -> Payment settings"}
+
 GATES = {
     "fb-sidecar": drive_fb_sidecar,
     "fb-reset": drive_fb_reset,
@@ -153,6 +204,7 @@ GATES = {
     "wa-verify": drive_wa_verify,
     "totp": drive_totp,
     "meta-submit": drive_meta_submit,
+    "meta-billing": drive_meta_billing,
     "infisical": drive_infisical_token,
 }
 
