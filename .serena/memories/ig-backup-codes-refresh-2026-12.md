@@ -34,3 +34,10 @@ Fresh Meta Account backup codes generated on the Galaxy S22+ and stored canonica
 - New master tools (PR #3400): `ig-business-login-ops/scripts/ig_recovery_status.py` (lane classifier + code count + TOTP check) and `meta-app-review-ops/scripts/meta_review_graph_status.py` (Graph-API verdict probe, cron 09:47 daily --alert).
 - meta_flip_check.py "Completed" counter bug fixed (home-ops).
 - Still open: Meta App Review 2047300442565813 in review (0/7 perms live); post-approval cleanup = delete reviewer@cloudless.gr.
+
+## UPDATE ~18:45Z — phone lane re-verified end-to-end (wireless ADB on)
+- Phone reachable at 100.84.31.85:36865 (fresh wireless-debug port; adb_rearm not needed).
+- Accounts Center → 2FA ON (auth app primary); backup-codes sheet live = exactly the 5 stored META_BACKUP_CODES (joined-format compare, 5/5 MATCH).
+- INSTAGRAM_TOTP_SECRET now SET in .env (the note above was stale on that point).
+- IG profile live as cloudless.gr (130 posts / 15 followers) — earlier ig_backup_codes "SWITCH FAILED/SESSION_DEAD" was a Termux-foreground artifact, not a dead session.
+- Interstitial quirks: persistent bottom sheets ignore text-taps on Close/Dismiss — tap the X icon coords (≈67,739); a stray "Install Facebook" interstitial + stale Chrome tab (linkedin developers 404) were left by older automations.
