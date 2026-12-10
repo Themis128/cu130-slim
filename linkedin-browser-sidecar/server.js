@@ -497,26 +497,30 @@ function maybeProbeRateLimit() {
   (async () => {
     try {
       fs.writeFileSync(RATE_LIMIT_FILE, JSON.stringify({ ...state, probeSent: true }));
-      await ensureBrowser();
-      const resp = await page.goto("https://www.linkedin.com/feed/", {
-        waitUntil: "domcontentloaded",
-        timeout: 60000,
+      // Hold the page lock — a raw goto here racing a long in-page evaluate
+      // (voyager send sequence) destroys its execution context.
+      await withPageLock(async () => {
+        await ensureBrowser();
+        const resp = await page.goto("https://www.linkedin.com/feed/", {
+          waitUntil: "domcontentloaded",
+          timeout: 60000,
+        });
+        const status = resp ? resp.status() : 0;
+        const url = page.url();
+        const healthy =
+          status === 200 &&
+          isLinkedInPageUrl(url) &&
+          !url.includes("/login") &&
+          !url.includes("/checkpoint") &&
+          !url.includes("authwall") &&
+          (await page.evaluate(() => document.documentElement.outerHTML.length).catch(() => 0)) > 5000;
+        if (healthy) {
+          clearRateLimit();
+          agentLog("H-F", "rateLimitProbe", "circuit closed early — probe healthy", { status, url: url.slice(0, 120) });
+        } else {
+          agentLog("H-F", "rateLimitProbe", "probe unhealthy — cooldown continues", { status, url: url.slice(0, 120) });
+        }
       });
-      const status = resp ? resp.status() : 0;
-      const url = page.url();
-      const healthy =
-        status === 200 &&
-        isLinkedInPageUrl(url) &&
-        !url.includes("/login") &&
-        !url.includes("/checkpoint") &&
-        !url.includes("authwall") &&
-        (await page.evaluate(() => document.documentElement.outerHTML.length).catch(() => 0)) > 5000;
-      if (healthy) {
-        clearRateLimit();
-        agentLog("H-F", "rateLimitProbe", "circuit closed early — probe healthy", { status, url: url.slice(0, 120) });
-      } else {
-        agentLog("H-F", "rateLimitProbe", "probe unhealthy — cooldown continues", { status, url: url.slice(0, 120) });
-      }
     } catch (err) {
       agentLog("H-F", "rateLimitProbe", "probe error — cooldown continues", { error: String(err && err.message || err).slice(0, 200) });
     } finally {
@@ -735,6 +739,40 @@ async function navigate(url, timeout = 60000) {
   const next = _navChain.then(run, run);
   _navChain = next.catch(() => {});
   return next;
+}
+
+// Serialize NON-navigation page work (long in-page evaluates like the
+// voyager send sequence) against navigations. A page.goto landing mid-
+// evaluate destroys the execution context — the intermittent
+// "Execution context was destroyed" SEND_ERROR class. Anything that
+// navigates or evaluates for more than a trivial read should hold this
+// chain. Never call navigate() inside the locked fn — it chains onto the
+// same mutex and would deadlock.
+function withPageLock(fn) {
+  const run = async () => fn();
+  const next = _navChain.then(run, run);
+  _navChain = next.catch(() => {});
+  return next;
+}
+
+// Retry once when a full-document navigation (LinkedIn-initiated redirect,
+// authwall bounce) destroys the execution context mid-evaluate. Callers
+// must make the retry idempotent — for voyager writes that means a stable
+// originToken, which LinkedIn dedupes server-side.
+async function _withCtxRetry(run) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await withPageLock(run);
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      if (attempt === 0 && /Execution context was destroyed/i.test(msg)) {
+        agentLog("H-G", "ctxRetry", "execution context destroyed — retrying once", {});
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw new Error("unreachable: ctx retry loop");
 }
 
 const MAX_TEMP_FILE_BYTES = 50 * 1024 * 1024; // match express.json 50mb limit
@@ -5621,7 +5659,7 @@ async function handleSendProfileMessage(req, res) {
       }
     }
 
-    const member = await _resolveMember(slug, csrf);
+    const member = await _withCtxRetry(() => _resolveMember(slug, csrf));
     if (!member.urn) {
       return res.status(404).json({
         error: `Could not resolve profile ${slug} (identity API ${member.status})`,
@@ -5642,8 +5680,13 @@ async function handleSendProfileMessage(req, res) {
       });
     }
 
-    const apiResult = await page.evaluate(
-      async ({ recipientUrn, text, csrf }) => {
+    // Stable per-request token generated ONCE outside the retry loop —
+    // if the first POST lands server-side but the evaluate dies to a
+    // navigation, the retried POST carries the same originToken and
+    // LinkedIn dedupes it instead of double-sending.
+    const originToken = require("node:crypto").randomUUID();
+    const apiResult = await _withCtxRetry(() => page.evaluate(
+      async ({ recipientUrn, text, csrf, originToken }) => {
         const headers = {
           "csrf-token": csrf,
           "x-restli-protocol-version": "2.0.0",
@@ -5705,7 +5748,7 @@ async function handleSendProfileMessage(req, res) {
             body: JSON.stringify({
               message: {
                 body: { attributes: [], text },
-                originToken: crypto.randomUUID(),
+                originToken,
                 renderContentUnions: [],
               },
               mailboxUrn,
@@ -5721,8 +5764,8 @@ async function handleSendProfileMessage(req, res) {
         const body = await resp.text();
         return { status: resp.status, body: body.slice(0, 1500) };
       },
-      { recipientUrn, text, csrf },
-    );
+      { recipientUrn, text, csrf, originToken },
+    ));
 
     if (apiResult.status >= 400) {
       return res.status(apiResult.status === 404 ? 404 : 502).json({
@@ -5781,7 +5824,7 @@ async function handleConnect(req, res) {
       }
     }
 
-    const member = await _resolveMember(slug, csrf);
+    const member = await _withCtxRetry(() => _resolveMember(slug, csrf));
     if (!member.urn) {
       return res.status(404).json({
         error: `Could not resolve profile ${slug} (identity API ${member.status})`,
@@ -5809,7 +5852,7 @@ async function handleConnect(req, res) {
       });
     }
 
-    const apiResult = await page.evaluate(
+    const apiResult = await _withCtxRetry(() => page.evaluate(
       async ({ urn, note, headers }) => {
         const resp = await fetch(
           "https://www.linkedin.com/voyager/api/voyagerRelationshipsDashMemberRelationships?action=verifyQuotaAndCreateV2&decorationId=com.linkedin.voyager.dash.deco.relationships.InvitationCreationResultWithInvitee-2",
@@ -5831,7 +5874,7 @@ async function handleConnect(req, res) {
         };
       },
       { urn: member.urn, note: note || "", headers: VOYAGER_HEADERS(csrf) },
-    );
+    ));
 
     if (apiResult.cantResend) {
       return res.status(409).json({
