@@ -14,7 +14,24 @@
   pre-push hooks in cu130-slim + home-ops; fleet cron memory-secret-watch.sh
   (6h, TG #ops). Mirrored: ~/scripts/memory-secret-scan.py (home-ops repo).
 
-## Rotation state
+## ROTATION COMPLETE 2026-12-10 ~22:10 EET (supervised live drive)
+- New seed enrolled as 'socialauto-vault-2026' on the cloudless.gr IG
+  account; Meta ACCEPTED the pyotp verification code live. Stored via
+  cred_set INSTAGRAM_TOTP_SECRET (d1+postgres) + cu130-slim .env mirror.
+- ALL 4 old enrollments removed (socialauto-vault, -2, -3, My Authenticator
+  app) — the git-exposed seed is DEAD regardless of which entry it was.
+- Backup codes unaffected (separate mechanism). ig autoheal lanes reading
+  INSTAGRAM_TOTP_SECRET now generate valid codes again.
+- Drive lessons: force-stop cold-start mandatory (IG resume shows stories,
+  hides nav); 2FA row is 'Authentication app' NOT 'Authenticator';
+  management rows need exact row-text taps (headers false-match); enrollment
+  flow = Add (Connected devices) → name device → key visible as spaced
+  base32 groups → Enter code button at bottom (540,2098) NOT the inline
+  instruction text; input field taps need exact field coords.
+- Nightly rotation cron DISARMED (job done). x_phone_bridge/phone-adb-watch/
+  ig_fb_session_heal lanes restored.
+
+## Rotation state (historical, pre-completion)
 - Lane: ig-phone-config/scripts/ig_totp_rotate.py (PR #3508) — enrolls a new
   authenticator on the phone, captures+verifies+stores the seed, removes old
   enrollments. Safety contract: nothing removed before new seed verified;
