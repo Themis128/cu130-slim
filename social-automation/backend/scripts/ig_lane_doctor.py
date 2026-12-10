@@ -119,6 +119,22 @@ async def _fb_page_link_state(token: str, expected_ig_id: str | None) -> dict:
         except Exception as e:  # noqa: BLE001
             return {"state": "probe-error", "detail": str(e)[:160]}
     cia = (page.get("connected_instagram_account") or {}).get("id")
+    if cia is None and "error" in page:
+        # /me may resolve to a Business system user (no Page fields) --
+        # probe assigned_instagram_accounts instead of misreporting unlinked.
+        async with httpx.AsyncClient(timeout=20) as http:
+            try:
+                assigned = (
+                    await http.get(
+                        f"{base}/{page_id}/assigned_instagram_accounts",
+                        params={"access_token": token},
+                    )
+                ).json()
+            except Exception as e:  # noqa: BLE001
+                return {"state": "probe-error", "detail": str(e)[:160]}
+        ids = {d.get("id") for d in assigned.get("data", [])}
+        if expected_ig_id and expected_ig_id in ids:
+            cia = expected_ig_id
     out = {"page_id": page_id, "page_name": page_name, "linked_ig": cia}
     if not cia:
         out["state"] = "unlinked"
