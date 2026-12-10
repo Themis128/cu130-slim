@@ -263,8 +263,20 @@ python3 ../linkedin-devapp-ops/scripts/li_devapp_ops.py request <app_id> "Member
 
 # 4. mint a token: Developer Portal → Docs and tools → OAuth Token Tools,
 #    scope r_dma_portability_self_serve, then POST /rest/memberAuthorizations {}
-#    to start changelog archiving. Tokens last 60 days.
+#    to start changelog archiving. Tokens last up to ~12 months via the
+#    "Access (up to 1 Year)" option.
 ```
+
+**Status 2026-12-10 — DONE and verified live.** App
+`cloudless-gr-dma-member` (265100977) exists; token stored as
+`LINKEDIN_MEMBER_DP_TOKEN` in the secret store (store-only key, no .env
+mirror). `GET /rest/memberAuthorizations?q=memberAndApplication` returns
+the DMA authorization — archiving is ACTIVE. Endpoints:
+`memberSnapshotData?q=criteria&domain=INBOX&start=0` (full history) and
+`memberChangeLogs?q=memberAndApplication&startTime=<ms>&count=50`
+(28-day changelog). **All DMA calls require `Linkedin-Version: 202312`
+— the only accepted value; monthly versions return 426.** Browser login
+is no longer needed for Member DP data pulls; renewal = repeat step 4.
 
 `li_devapp_ops.py create` now honors `LI_COMPANY`/`LI_COMPANY_MATCH` env
 overrides (default unchanged: cloudless.gr). For the 3rd-Party variant the
