@@ -133,6 +133,15 @@ def chain(tok):
     if "error" in r:
         return 3 if restricted(r) else 1
     su_tok = r.get("access_token", tok)
+    if r.get("access_token"):
+        # hand the minted system token to `finish` via container /tmp —
+        # never printed, never committed (same pattern as wa_token_sync)
+        try:
+            open("/tmp/.su_tok", "w").write(su_tok)
+            os.chmod("/tmp/.su_tok", 0o600)
+            print("   system token staged at /tmp/.su_tok — run `finish` to install")
+        except OSError as e:
+            print("   WARN: could not stage token:", e)
     # 4) assign WABA to system user
     r = g(f"{WABA}/assigned_users", su_tok, post={"user": suid, "tasks": '["MANAGE"]'})
     print("4) waba assign:", json.dumps(r)[:250])
@@ -208,8 +217,83 @@ def audit():
             print("IG probe FAIL:", str(e)[:150])
 
 
+def finish():
+    """Install the staged system-user token (/tmp/.su_tok) as the WhatsApp
+    account credential. The system token never expires — this is the
+    durable replacement for the 60-day user OAuth token that dies on every
+    Meta password change.
+
+    Writes access_token_enc + meta_data.token_kind="system_user" on the
+    latest whatsapp social_accounts row, then verifies the token live
+    against /{phone_number_id}. Afterwards run wa_token_sync.py on the
+    host to sync WHATSAPP_ACCESS_TOKEN into .env files.
+    """
+    tok = ""
+    try:
+        tok = open("/tmp/.su_tok").read().strip()
+    except OSError:
+        pass
+    if not tok:
+        print("RESULT fail:no-staged-token (run `chain` first)")
+        return 2
+    pnid = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "1432734783254091")
+    probe = g(pnid, tok, params={"fields": "display_phone_number,verified_name"})
+    if "error" in probe:
+        print("RESULT fail:probe", json.dumps(probe)[:250])
+        return 1
+    print("probe live:", probe.get("display_phone_number"),
+          probe.get("verified_name"))
+
+    import datetime
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from app.core.security import encrypt_field
+
+    async def _db():
+        eng = create_async_engine(os.environ["DATABASE_URL"])
+        S = async_sessionmaker(eng)
+        async with S() as db:
+            r = await db.execute(text(
+                "SELECT id, meta_data FROM social_accounts "
+                "WHERE platform='whatsapp' ORDER BY updated_at DESC LIMIT 1"))
+            row = r.fetchone()
+            if not row:
+                return None
+            acct_id, meta = row
+            meta = meta or {}
+            meta["access_token"] = encrypt_field(tok)
+            meta["phone_number_id"] = pnid
+            meta["token_kind"] = "system_user"
+            meta["token_expires"] = None
+            meta["credentials_configured"] = True
+            meta["token_probe_status"] = "live"
+            meta["last_verified_at"] = datetime.datetime.now(
+                datetime.UTC).isoformat()
+            meta.pop("reauth_escalated_at", None)
+            # access_token_enc uses the token cipher (bytes); meta_data uses
+            # the field cipher (str) — same split the OAuth callback writes.
+            from app.core.security import encrypt_token
+            enc_tok = encrypt_token(tok)
+            await db.execute(text(
+                "UPDATE social_accounts SET access_token_enc=:t, "
+                "meta_data=CAST(:m AS jsonb), updated_at=now() WHERE id=:i"),
+                {"t": enc_tok, "m": json.dumps(meta), "i": acct_id})
+            await db.commit()
+            return acct_id
+    acct = asyncio.run(_db())
+    if not acct:
+        print("RESULT fail:no-whatsapp-row")
+        return 1
+    print(f"RESULT installed system token on whatsapp row {acct}")
+    print("NEXT: on host run wa_token_sync.py to sync WHATSAPP_ACCESS_TOKEN "
+          "into .env files")
+    return 0
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "probe"
+    if cmd == "finish":
+        return finish()
     if cmd == "audit":
         audit()
         return 0
