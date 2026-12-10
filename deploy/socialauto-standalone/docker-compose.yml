@@ -446,12 +446,12 @@ services:
       - cu130-backend
 
   # Browser Sidecars (local build images — not published to GHCR).
-  # On the primary host these run under the ROOT compose project
-  # (docker-compose.yml, project `cu130-slim`) — same container_name here
-  # would collide on every full `compose up -d` (deploy-watch included)
-  # and abort the whole converge. Gated behind the `browser-sidecars`
-  # profile: enable with `--profile browser-sidecars` only on hosts where
-  # the root project does NOT already run them.
+  # LEGACY/STANDBY ONLY on the primary host: the canonical LinkedIn sidecar
+  # is `dev-linkedin-browser-sidecar` in the root cu130-slim project. Keep
+  # this profile-gated copy stopped here; enable `--profile browser-sidecars`
+  # only on a host where the root project does NOT run the canonical lane.
+  # Never run both copies — workers resolve the shared service alias and a
+  # split-brain sidecar can strand sessions or re-arm LinkedIn circuits.
   linkedin-browser-sidecar:
     profiles: ["browser-sidecars"]
     image: cu130-slim-linkedin-browser-sidecar:latest

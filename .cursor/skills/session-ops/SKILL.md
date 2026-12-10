@@ -154,17 +154,19 @@ green.
   `launchPersistentContext: Opening in existing browser session` when two
   `ensureBrowser` calls race (no mutex). Restart the container; if it
   recurs, find the concurrent prober (health-check watchers count).
-- **Recreate the prod sidecar after engine outages**: it sits behind the
-  `browser-sidecars` compose profile in `deploy/socialauto-standalone` —
-  plain `compose up -d` skips it. Correct command:
-  `docker compose -p socialauto-standalone --profile browser-sidecars up -d
-  linkedin-browser-sidecar` (from `cu130-slim-deploy/deploy/
-  socialauto-standalone`). The `dev-` prefixed container is a different
-  project and does NOT publish :9225.
-- **warp-proxy is a hard dependency**: sidecar Chrome egresses via
-  `socks5://warp-proxy:1080`; if it exits, every navigation fails
-  `ERR_PROXY_CONNECTION_FAILED` and arms the circuit. Check
-  `docker ps | grep warp-proxy` before diagnosing session issues.
+- **Canonical sidecar after engine outages**: `dev-linkedin-browser-sidecar`
+  in the root `cu130-slim` project is the ONLY LinkedIn sidecar lane. Workers
+  reach it through the `linkedin-browser-sidecar` network alias on
+  `cu130-backend`; it deliberately has no host :9225 publish. The legacy
+  standalone `linkedin-browser-sidecar` container is retired and must stay
+  stopped — do NOT run `--profile browser-sidecars up -d
+  linkedin-browser-sidecar` on this host. Verify the canonical lane with
+  `docker exec dev-linkedin-browser-sidecar ...` or from `social-api`.
+- **Phone proxy is deliberate**: canonical sidecar egress is
+  `socks5://100.84.31.85:18080` (microsocks on the Galaxy S22+) when
+  `LINKEDIN_PROXY` is set. Do NOT swap it to warp-proxy; the different IP
+  reputation can trigger checkpoints. Check phone/microsocks reachability
+  before diagnosing session issues.
 - **Cookie transplant postmortem (2026-12-10)**: a LinkedIn cookie harvest
   from debug Chrome (`Storage.getCookies` → `POST /session {cookies,
   verify:false}`) mechanically worked but the shared `li_at` was revoked
