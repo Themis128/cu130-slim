@@ -75,6 +75,9 @@ class _DB:
     async def commit(self):
         self.commits += 1
 
+    async def rollback(self):
+        pass
+
 
 class _ACM:
     def __init__(self, db):
@@ -1797,3 +1800,35 @@ async def test_ingest_ig_start_has_no_force_flag(monkeypatch):
     assert await ING_IG._run() == {"new_candidates": 1}
     starts = [json.loads(c.content) for c in calls if c.url.path == "/session/start"]
     assert starts == [{"platform": "instagram"}]
+
+
+@pytest.mark.asyncio
+async def test_dispatch_transport_error_does_not_starve_other_platforms(monkeypatch):
+    """One lane's dead sidecar socket must not abort the whole sweep.
+
+    Regression: linkedin_actor._health() raised httpx.ReadError which escaped
+    the per-row ``except InterfaceError`` and killed dispatch_engagements —
+    every later platform's pending rows starved behind the LinkedIn lane.
+    """
+    li_row = _row_action(platform="linkedin", action="like", target_author="li-prospect")
+    tt_row = _row_action(platform="tiktok", action="like", target_author="tt-fan")
+
+    _use_db(monkeypatch, _DB([[], [], [], [], [li_row, tt_row]]))
+
+    from app.services.engagement_actors import linkedin_actor, tiktok_actor
+
+    monkeypatch.setattr(
+        linkedin_actor, "act",
+        AsyncMock(side_effect=httpx.ReadError("sidecar socket dropped")),
+    )
+    monkeypatch.setattr(tiktok_actor, "act", AsyncMock(return_value={"ok": True}))
+
+    out = await ENG._run(5)
+
+    # linkedin row stays pending for the next pass, error recorded
+    assert li_row.status == "pending"
+    assert "sidecar socket dropped" in (li_row.meta_data or {}).get("last_error", "")
+    # tiktok row still dispatched — the sweep survived the transport error
+    assert tt_row.status == "acted"
+    assert out["dispatched"] == ["tiktok:like@tt-fan"]
+    assert any("li-prospect:ReadError" in f for f in out["failed"])

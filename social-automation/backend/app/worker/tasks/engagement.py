@@ -6,6 +6,7 @@ import os
 import re
 from datetime import UTC, datetime
 
+import httpx
 from celery import shared_task
 from sqlalchemy import or_, select
 from sqlalchemy.exc import InterfaceError
@@ -554,6 +555,16 @@ async def _run(limit: int):
                 # the next beat instead of killing the whole pass.
                 await db.rollback()
                 failed.append(f"{r.target_author}:db-conn-lost")
+            except (httpx.HTTPError, OSError) as exc:
+                # Transient transport failure (sidecar/DMR/network drop). One
+                # lane's dead socket must not abort the sweep — every other
+                # platform's pending rows would starve behind it. Roll back,
+                # record the error, leave the row pending for the next pass.
+                await db.rollback()
+                md = dict(r.meta_data or {})
+                md["last_error"] = _redact_error(exc)
+                r.meta_data = md
+                failed.append(f"{r.target_author}:{type(exc).__name__}")
         try:
             await db.commit()
         except InterfaceError:
