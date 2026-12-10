@@ -67,6 +67,11 @@ const PORT = process.env.LINKEDIN_SIDECAR_PORT || 9225;
 let browser = null;
 let context = null;
 let page = null;
+// Set while a long browser flow (newsletter publish) owns the shared
+// page. Session probes must not navigate away mid-flow — a /feed/ goto
+// kills the in-flight editor (observed 2026-12-10: publish died when a
+// health check yanked the tab to /feed/ and /messaging/).
+let flowInFlight = false;
 const crashTracker = createCrashTracker();
 let storageState = null;
 
@@ -1273,6 +1278,14 @@ async function handleSetSession(req, res) {
 async function handleCheckSession(req, res) {
   try {
     await ensureBrowser();
+    if (flowInFlight) {
+      // Non-destructive check: li_at cookie presence only. Navigating to
+      // /feed/ here would destroy whatever flow owns the page.
+      const cookies = await context.cookies("https://www.linkedin.com").catch(() => []);
+      const loggedIn = cookies.some((c) => c.name === "li_at");
+      res.json({ status: "ok", logged_in: loggedIn, url: page.url(), busy: true });
+      return;
+    }
     const loggedIn = await navigateAndCheck("https://www.linkedin.com/feed/");
     // Push-approved 2FA logins complete after handleLogin has already
     // returned — persist the freshly-approved cookies here or they're
@@ -4405,20 +4418,30 @@ app.post("/company/:vanity/logo", handleUploadCompanyLogo);
 app.post("/company/:vanity/cover", handleUploadCompanyCover);
 
 // Posting — personal feed
-app.post("/post/text", handlePostText);
-app.post("/post/image", handlePostImage);
-app.post("/post/link", handlePostLink);
+// Mark long page-driving flows so /session probes degrade to a
+// non-destructive cookie check instead of navigating the shared tab.
+const withFlow = (fn) => async (req, res) => {
+  flowInFlight = true;
+  try {
+    await fn(req, res);
+  } finally {
+    flowInFlight = false;
+  }
+};
+app.post("/post/text", withFlow(handlePostText));
+app.post("/post/image", withFlow(handlePostImage));
+app.post("/post/link", withFlow(handlePostLink));
 
 app.get("/messages", handleListMessages);
 app.get("/messages/:thread_id", handleReadThread);
 // Literal route before the :thread_id param — otherwise "profile" binds it.
-app.post("/messages/profile/send", handleSendProfileMessage);
-app.post("/messages/:thread_id/send", handleSendMessage);
-app.post("/connect", handleConnect);
+app.post("/messages/profile/send", withFlow(handleSendProfileMessage));
+app.post("/messages/:thread_id/send", withFlow(handleSendMessage));
+app.post("/connect", withFlow(handleConnect));
 
 // Posting — company page
-app.post("/company/:vanity/post/text", handleCompanyPostText);
-app.post("/company/:vanity/post/image", handleCompanyPostImage);
+app.post("/company/:vanity/post/text", withFlow(handleCompanyPostText));
+app.post("/company/:vanity/post/image", withFlow(handleCompanyPostImage));
 
 // ── Newsletter / long-form article publishing ──────────────────────────────
 //
@@ -5167,10 +5190,20 @@ async function handleNewsletterPublish(body) {
     const shot = await page.screenshot({ type: "png" }).catch(() => null);
     const shotPath = shot ? saveDebugScreenshot(shot, "article-next-blocked") : null;
     throw new Error(
-      `Next/publish button stayed unclickable — modal overlay persists${shotPath ? ` (screenshot: ${shotPath})` : ""}`,
+      `Next/publish button stayed unclickable — modal overlay persists${shotPath ? ` (screenshot: ${shotPath})` : ""} [steps: ${steps.join(">")} @ ${page.url().slice(0, 90)}]`,
     );
   }
-  await page.waitForNavigation({ timeout: 30000 }).catch(() => {});
+  // "Next" either navigates to a review page OR opens the companion-post
+  // share modal in-place ("Create post modal", same URL — observed
+  // 2026-12-10). waitForNavigation alone times out on the modal path.
+  await Promise.race([
+    page.waitForNavigation({ timeout: 30000 }).catch(() => {}),
+    page
+      .waitForSelector('[role="dialog"] .share-actions__primary-action, [role="dialog"] .ql-editor', {
+        timeout: 30000,
+      })
+      .catch(() => {}),
+  ]);
   await page.waitForTimeout(4000);
   step("review-page");
   await assertNotThrottled("newsletter review page");
@@ -5180,14 +5213,17 @@ async function handleNewsletterPublish(body) {
   if (post_description) {
     const descEditor = await findElement(
       [
+        '[role="dialog"] .ql-editor[contenteditable="true"]',
+        '[aria-label="Text editor for creating content"]',
         '[contenteditable="true"][aria-label*="post"]',
         '[contenteditable="true"][data-placeholder*="share"]',
         '[contenteditable="true"][data-placeholder*="post"]',
+        '[contenteditable="true"][data-placeholder*="newsletter"]',
         'div[role="dialog"] [contenteditable="true"]',
         "textarea",
         '[contenteditable="true"]',
       ],
-      { timeout: 6000 },
+      { timeout: 8000 },
     );
     if (descEditor) {
       await descEditor.click();
@@ -5243,14 +5279,24 @@ async function handleNewsletterPublish(body) {
     }
   }
 
+  // Give the share modal / review surface a moment to finish rendering —
+  // the Publish button can lag the dialog by several seconds.
+  await page
+    .waitForSelector(
+      '[role="dialog"] .share-actions__primary-action, [role="dialog"] button:has-text("Publish")',
+      { timeout: 20000 },
+    )
+    .catch(() => {});
   const confirmBtn = await findElement(
     [
+      ".share-actions__primary-action",
+      '[role="dialog"] .share-actions__primary-action',
+      'button.share-publish-actions__publish-btn',
       'button:has-text("Publish")',
       'button:has-text("Schedule")',
       'button[aria-label*="Publish"]',
-      "button.share-publish-actions__publish-btn",
     ],
-    { timeout: 10000 },
+    { timeout: 15000 },
   );
   if (!confirmBtn) {
     await assertNotThrottled("newsletter publish confirm");
@@ -5259,7 +5305,7 @@ async function handleNewsletterPublish(body) {
       ? saveDebugScreenshot(shot, "article-publish-dead")
       : null;
     throw new Error(
-      `Could not find the final Publish/Schedule button${shotPath ? ` (screenshot: ${shotPath})` : ""}`,
+      `Could not find the final Publish/Schedule button${shotPath ? ` (screenshot: ${shotPath})` : ""} [steps: ${steps.join(">")} @ ${page.url().slice(0, 90)}]`,
     );
   }
   await confirmBtn.click();
@@ -5278,14 +5324,14 @@ async function handleNewsletterPublish(body) {
 // Newsletter / long-form article publishing — no LinkedIn API exists for
 // newsletters, so the browser is the only path. Drives the article editor:
 // pick newsletter edition, cover, title, HTML body, SEO fields, schedule.
-app.post("/newsletter/publish", async (req, res) => {
+app.post("/newsletter/publish", withFlow(async (req, res) => {
   try {
     res.json(await handleNewsletterPublish(req.body || {}));
   } catch (err) {
     agentLog("H-NL", "newsletter/publish", "failed", { error: err.message });
     res.status(500).json({ error: err.message });
   }
-});
+}));
 
 // Debug: screenshot
 app.get("/screenshot", async (req, res) => {
