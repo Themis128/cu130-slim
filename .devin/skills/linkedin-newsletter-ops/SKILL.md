@@ -250,3 +250,22 @@ before theorizing. Every blind probe against a 429 wall extends the throttle.
 Memory-gate strategy (serena directive 2026-12-09): reserve resources
 proactively around publish windows — pause `ollama` + `tiktok-browser-sidecar`
 (~1.4 GB), verify 1500 MB floor, restore after. Floor miss = warn, not block.
+
+## Shared-tab hijack + flow mutex (validated 2026-12-10, PR #3515)
+
+The decisive failure class of the day: publishes died at media-2/3 and at
+the final Publish button with URLs like `/in/<prospect>/recent-activity/all/`,
+`/feed/`, `/messaging/` — NOT LinkedIn drift. Other lanes
+(`warm_linkedin_prospects` per-prospect `/debug/navigate`, every
+`GET /session` health probe) navigated the sidecar's single shared tab
+mid-flow. Fix shipped: `flowInFlight` + `withFlow` route wrappers +
+middleware that 409s every non-readonly endpoint during a flow;
+`GET /session` degrades to a cookie check. Full runbook + failure table:
+`linkedin-article-ops` SKILL.md. Companion "Create post modal" details
+(Quill `.ql-editor`, `.share-actions__primary-action`) are handled in the
+handler — the Next button opens it in-place, it does not always navigate.
+
+Ops notes: stale `publishing` rows after a worker restart need the Redis
+lock `newsletter:issue-dispatch:lock` deleted + row reset (see
+linkedin-article-ops table). `article_verify.py` (linkedin-article-ops)
+confirms publish by DB row AND live URL 200 — `published` rows can lag.
