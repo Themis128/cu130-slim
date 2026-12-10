@@ -30,7 +30,7 @@ Files: `services/engagement.py`, `models/engagement.py`,
 |---|---|---|---|
 | LinkedIn | sidecar → in-session Voyager `/feed/updatesV2` JSON (2026-11-23; DOM scrape dead — obfuscated markup) | post-permalink UI click (voyager reactions endpoint 400s — verified) | `engagement_ingest_li` + `linkedin_actor` |
 | LinkedIn (2nd lane) | `linkedin_feed.list_posts` REST on `LINKEDIN_ENGAGE_AUTHORS` orgs/persons | `linkedin_feed.react`/`comment` REST — **no sidecar, works during sidecar cooldowns** | `engage_linkedin_watchlist` beat */45m |
-| X | **402 — paid tier only** | like/retweet/reply OK | needs `like.write` scope re-auth |
+| X | **disabled — free tier is write-only, no feed read** | posting API only; engagement ingest remains disabled by owner directive | no `like.write` re-auth |
 | Threads | own-threads only (API limit) | reply OK | `threads_actor` |
 | Instagram | ingest only (no text) | all acts → phone app ADB (Meta mobile-apps-only HARD RULE below) — `instagram-engagement` skill: `ig_phone_engage.py` | `engagement_ingest_ig` + `phone-app-ig` lane |
 | Facebook | group feed ingest | comments → human gate; **all acts → phone app ADB (Meta mobile-apps-only HARD RULE below)** | `engagement_ingest_fb` + `fb_actor` / `phone-app-fb` lane |

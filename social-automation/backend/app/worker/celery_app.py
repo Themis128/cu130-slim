@@ -940,10 +940,6 @@ celery_app.conf.update(
             "task": "app.worker.tasks.engagement.dispatch_engagements",
             "schedule": crontab(minute="*/10"),
         },
-        "engagement-ingest-x-feed": {
-            "task": "app.worker.tasks.engagement_ingest.ingest_x_feed",
-            "schedule": crontab(minute=45),
-        },
         "engagement-ingest-li-feed": {
             "task": "app.worker.tasks.engagement_ingest_li.ingest_linkedin_feed",
             "schedule": crontab(minute=20),
