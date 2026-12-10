@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.request
@@ -52,9 +53,12 @@ def env_val(key: str) -> str:
 
 
 def cdp(*args: str) -> str:
-    out = subprocess.run([sys.executable, str(PHONE_CDP), *args],
-                         capture_output=True, text=True, timeout=90)
-    return (out.stdout + out.stderr).strip()
+    try:
+        out = subprocess.run([sys.executable, str(PHONE_CDP), *args],
+                             capture_output=True, text=True, timeout=90)
+        return (out.stdout + out.stderr).strip()
+    except subprocess.TimeoutExpired:
+        return "__TIMEOUT__"
 
 
 def api_probe() -> int:
@@ -103,7 +107,7 @@ WIZARD_ENUM_JS = """(() => {
 
 
 def status() -> int:
-    tabs = cdp("tabs")
+    tabs = cdp("targets")
     gbp = [t for t in tabs.splitlines() if "google" in t and
            ("business" in t or "search" in t or "local" in t)]
     print("GBP-ish tabs:", "\n".join(gbp) if gbp else "(none)")
@@ -111,24 +115,94 @@ def status() -> int:
 
 
 def drive() -> int:
+    snap = Path.home() / ".local/state/gbp-verify-options.json"
+    snap.parent.mkdir(parents=True, exist_ok=True)
     api_probe()
     cdp("open", LOC_URL)
     import time; time.sleep(6)
-    tabs = cdp("tabs")
-    target = next((t.split()[0] for t in tabs.splitlines()
-                   if "business.google.com" in t or "google.com/search" in t), "")
-    if not target:
+    # eval matches on URL substring — prefer the business tab, fall back
+    # to the SERP-embedded wizard surface.
+    r = ""
+    for substr in ("business.google.com", "google.com/search"):
+        r = cdp("eval", WIZARD_ENUM_JS, substr)
+        if r and len(r) > 40 and "Traceback" not in r and "SystemExit" not in r:
+            break
+    if not r or len(r) < 40:
         print("no GBP tab after open — phone Chrome may be on login wall")
         return 1
-    r = cdp("eval", target, WIZARD_ENUM_JS)
-    print("--- wizard/options dump ---")
+    print("--- locations dump ---")
+    print(r[:1500])
+
+    # Open the verify wizard: click the business ROW first (navigates to
+    # the SERP-embedded surface per gbp-phone-manager notes), then
+    # "Get verified". Final dump is URL-agnostic (first page target).
+    REAL_CLICK = ("const realClick=(el)=>{['pointerdown','mousedown',"
+                  "'pointerup','mouseup','click'].forEach(t=>el."
+                  "dispatchEvent(new MouseEvent(t,{bubbles:true,"
+                  "cancelable:true,view:window})));};")
+    CLICK_ROW_JS = """(() => {""" + REAL_CLICK + """
+      for(const f of [document, ...[...document.querySelectorAll('iframe')]
+          .map(x=>{try{return x.contentDocument}catch(e){return null}})
+          .filter(Boolean)]){
+        for(const el of f.querySelectorAll('a,[role="link"],td,div')){
+          const t=(el.innerText||'').trim();
+          if(t.indexOf('Cloudless.gr')===0){realClick(el);
+            return 'row-clicked';}}
+      } return 'row-not-found';})()"""
+    CLICK_VERIFY_JS = """(() => {""" + REAL_CLICK + """
+      const docs=[document,...[...document.querySelectorAll('iframe')]
+        .map(x=>{try{return x.contentDocument}catch(e){return null}})
+        .filter(Boolean)];
+      for(const d of docs){for(const el of d.querySelectorAll(
+          'a,div[role="button"],button,span')){
+        const t=(el.innerText||'').trim();
+        if(/^get verified$/i.test(t)){realClick(el);
+          return 'verify-clicked';}}}
+      return 'verify-not-found';})()"""
+    import time as _t
+    # one shot on the business tab — the clicks navigate it to the SERP
+    # surface, so further substr attempts just hit a navigating page.
+    print("row click:", cdp("eval", CLICK_ROW_JS,
+                            "business.google.com"))
+    _t.sleep(6)
+    print("verify click:", cdp("eval", CLICK_VERIFY_JS,
+                              "business.google.com"))
+    _t.sleep(10)
+    # pick the tab the clicks navigated to — NEVER "" (first page can be
+    # an unrelated LinkedIn/login tab, verified in battle test).
+    best = ""
+    for cand in ("google.com/search", "google.com/local",
+                 "business.google.com"):
+        tl = cdp("targets")
+        if cand in tl:
+            best = cand
+            break
+    if not best:
+        tl = cdp("targets")
+        if "google.com" in tl:
+            best = "google.com"
+    print("dump target:", best or "(none — locations page)")
+    r = cdp("eval", WIZARD_ENUM_JS, best) if best else ""
+    print("\n--- wizard/options dump ---")
     print(r[:4000])
-    # classify offered methods
-    low = r.lower()
-    offered = {m: (m in low) for m in
-               ("video", "email", "sms", "phone", "postcard", "mail")}
+    # classify offered methods — search ONLY the parsed methods list
+    # (raw page text false-positives on e.g. gmail.com addresses)
+    mm = re.search(r"'methods':\s*\[(.*?)\]", r, re.S)
+    methods_blob = mm.group(1) if mm else ""
+    low = methods_blob.lower()
+    offered = {m: bool(re.search(r"\b" + m + r"\b", low)) for m in
+               ("video", "e-mail", "email", "sms", "text message",
+                "phone", "call", "postcard", "mail")}
     print("\nmethod surface:", {k: v for k, v in offered.items() if v})
-    non_video = [m for m in ("email", "sms", "phone", "postcard")
+    # inconclusive when the wizard never rendered any method surface
+    if not any(offered.values()):
+        print("INCONCLUSIVE — wizard options did not render; "
+              "re-run or drive manually via gbp_video_prep.py")
+        snap.write_text(json.dumps({"ts": __import__("time").time(),
+                                    "raw": r[:8000]}, indent=1))
+        return 1
+    non_video = [m for m in ("e-mail", "email", "sms", "phone",
+                             "call", "postcard", "mail")
                  if offered.get(m)]
     if non_video:
         print("NON-VIDEO METHOD AVAILABLE:", non_video,
@@ -137,8 +211,6 @@ def drive() -> int:
         print("video-only confirmed — remaining human action: film >=30s "
               "LIVE on the phone at the business and upload in the wizard "
               "(gbp_video_prep.py reaches the camera step).")
-    snap = Path.home() / ".local/state/gbp-verify-options.json"
-    snap.parent.mkdir(parents=True, exist_ok=True)
     snap.write_text(json.dumps({"ts": __import__("time").time(),
                                 "raw": r[:8000]}, indent=1))
     print("snapshot ->", snap)
