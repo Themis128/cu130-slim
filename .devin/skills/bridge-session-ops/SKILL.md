@@ -150,3 +150,27 @@ The 409 is not a simple lock — it is a per-platform busy-hold
   sharing is safe, e.g. read-only probes) or wait for the lane to finish.
 - Steering the page (navigate) while a lane is mid-compose breaks that
   lane's work — only navigate after checking page-info first.
+
+## The adhoc lane — uncontended multi-minute drives (verified 2026-12-10)
+
+The shared bridge is unusable for multi-minute console drives: messenger
+and other poller lanes re-steer the page mid-work and every touch
+re-extends their busy-hold. `browser-novnc-adhoc:9224` is a second bridge
+instance (own `adhoc_profile`/`adhoc_cookies` volumes) — zero contention.
+
+**Session transplant** — `scripts/adhoc_transplant.py` (run inside
+social-api): pulls `<platform>_storage_state.json` from
+browser-novnc:/app/cookies, starts a force session on adhoc, POSTs the
+domain-filtered cookies to `/session/cookies`, verifies login. Verified
+end-to-end: facebook → developers.facebook.com SSO, no checkpoint wall.
+Refresh the source artifacts first with browser-novnc's extract-cookies.py
+if stale.
+
+**Driving** — `scripts/bridge_drive.py`: nav/eval/shot/info with the
+`X-Platform` header on every call and a 409 retry loop. Tag the platform
+that owns the session — tagged calls answer in ~0.1s even while another
+lane holds the shared bridge.
+
+Rules: never run multi-minute drives on the shared :9223 bridge while
+engagement lanes are active; the adhoc lane is the canonical surface for
+console work (dev consoles, wizards, one-off form drives).

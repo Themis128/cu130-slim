@@ -28,11 +28,11 @@ def main() -> int:
 
     # platform rows (real state from DB)
     out["bluesky"] = "live — cloudless.gr + tbaltzakis.bsky.social wired"
-    out["viber"] = "gate — `viber <token>` to bot / viber_phone_capture.py (ADB)"
-    out["whatsapp"] = "link-watch armed — fingerprint/PIN on phone finishes it"
+    out["viber"] = "dead lane — bots commercial-only since 2024-02 (Rakuten approval); capture lane ready if a bot ever exists"
+    out["whatsapp"] = "VERIFIED — coexistence link live, templates approved"
     out["x"] = "live — consent-healers manages session"
     out["linkedin"] = "live — circuit-open cooldowns self-resolve"
-    out["tiktok"] = "reauth cron armed — QR scan on bridge if lane-down"
+    out["tiktok"] = "live — reauth cron armed, QR lane self-heals"
 
     # WhatsApp coexistence link watcher
     wa_done = os.path.exists(
