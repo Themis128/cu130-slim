@@ -368,8 +368,35 @@ async def test_dmp_segment_urn_no_redis(monkeypatch):
     import app.services.linkedin_advanced as LA
     from app.worker.tasks import linkedin_dmp_sync as LD
 
+    monkeypatch.setattr(LA, "list_dmp_segments", AsyncMock(return_value={"elements": []}))
     monkeypatch.setattr(LA, "create_dmp_segment", AsyncMock(return_value={"urn": "urn:li:seg:1"}))
     assert await LD._segment_urn(None) == ("urn:li:seg:1", True)
+
+
+@pytest.mark.asyncio
+async def test_dmp_segment_urn_reuses_existing(monkeypatch):
+    """Redis miss must reuse the newest same-name segment — no duplicates."""
+    import app.services.linkedin_advanced as LA
+    from app.worker.tasks import linkedin_dmp_sync as LD
+
+    monkeypatch.setattr(
+        LA,
+        "list_dmp_segments",
+        AsyncMock(
+            return_value={
+                "elements": [
+                    {"id": 1, "name": "espo-crm-leads", "type": "USER", "status": "READY"},
+                    {"id": 2, "name": "espo-crm-leads", "type": "USER", "status": "READY"},
+                    {"id": 3, "name": "SMBs", "type": "USER", "status": "READY"},
+                    {"id": 4, "name": "espo-crm-leads", "type": "USER", "status": "ARCHIVED"},
+                ]
+            }
+        ),
+    )
+    create = AsyncMock()
+    monkeypatch.setattr(LA, "create_dmp_segment", create)
+    assert await LD._segment_urn(None) == ("2", False)
+    create.assert_not_called()
 
 
 # ── linkedin_messenger: capture_ack prepended to reply ──────────────────

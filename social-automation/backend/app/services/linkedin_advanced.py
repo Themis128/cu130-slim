@@ -339,6 +339,20 @@ async def create_dmp_segment(name: str, description: str = "") -> dict:
         return {"error": r.status_code, "body": r.text[:300]}
 
 
+async def list_dmp_segments() -> dict:
+    """List DMP segments on the ad account — ``GET /rest/dmpSegments?q=account``."""
+    ctx = await _ctx()
+    if not ctx:
+        return {"skip": "disabled-or-no-account", "elements": []}
+    token, _ = ctx
+    url = f"{REST}/dmpSegments?q=account&account={quote(AD_ACCOUNT_URN, safe='')}"
+    async with httpx.AsyncClient(timeout=30, headers={"Authorization": f"Bearer {token}", **HDRS}) as c:
+        r = await c.get(url)
+        if r.status_code != 200:
+            return {"elements": [], "status": r.status_code, "body": r.text[:300]}
+        return {"elements": r.json().get("elements") or [], "status": 200}
+
+
 async def upload_dmp_elements(segment_urn: str, elements: list[dict]) -> dict:
     """POST raw DMP segment elements — each already shaped
     ``{"action": "ADD", ...}`` (userIds and/or profile fields)."""
