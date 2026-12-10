@@ -189,7 +189,9 @@ describe('useQueries hook surface', () => {
     }
   })
 
-  it.each(MUTATION_CASES)('%s mutates via %s.%s', async (_l, useHook, vars, group, method, args) => {
+  it.each(
+    MUTATION_CASES.map((c) => ({ c, label: c[0], group: c[3], method: c[4] })),
+  )('$label mutates via $group.$method', async ({ c: [_l, useHook, vars, group, method, args] }) => {
     const { result } = renderHook(useHook, { wrapper })
     await act(async () => {
       await result.current.mutateAsync(vars)
@@ -316,7 +318,9 @@ describe('useQueries onError fallbacks', () => {
     vi.clearAllMocks()
   })
 
-  it.each(ERROR_FALLBACK_CASES)('%s toasts its default message when the server sends no detail', async (_l, hook, vars, group, method, fallback) => {
+  it.each(
+    ERROR_FALLBACK_CASES.map((c) => ({ c, label: c[0] })),
+  )('$label toasts its default message when the server sends no detail', async ({ c: [_l, hook, vars, group, method, fallback] }) => {
     const api = (hoisted as unknown as Record<string, Record<string, ReturnType<typeof vi.fn>>>)[group]
     api[method].mockRejectedValueOnce({ response: { status: 500, data: {} } })
     const { result } = renderHook(hook, { wrapper })
