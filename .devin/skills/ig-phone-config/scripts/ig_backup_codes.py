@@ -144,7 +144,7 @@ def ensure_ig(dev):
     time.sleep(1)
     D.sh(f"adb -s {dev} shell monkey -p com.instagram.android "
          "-c android.intent.category.LAUNCHER 1", dev)
-    time.sleep(5)
+    time.sleep(12)
 
 
 def active_account(dev):
