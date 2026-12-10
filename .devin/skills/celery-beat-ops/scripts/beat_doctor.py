@@ -101,11 +101,17 @@ def check_shelve():
     owner_ok = any(l.split()[2] == "app" or l.split()[2] == "1001" for l in files)
     if not owner_ok:
         failures.append("shelve file not owned by uid 1001 app — gdbm permission crash risk")
-    # real unpickle test — the exact op that crash-loops beat
+    # real unpickle test on a COPY — beat holds an exclusive gdbm lock on the
+    # live file (Errno 11 EAGAIN), so probe a /tmp copy instead. Validates the
+    # exact pickle-load path that crash-loops beat without touching the lock.
     test = (
-        "import shelve;"
-        f"s=shelve.open('{SHELVE_DIR}/celerybeat-schedule',flag='r');"
-        "print('entries', sum(1 for _ in s.values()))"
+        "import shelve,shutil,glob,os;"
+        "src=sorted(glob.glob('" + SHELVE_DIR + "/celerybeat-schedule*'));"
+        "src=[f for f in src if not f.endswith(('.bak','.dat','.dir','.pag'))] or src;"
+        "shutil.copy(src[0],'/tmp/sched-test');"
+        "s=shelve.open('/tmp/sched-test',flag='r');"
+        "print('entries', sum(1 for _ in s.values()));"
+        "os.remove('/tmp/sched-test')"
     )
     p2 = dexec(["python", "-c", test], timeout=60)
     if p2 is None or p2.returncode != 0:
