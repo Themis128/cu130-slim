@@ -35,6 +35,22 @@ TT_ORIGIN = "https://www.tiktok.com"
 MAX_POST_ID = 120  # engagement_candidates.post_id is String(120)
 
 _VIDEO = re.compile(r"/@([\w.-]+)/video/(\d+)")
+_NOTIFICATION_TEXT = re.compile(
+    r"\b(?:liked|commented on|replied to|mentioned|shared)\s+your\s+(?:video|comment|photo|post)\b"
+    r"|\bstarted following you\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_notification(post: dict) -> bool:
+    """True for notification-card text leaking into a hashtag scrape.
+
+    TikTok notification cards also link to real videos. When a failed tag
+    navigation leaves the browser on the notifications surface, those cards
+    look like valid video rows; their text is activity feedback, not post
+    copy, and must never become engagement candidates.
+    """
+    return bool(_NOTIFICATION_TEXT.search((post.get("txt") or "")[:1000]))
 
 # DOM card pass — tolerant to absolute vs relative hrefs, query strings
 # and container-class reshuffles; always yields the /@h/video/<id> parts.
@@ -219,9 +235,21 @@ async def _run():
             return {"skipped": "sidecar unreachable"}
         async with task_session() as db:
             for tag in tags[:3]:
+                tag_url = f"https://www.tiktok.com/tag/{tag}"
                 try:
-                    await c.post("/browse", json={"url": f"https://www.tiktok.com/tag/{tag}"})
+                    browse = await c.post("/browse", json={"url": tag_url})
                 except Exception:
+                    continue
+                if browse.status_code >= 400:
+                    logger.warning("[tt-ingest] tag %s navigation refused: HTTP %s", tag, browse.status_code)
+                    continue
+                final_url = (browse.json() or {}).get("url") or ""
+                if f"/tag/{tag}" not in final_url:
+                    # Never scrape whatever page the browser happened to be
+                    # on before a failed navigation. Notification/profile
+                    # surfaces contain video links too, and treating them as
+                    # tag results produces noisy candidates and wrong acts.
+                    logger.warning("[tt-ingest] tag %s navigation landed on %s — skipping extraction", tag, final_url[:120])
                     continue
                 await asyncio.sleep(6)
                 r = await c.post("/evaluate", json={"expression": BLOCKED_JS})
@@ -252,6 +280,9 @@ async def _run():
                     logger.warning("[tt-ingest] tag %s: 0 posts extracted (possible DOM change or empty tag page)", tag)
                 seen_pids = set()
                 for p in posts:
+                    if _looks_like_notification(p):
+                        logger.info("[tt-ingest] tag %s: dropped notification-card noise", tag)
+                        continue
                     pid = canonical_video_url(p.get("href", "") or f"/@{p.get('author') or ''}/video/{p.get('pid') or ''}")
                     if not pid or pid in seen_pids:
                         continue
