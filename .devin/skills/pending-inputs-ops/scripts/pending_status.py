@@ -23,19 +23,44 @@ def _state(path: str) -> dict:
         return {}
 
 
+def _account_status(platform: str, username: str) -> str:
+    """Live social_accounts.status via the platform Postgres — never trust
+    hardcoded rows (they go stale within hours)."""
+    try:
+        r = subprocess.run(
+            ["docker", "exec", "social-postgres", "psql", "-U", "social_user",
+             "-d", "social_automation", "-t", "-A", "-c",
+             "SELECT status FROM social_accounts WHERE platform='%s' "
+             "AND username='%s' LIMIT 1" % (platform, username)],
+            capture_output=True, text=True, timeout=15)
+        return r.stdout.strip() or "no-row"
+    except Exception:
+        return "unknown"
+
+
 def main() -> int:
     out = {}
 
-    # platform rows (real state from DB; instagram_t_baltzakis verified
-    # REVOKED platform-side via account_truth probe 2026-12-10)
+    # platform rows — account status queried live from social_accounts;
+    # narrative suffixes are stable ops context, not state claims
+    ig_tb = _account_status("instagram", "t_baltzakis")
     out["bluesky"] = "live — cloudless.gr + tbaltzakis.bsky.social wired"
-    out["viber"] = "dead lane — bots commercial-only since 2024-02 (Rakuten approval); capture lane ready if a bot ever exists"
+    out["viber"] = ("gate — Rakuten commercial application; "
+                    "viber-application-ops/scripts/viber_apply.py prepares + "
+                    "submits, owner yes/no on terms")
     out["whatsapp"] = "VERIFIED — coexistence link live, templates approved; needs billing card"
-    out["x"] = "live — token refreshed 2026-12-10, consent-healers manage session"
-    out["linkedin"] = "live — API tokens active; dev-portal 429 cooldown (self-heals)"
+    out["x"] = ("live — token refreshed 2026-12-10, consent-healers manage "
+                "session" if _account_status("twitter", "TBaltzakis") == "active"
+                else f"DB status={_account_status('twitter', 'TBaltzakis')}")
+    out["linkedin"] = ("live — API tokens active; dev-portal 429 cooldown "
+                       "(self-heals)" if _account_status("linkedin", "cloudless-gr") == "active"
+                       else "check linkedin rows")
     out["tiktok"] = "live — token auto-refresh; reauth cron armed, QR lane self-heals"
-    out["instagram_t_baltzakis"] = ("REVOKED platform-side (account_truth "
-                                    "MATCH) — needs owner phone-ADB login seed")
+    out["instagram_t_baltzakis"] = (f"{ig_tb} — " + (
+        "recovered 2026-12-10; backup codes refreshed same day"
+        if ig_tb == "active" else
+        "revoked — canonical recovery = phone-ADB lane (meta-account-ops), "
+        "fresh META_BACKUP_CODES now in store"))
 
     # WhatsApp coexistence link watcher
     wa_done = os.path.exists(
