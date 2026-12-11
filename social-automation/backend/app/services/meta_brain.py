@@ -710,6 +710,14 @@ async def _execute_escalation(decision: MetaDecision, domains: list[DomainState]
 # ---------------------------------------------------------------------------
 
 
+def worst_status(domains: list[DomainState]) -> str:
+    """Ranked worst domain state for compact reporting."""
+    for rank in ("starved", "stalled", "error", "degraded"):
+        if any(d.status == rank for d in domains):
+            return rank
+    return "ok"
+
+
 def _summary_text(snap: MetaSnapshot, domains: list[DomainState], decisions: list[MetaDecision]) -> str:
     lines = [f"meta-brain sweep {_now().strftime('%Y-%m-%d %H:%M')}Z"]
     for d in domains:
@@ -798,11 +806,7 @@ async def run_for_team(db: Any, team: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 — journaling must never break a sweep
         logger.warning("meta_brain journal failed: %s", str(exc)[:120])
 
-    worst = "ok"
-    for rank in ("starved", "stalled", "error", "degraded"):
-        if any(d.status == rank for d in domains):
-            worst = rank
-            break
+    worst = worst_status(domains)
     return {
         "team_id": str(team.id),
         "worst": worst,

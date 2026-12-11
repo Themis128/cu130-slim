@@ -160,6 +160,10 @@ class TestMetaBrainStatus:
             publish_pending=1,
             publish_oldest_age_h=0.5,
             accounts_unhealthy=0,
+            suppressed_targets_7d=0,
+            suppression_classes={},
+            trend_latest_age_h=2.0,
+            trend_hot_7d=4,
             recent_meta={},
         )
 
