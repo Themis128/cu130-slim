@@ -28,8 +28,11 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.models.inbox_snapshot import InboxSnapshot
 from app.models.whatsapp_message import WhatsAppMessage
+from app.services.messenger_chatbot import detect_intent
+from app.services.slack_notifications import send_telegram_alert
 
 logger = logging.getLogger(__name__)
 
@@ -175,13 +178,10 @@ async def _prior_triage(db: AsyncSession, team_id: uuid.UUID) -> dict[tuple[str,
 async def _classify_preview(preview: str) -> str:
     """Intent-classify one inbound preview; 'unknown' on total failure."""
     try:
-        from app.config import get_settings
-        from app.services.messenger_chatbot import detect_intent
-
         settings = get_settings()
         cf_token = getattr(settings, "CLOUDFLARE_API_TOKEN", "") or ""
         cf_account = getattr(settings, "CLOUDFLARE_ACCOUNT_ID", "") or ""
-        dmr_url = getattr(settings, "DMR_BASE_URL", "") or ""
+        dmr_url = getattr(settings, "DMR_BASE_URL", "http://host.docker.internal:12435")
         return await asyncio.wait_for(
             detect_intent(preview[:400], cf_token, cf_account, dmr_url),
             timeout=_CLASSIFY_TIMEOUT_S,
@@ -194,8 +194,6 @@ async def _classify_preview(preview: str) -> str:
 async def _alert_new_inbound(alerts: list[dict[str, str]]) -> None:
     """One consolidated intel alert for new business/question inbound threads."""
     try:
-        from app.services.slack_notifications import send_telegram_alert
-
         shown = alerts[:5]
         lines = [f"• {a['platform']} — {a['sender']} ({a['intent']}): {(a['preview'] or '')[:80]}" for a in shown]
         extra = f" (+{len(alerts) - len(shown)} more)" if len(alerts) > len(shown) else ""
