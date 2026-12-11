@@ -171,3 +171,46 @@ True serena→MCP invocation IS achievable, three ways:
 Until serena gains a native gateway-call tool: agent is the router,
 serena is the map + the log, `fleet` MCP collapses 28 servers into
 3 tools for the agent.
+
+
+## 2026-12-11 — verified route truth + free-only policy (meta-brain routing fix)
+
+FREE-ONLY POLICY (owner, enforced in devin config.json permission deny):
+perplexity / corridor / contentsquare / windsor-ai are PAID-only and
+permission-blocked — NEVER route anything to them. Free substitutes:
+web research -> built-in web_search/webfetch + context7 + microsoft-learn;
+code/security review -> greptile, sentry; presentation/design -> canva, gamma,
+figma-remote.
+
+Devin Desktop MCP estate verified live 2026-12-11 evening (all connected):
+postgres, redis, kubernetes, terraform, grafana-local, linkedin (:9227,
+direct, sessionful), airbyte (:9228), slack-remote (xoxp token VALID —
+endpoint 200), google-maps, docker-mcp (gateway :8013), gmail, firebase,
+canva, gamma, figma-remote, hugging-face, calendly, vercel (fresh OAuth
+harvest — old token had expired with no refresh), sentry, context7,
+ms365, google-workspace x2, google-calendar, google-analytics, dockerhub,
+linear, gitlab, github, cloudflare, greptile, playwright x2, serial, serena,
+cloudless-mail, gmail-local, slack.
+
+CORRECTIONS to stale routes above:
+- linkedin browser sidecar :9225 is RESTORED — canonical
+  dev-linkedin-browser-sidecar (root compose, dev profile) started
+  2026-12-11, healthy, has_session=true. Legacy socialauto-standalone copy
+  stays STOPPED (restart=no) per PR #3525. Phone CDP :9444 remains the
+  primary interactive lane (live LinkedIn session verified — full developer
+  portal accessible).
+- grafana-local: token EXISTS (glsa_ in env), server connects fine — the
+  old 'missing GRAFANA_SERVICE_ACCOUNT_TOKEN' exclusion is obsolete.
+- slack-remote: xoxp user token in mcp_config.json headers is valid —
+  mcp.slack.com accepts it as Bearer (200).
+- STARTUP-RACE GOTCHA: when Devin launches before Docker Desktop's engine,
+  every docker-backed stdio MCP dies at spawn and does NOT retry on a sweep
+  — but reconnects lazily when first touched by any tool call. Mass MCP
+  failures right after a boot = touch each server once (or restart Devin
+  after docker is healthy), don't debug individual servers.
+- mcp_config.json is JSON-with-comments tolerant but MUST NOT have a UTF-8
+  BOM — PowerShell editors add one and python tooling chokes (stripped
+  2026-12-11).
+- fleet gateway (metamcp) is repo-level (.devin/mcp_config.json) — present
+  in repo-cwd sessions like the meta-brain tick, absent from the desktop
+  user-level config.

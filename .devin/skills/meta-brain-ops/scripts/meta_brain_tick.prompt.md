@@ -81,6 +81,10 @@ You are the layer ABOVE them, not a competitor:
 - Read serena memory `meta-brain-ledger` — the canonical outstanding-items
   ledger. If it does not exist yet, reconstruct it from the dated
   gate/status memories and write it first.
+- Read serena memory `mcp-orchestration-playbook` — the route table mapping
+  task types to the correct tool/MCP lane. This is your routing reference
+  for every delegation in step 3; do not skip it even when the tick looks
+  idle.
 - Cheap liveness scan, no deep probing:
   `python3 ~/scripts/agent-fix-status.py --json` (PR self-heal loop),
   `ls -lt ~/.serena/memories/ 2>/dev/null | head` is wrong — the memories
@@ -109,12 +113,27 @@ self-contained task that names: the exact goal, the exact skill lane
 constitutes done, and the instruction to report findings compactly.
 
 Rules of engagement for delegations:
+- ROUTE BEFORE YOU DELEGATE: every delegation must name BOTH the skill lane
+  AND the exact tool/MCP surface for the task type, taken from the route
+  table (`mcp-orchestration-playbook`). Never assign a lane the table marks
+  dead, never use a tool the table marks denied. If the table has no route
+  for the task type, that is a tooling-gap ledger item — not a license to
+  improvise a sprawling one-off.
+- DENIED tools (permission-blocked in config.json, paid-only, NEVER assign):
+  perplexity, corridor, contentsquare, windsor-ai. The free substitutes:
+  web search/research → built-in web_search/webfetch + context7 +
+  microsoft-learn; security review → greptile/sentry; data connectors →
+  direct MCPs or the postgres/redis/kubernetes surfaces.
 - Small mechanical probes (one script run, one API read) you may run inline;
   anything multi-step goes to a subagent.
 - NEVER delegate destructive operations (force-push, deletions, mass restarts,
   pruning). Those either don't happen or go to the human digest.
-- If an item needs a lane that doesn't exist, note it in the ledger as a
-  tooling gap instead of improvising a sprawling one-off.
+- Every delegation prompt must end with the feedback contract: "report back
+  compactly — what you did, which lane/tool you used, what worked, what
+  failed, one dated line suitable for serena memory." When a report shows a
+  route is stale or dead, append one dated correction line to
+  `mcp-orchestration-playbook` during writeback — the table self-corrects
+  or routing rots.
 
 ## 4. Verify watchers for waiting items
 
