@@ -1,12 +1,15 @@
 """Coverage for app/api/ops.py — ops console, digests, probes."""
 
 import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 import app.api.ops as OPS
+from app.models.user import AuditLog
+from app.services.meta_brain import DomainState, MetaDecision, MetaSnapshot
 
 
 def _user():
@@ -19,6 +22,9 @@ class _Scalars:
 
     def all(self):
         return self._items
+
+    def first(self):
+        return self._items[0] if self._items else None
 
 
 class _Result:
@@ -138,6 +144,68 @@ class TestSessionHeal:
         monkeypatch.setattr(sh, "heal_all_sessions", AsyncMock(return_value={"linkedin": "ok"}))
         out = await OPS.trigger_session_heal(current_user=_user())
         assert out == {"linkedin": "ok"}
+
+
+class TestMetaBrainStatus:
+    def _snap(self) -> MetaSnapshot:
+        return MetaSnapshot(
+            projection_age_min=15.0,
+            persons_total=10,
+            lead_new=4,
+            lead_new_no_email=3,
+            nurture_backlog=1,
+            invites_7d=2,
+            decisions_today=6,
+            watchers_failing=[],
+            publish_pending=1,
+            publish_oldest_age_h=0.5,
+            accounts_unhealthy=0,
+            recent_meta={},
+        )
+
+    @pytest.mark.asyncio
+    async def test_status_preview_is_read_only(self, monkeypatch):
+        import app.services.meta_brain as mb
+
+        team_id = uuid.uuid4()
+        artifact = AuditLog(
+            team_id=team_id,
+            action="meta-brain-sweep",
+            resource_type="sweep",
+            detail="worst=ok decisions=0",
+            meta={"worst": "ok"},
+        )
+        artifact.created_at = datetime.now(UTC)
+        db = _DB([_Result(scalars=[artifact])])
+        monkeypatch.setattr(mb, "collect", AsyncMock(return_value=self._snap()))
+        monkeypatch.setattr(mb, "analyze", Mock(return_value=[DomainState("funnel_projection", "ok", "fresh", {"age_min": 15})]))
+        monkeypatch.setattr(mb, "decide", Mock(return_value=[MetaDecision(kind="meta_lane_stalled", instruction="inspect", reason="lane stalled")]))
+
+        out = await OPS.meta_brain_status(team_id=team_id, current_user=_user(), db=db)
+
+        assert out.team_id == str(team_id)
+        assert out.worst == "ok"
+        assert out.domains[0].domain == "funnel_projection"
+        assert out.preview_decisions == ["meta_lane_stalled"]
+        assert out.decisions_today == 6
+        assert out.last_sweep_detail == "worst=ok decisions=0"
+        assert out.last_sweep_at is not None
+        assert db.commits == 0
+
+    @pytest.mark.asyncio
+    async def test_status_without_prior_artifact(self, monkeypatch):
+        import app.services.meta_brain as mb
+
+        db = _DB([_Result(scalars=[])])
+        monkeypatch.setattr(mb, "collect", AsyncMock(return_value=self._snap()))
+        monkeypatch.setattr(mb, "analyze", Mock(return_value=[]))
+        monkeypatch.setattr(mb, "decide", Mock(return_value=[]))
+
+        out = await OPS.meta_brain_status(team_id=uuid.uuid4(), current_user=_user(), db=db)
+
+        assert out.worst == "ok"
+        assert out.last_sweep_at is None
+        assert out.preview_decisions == []
 
 
 class TestDailyDigest:

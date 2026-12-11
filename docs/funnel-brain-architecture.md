@@ -3,7 +3,10 @@
 Autonomic decision loop over the marketing funnel. Complements
 `docs/funnel-media-architecture.md` (which covers the lead-in spine:
 survey → lead → EspoCRM → nurture). This doc covers the **brain** that
-watches the whole funnel and decides what to do next.
+watches the whole funnel and decides what to do next. The in-stack
+`meta_brain` supervisor (`docs/meta-brain-supervisor.md`) sits one level up:
+it does not choose funnel cohorts; it watches whether the projection, lanes,
+watchers, and publish pipeline feeding this brain are starved or stalled.
 
 ## Pattern lineage
 
