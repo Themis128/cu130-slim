@@ -1,6 +1,6 @@
 ---
 name: meta-brain-ops
-description: The meta-brain — the standing 24/7 orchestrator that closes the delegation-model loop without an open session. A cron-spawned headless Devin tick every 2h reads the serena-memory ledger (meta-brain-ledger), triages all outstanding items (actionable / waiting / human-gate / done), delegates actionable work to parallel free-model subagents on the specialist skill lanes, verifies watchers on waiting items, writes findings back to serena memories (the C2 loop), and escalates human gates to Telegram severity channels. Covers meta_brain_tick.sh (wrapper), meta_brain_tick.prompt.md (the brain), meta_brain_status.py (health), the quota circuit breaker, and the output contract. Use when asking "is the meta-brain alive", "what is the orchestrator doing", when ticks stop firing, or when adding items to the orchestrator's plate.
+description: The meta-brain — the standing 24/7 orchestrator that closes the delegation-model loop without an open session. A scheduler-spawned headless Devin tick every 2h (Windows schtasks primary, WSL cron backup, cross-lane slot claim) reads the serena-memory ledger (meta-brain-ledger), triages all outstanding items (actionable / waiting / human-gate / done), delegates actionable work to parallel free-model subagents on the specialist skill lanes, verifies watchers on waiting items, writes findings back to serena memories (the C2 loop), and escalates human gates to Telegram severity channels. Covers meta_brain_tick_win.py, meta_brain_tick.sh, meta_brain_tick.prompt.md (the brain), meta_brain_status.py (health), the quota circuit breaker, and the output contract. Use when asking "is the meta-brain alive", "what is the orchestrator doing", when ticks stop firing, or when adding items to the orchestrator's plate.
 ---
 
 # meta-brain ops
@@ -20,23 +20,32 @@ PR #3545 (funnel projection/lane/watcher/publish-pipeline supervisor). PR
 it must keep a distinct task/module name because #3545 owns the
 `app.worker.tasks.meta_brain` module. Those are celery workers — they die
 with the stack and own incidents/infra/content only. THIS meta-brain runs
-outside the stack (WSL cron + devin CLI), survives stack outages, and owns
-the cross-estate outstanding-items ledger: human gates, waiting items,
-watcher liveness (including the celery brains' heartbeats), and
-business/platform work. The treaty section in the tick prompt keeps these
-lanes non-intersecting.
+outside the stack (Windows schtasks primary + WSL cron backup, both devin
+CLI), survives stack outages, and owns the cross-estate outstanding-items
+ledger: human gates, waiting items, watcher liveness (including the celery
+brains' heartbeats), and business/platform work. The treaty section in the
+tick prompt keeps these lanes non-intersecting.
 
 ## Architecture
 
 ```
-cron (WSL, every 2h)               SCHEDULE
-  → meta_brain_tick.sh (flock)     GUARD  quota backoff, auth evidence
-    → devin --print (swe-2-1-medium, FREE)   BRAIN
-        reads/writes serena memories in cu130-slim/.serena/memories/
-        → background subagents     HANDS  bounded tasks on skill lanes
-        → tg_alert.py              VOICE  severity-routed Telegram
-  → meta_brain_status.py           SIGHT  ARMED/STALE/BACKOFF/DEAD
+schtasks MetaBrainTick (Windows, primary, every 2h :23)
+cron meta_brain_tick.sh (WSL, backup, every 2h :25)     SCHEDULE
+  → cross-lane slot claim (Windows state dir, atomic mkdir)
+    → lane wrapper (flock/lockfile)                    GUARD  quota backoff, auth evidence
+      → devin --print (swe-2-1-medium, FREE)           BRAIN
+          reads/writes serena memories in ~/cu130-slim/.serena/memories/
+          → background subagents                       HANDS  bounded tasks on skill lanes
+          → tg_alert.py                                VOICE  severity-routed Telegram
+  → meta_brain_status.py                               SIGHT  ARMED/STALE/BACKOFF/DEAD
 ```
+
+Only one lane may run per 2h UTC slot. The claim is a directory named
+`cross-lane-claim-<epoch//7200>` under the Windows-hosted
+`%USERPROFILE%\.local\state\meta-brain` (visible in WSL as
+`/mnt/c/Users/tbaltzakis/.local/state/meta-brain`). It intentionally persists
+after the winning tick exits, so a fast IDLE tick is not rerun by the backup
+lane two minutes later. Never run both lanes without this arbitration.
 
 ## The ledger — serena memory `meta-brain-ledger`
 
@@ -52,15 +61,26 @@ item with `state: actionable` + a pointer to the relevant skill lane.
 
 ## Files
 
+- `scripts/meta_brain_tick_win.py` — deployed to
+  `C:\Users\tbaltzakis\scripts\meta_brain_tick_win.py`, spawned by schtasks
+  `MetaBrainTick` every 2h at :23. Windows-primary lane: direct
+  `node.exe + devin.js` spawn (never the `devin.cmd` batch shim), stdout to a
+  file (never PIPEs), hidden process flags, tree-kill timeout, positive-auth
+  check, quota breaker, cross-lane slot claim. Never invoke it through a
+  visible cmd/PowerShell wrapper.
 - `scripts/meta_brain_tick.sh` — deployed to `~/scripts/meta_brain_tick.sh`.
-  flock, devin-binary resolution (newest `.devin-server` hash), positive-auth
-  check, `timeout 1500`, quota circuit breaker (12h backoff file on
-  out_of_quota), TG on hard failure. Cron: `23 */2 * * *`.
+  WSL-backup lane with flock, devin-binary resolution, positive-auth check,
+  `timeout 1500`, quota circuit breaker (12h backoff file on out_of_quota),
+  cross-lane slot claim, TG on hard failure. Cron: `25 */2 * * *` (two
+  minutes after Windows so the primary normally wins the slot claim).
 - `scripts/meta_brain_tick.prompt.md` — the brain's standing orders, deployed
-  alongside. The wrapper prefers `~/scripts/meta_brain_tick.prompt.md` and
-  falls back to the repo copy.
-- `scripts/meta_brain_status.py` — health verdict ARMED / STALE / BACKOFF /
-  DEAD, `--json`, `--alert` (TG #ops on real problems).
+  alongside both wrappers. Each wrapper prefers the deployed copy and falls
+  back to the repo copy.
+- `scripts/meta_brain_status.py` — WSL-lane health verdict ARMED / STALE /
+  BACKOFF / DEAD, `--json`, `--alert` (TG #ops on real problems). Treat it as
+  a lane signal, not proof the whole meta-brain is dead: check the Windows
+  schtasks Result/NextRunTime and `C:\Users\tbaltzakis\logs\meta-brain-tick.log`
+  too.
 
 ## Operating rules (inherited, absolute)
 
@@ -73,19 +93,28 @@ item with `state: actionable` + a pointer to the relevant skill lane.
 
 ## Verification / debugging
 
-- `python3 ~/scripts/meta_brain_status.py` — verdict first; don't conclude
-  death from a missing digest (IDLE ticks are silent by design).
-- Logs: `~/logs/meta-brain-tick.log`; last agent stdout:
+- `python3 ~/scripts/meta_brain_status.py` — WSL-lane verdict first; don't
+  conclude death from a missing digest (IDLE ticks are silent by design).
+- WSL logs: `~/logs/meta-brain-tick.log`; last agent stdout:
   `~/.local/state/meta-brain/last-tick-out.txt`.
-- Force a tick: `META_BRAIN_FORCE=1 bash ~/scripts/meta_brain_tick.sh`
-  (flock still applies — never two brains at once).
+- Windows logs: `C:\Users\tbaltzakis\logs\meta-brain-tick.log`; last stdout:
+  `C:\Users\tbaltzakis\.local\state\meta-brain\last-tick-out.txt`;
+  scheduler truth: `Get-ScheduledTaskInfo MetaBrainTick`.
+- Validate a lane manually only when no tick is active:
+  `bash ~/scripts/meta_brain_tick.sh` or
+  `pythonw.exe C:\Users\tbaltzakis\scripts\meta_brain_tick_win.py`. The
+  cross-lane claim still applies — never bypass it to run concurrent brains.
+- Wrappers default to `--permission-mode dangerous` because a headless tick
+  cannot answer confirmations; override with `META_BRAIN_PERMISSION_MODE`.
+  The prompt treaty is the behavioral boundary (no destructive operations,
+  no docker restart ownership, no master pushes).
 - If `devin auth` dies in WSL: `devin auth login --force-manual-token-flow`
-  one-time; the wrapper skips ticks meanwhile (no fallback lane — the brain
-  IS the agent, unlike pr-agent-sweep which has lane B).
+  one-time. The Windows lane can continue meanwhile; if Windows auth dies,
+  repair it with `devin auth login` on the host.
 
 ## Cost anatomy
 
-Each tick = one local headless Devin session on a FREE model (swe-2-1-medium).
+Each tick = one local headless Devin session on a FREE model (swe-2-1-medium, verified against devin models 2026-12-12).
 Subagents spawned inside inherit the free-model rule by prompt contract.
 ACU consumption is the binding constraint — hence the quota breaker and the
 2h cadence; do not tighten cadence without owner sign-off.
