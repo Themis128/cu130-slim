@@ -31,6 +31,11 @@ x-worker-env: &worker-env
   - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/0
   - MESSENGER_REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379/1
   - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+  # Engineering brain rails — GitHub issue delegation. Empty token = no-op
+  # sweep (logged, never fatal); the brain still heartbeats.
+  - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+  - ENG_BRAIN_ENABLED=${ENG_BRAIN_ENABLED:-true}
+  - ENG_BRAIN_INTERVAL_MINUTES=${ENG_BRAIN_INTERVAL_MINUTES:-30}
   - N8N_API_URL=http://n8n:5678
   - N8N_API_KEY=${N8N_API_KEY}
   - N8N_USER=${N8N_USER}
@@ -2746,7 +2751,6 @@ services:
     cpus: '1'
     restart: always
     <<: *public-dns
-
 
   promtail:
     image: local/promtail-healthcheck:3.0.0

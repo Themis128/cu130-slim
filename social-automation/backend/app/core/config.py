@@ -604,6 +604,21 @@ class Settings(BaseSettings):
     # calendar when the briefs generate.
     CENTRAL_BRAIN_HOUR: int = 6  # Europe/Athens via Celery timezone
     CENTRAL_BRAIN_MINUTE: int = 30  # Europe/Athens via Celery timezone
+    # Engineering brain — the meta-orchestrator. Sweeps ops_incidents for
+    # failures the ops-agent's whitelisted reruns could not fix (or critical
+    # incidents past the grace window) and delegates them as agent-ready
+    # GitHub issues + Telegram alerts. Reconciles (closes) issues whose
+    # incidents auto-resolved. Read-only against the stack: delegation,
+    # never execution. Interval is minutes between sweeps.
+    ENG_BRAIN_ENABLED: bool = True
+    ENG_BRAIN_INTERVAL_MINUTES: int = 30
+    ENG_BRAIN_MIN_AGE_MINUTES: int = 60  # ops-agent gets the first hour alone
+    ENG_BRAIN_MAX_DELEGATIONS: int = 3  # new issues per sweep, anti-spam cap
+    ENG_BRAIN_LLM_ENABLED: bool = True  # advisory packet polish only
+    ENG_BRAIN_GITHUB_REPO: str = "Themis128/cu130-slim"
+    # Personal-access token with issues:write on ENG_BRAIN_GITHUB_REPO.
+    # Empty disables the sweep to a no-op (logged, never fatal).
+    GITHUB_TOKEN: str = ""
     # Funnel brain — daily decision sweep over funnel_persons (Phase 3:
     # reversible dispatches armed). Runs after central-brain so it sees
     # the same morning's journal context.
