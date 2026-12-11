@@ -5,6 +5,9 @@ Rakuten/Viber "Talk to us" commercial form (`forbusiness.viber.com/en/#form_f206
 embed `https://4fpwx.share.hsforms.com/28gaBldmhQ6K9EOSmNy--xw`) was filled and
 SUBMITTED successfully. Post-submit page advanced to Viber Business Account
 creation instructions (QR / viber://business/create) = accepted.
+Re-verified hours later: the phone tab still sits on
+`b2b.viber.com/a2-thank-you-smart-lead-a?referrer=FORMS&_hsDataToken=...`
+— submission is durable, not a transient client-side advance.
 
 ## Lane that worked
 Phone Chrome CDP — the same lane as `gbp-verify-watch.sh`:
