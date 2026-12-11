@@ -53,3 +53,13 @@ Fresh Meta Account backup codes generated on the Galaxy S22+ and stored canonica
 - Connected devices on the 2FA page now: socialauto-vault, socialauto-vault-2, socialauto-vault-3, My Authenticator app. The two older vault seeds may still be live but are unverified; the canonical key points at vault-3.
 - Profile context: this Accounts Center 2FA surface entered via the IG app (cloudless.gr active) goes straight to the page — NO profile picker (picker only appears for Advanced Protection). Codes generated here proved IG-valid earlier (t_baltzakis re-mint consumed 5 of them).
 - Nav gotcha: a keyboard can cover the "Enter code" button on the setup-key page — press ESC/back to dismiss, scroll, then tap.
+
+## UPDATE 2026-12-11 ~16:00Z — second rotation (post-audit security sweep)
+- Context: meta-infra crosscheck leaked a few .env secret VALUES into the session transcript (mask gap on mid-string key names). Recommendation was regenerate backup codes; Meta password rotation stays forbidden.
+- Phone ADB lane (100.84.31.85:39673, wireless debugging): IG cold-start restores deep Accounts Center state — after force-stop+relaunch the app resumed ON the 2FA "How you get login codes" screen. Tapped Backup codes row → Get new codes → 5 fresh codes (Meta issues exactly 5; no scrollable container).
+- ig_backup_codes.py FAILED twice this run — do not rely on it blind: (1) ensure_ig force-stop did NOT reset nav (app restored Accounts Center) → active-account probe found no profile-header username → SWITCH FAILED; (2) open_menu Options fallback coords (1010,150) tapped through to Chrome → Meta for Developers. Manual path that worked: launch IG → wait → dump → find "Backup codes" content-desc row → tap center → "Get new codes" → extract `NNNN NNNN` pairs from dump text.
+- Storage: reused module functions extract_codes/write_encrypted/store_codes via import — codes never touched disk/stdout. Store GET verified: new set in secret store (JSON array of joined 8-digit codes).
+- MIRROR BUG found+fixed: sync_env_mirrors only wrote `~/cu130-slim/.env` + deploy mirror resolved under WINDOWS python (C:\Users\tbaltzakis\cu130-slim). The WSL checkout `.env` kept the OLD codes → store↔mirror drift. Hand-aligned all 4 surfaces (WSL root+deploy, Win root+deploy), hash-verified vs store GET.
+- Script patched: ENV_MIRRORS now resolves repo root from __file__ + keeps expanduser paths — covers whichever checkout it runs from.
+- INSTAGRAM_TOTP_SECRET: NO action needed — already verified-live 2026-12-10 (socialauto-vault-3). ig_totp_rotate.py rotation NOT required.
+- Phone left at launcher; IG session intact.

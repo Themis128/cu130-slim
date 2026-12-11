@@ -193,7 +193,15 @@ def extract_codes(dev):
     return out, text
 
 
+# Mirrors are resolved relative to THIS checkout (parents[3] = repo root) so
+# the script realigns whichever copy it runs from — the WSL and Windows
+# checkouts are distinct files. Hardcoded ~/cu130-slim paths only cover the
+# Windows checkout when running under Windows python; they missed the WSL
+# .env on 2026-12-11 and left store↔mirror drift. (2026-12-11)
+_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
 ENV_MIRRORS = [
+    os.path.join(_REPO, ".env"),
+    os.path.join(_REPO, "deploy", "socialauto-standalone", ".env"),
     os.path.expanduser("~/cu130-slim/.env"),
     os.path.expanduser("~/cu130-slim/deploy/socialauto-standalone/.env"),
 ]
