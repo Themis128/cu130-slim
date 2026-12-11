@@ -83,6 +83,23 @@ def test_central_brain_registered_and_scheduled():
     assert entry is not None and entry["task"] == task
 
 
+def test_trend_ingest_registered_routed_and_scheduled_before_central_brain():
+    """Trend signals are central-brain input — the ingest task must be a real
+    beat entry, not an orphan module, and stale morning runs must expire."""
+    import app.worker.tasks.trend_ingest  # noqa: F401 — registers the task
+    from app.worker.celery_app import celery_app
+
+    task = "app.worker.tasks.trend_ingest.ingest_trends"
+    assert task in celery_app.tasks
+    routes = celery_app.conf.task_routes or {}
+    assert routes.get(task, {}).get("queue") == "default"
+    entry = celery_app.conf.beat_schedule.get("trend-ingest-daily")
+    assert entry is not None and entry["task"] == task
+    assert entry.get("options", {}).get("expires") == 3 * 3600
+    assert entry["schedule"].minute == {50}
+    assert entry["schedule"].hour == {5}
+
+
 def test_datalake_sweeps_have_expiry_and_export_retries():
     """Beat sweeps must not pile up after worker downtime (expires), and the
     idempotent R2 snapshot export gets bounded transient retries."""
