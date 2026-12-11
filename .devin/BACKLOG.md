@@ -7410,3 +7410,11 @@ mounted in this session's server list.
   authenticator (skill meta-passkey-ops). Alternative owner decision:
   demote/remove cloudlessgr as second BM admin in People settings
   (may be 2859015-gated). Ledger item: `winhello-passkeys`.
+
+## 2026-12-12 — DM/comment auto-reply rollout (Devin, serena-lane)
+
+- [x] FB Page DM auto-reply — already enabled on cloudless.gr page (messenger_auto_reply, CF Workers AI, brand prompt).
+- [x] LinkedIn DM auto-reply — already enabled on both accounts (linkedin_auto_reply, 6h poll via sidecar).
+- [x] Threads DM auto-reply — enabled tonight on threads cloudless.gr (threads_auto_reply, 3min poll, verified accounts_checked=1 errors=0).
+- [~] IG DM auto-reply — config enabled on unified_login row 4f8be548 (instagram_auto_reply), but BLOCKED: IG API returns "account owner has disabled access to Instagram Direct Messaging Outside of Instagram App" on BOTH rows. HUMAN GATE: in IG app on the phone: Settings and privacy -> Messages -> turn ON "Allow access to messages" (professional account DM API access). Poll self-heals once flipped.
+- [x] Comment auto-reply — SHIPPED as two coordinated lanes (2026-12-12): (a) PR #3625 `comment_autoreply_sweep` full-auto replies on LinkedIn/FB/IG (30min beat, COMMENT_AUTOREPLY_* env armed in deploy/socialauto-standalone/.env, guardrails: classify→DMR draft→quality/groundedness/style gates→caps+jitter, escalate-bucket→P2 TG no public reply); (b) PR #3622 `social_community` moderation (2h scan, spam hide + gated reply seeds). Dedup contract: analytics_events `comment_autoreply`/`comment:{platform}:{id}` + pending_human_gate `reply_to_comment` skip (extended to FB/IG in e10e14733). My webhook-instant lane #3623 was CLOSED as superseded — do not resurrect without dedup design. Ops skill: `.devin/skills/comment-autoreply-ops` (+ status script). Residual: #3622 can still seed a gated reply if #3625 answered first — flagged on the PR; durable fix = gate #3622's FB/IG reply-seeding behind env. Threads/X/TikTok comments have no lane; LinkedIn newsletter comments ride the LinkedIn CM lane; email replies = mail-triage lane.
