@@ -67,8 +67,10 @@ async def _resolve_teams(db) -> list:
 
 
 async def _seeded_in_human_gate(db, comment_urn: str) -> bool:
-    """True when the legacy linkedin lane already parked this comment in the
+    """True when a gated lane already parked this comment in the
     human-approval pipeline — those stay owned by the queue (no double reply).
+    Covers the LinkedIn community lane (comment URN) and the Meta community
+    moderation lane (Graph comment id in ``meta_data.reply_to_comment``).
     """
     if not comment_urn:
         return False
@@ -144,9 +146,12 @@ async def _process_platform(db, team_id, platform: str, stats: dict[str, Any]) -
             stats["alerted"] += 1
             continue
 
-        # Legacy-pipeline guard: never double-reply a comment the human-gate
-        # queue already owns (LinkedIn only).
-        if platform == "linkedin" and await _seeded_in_human_gate(db, c.get("comment_urn") or ""):
+        # Human-gate guard: never double-reply a comment a gated lane already
+        # owns. LinkedIn community seeds by comment URN; the Meta community
+        # moderation lane (#3622) seeds FB/IG by Graph comment id — same value
+        # as ``cid`` here.
+        gate_key = c.get("comment_urn") or cid
+        if await _seeded_in_human_gate(db, gate_key):
             await car.record_event(db, team_id, platform, cid, "owned-by-gate-queue", {"author": author})
             stats["skipped"] += 1
             continue
