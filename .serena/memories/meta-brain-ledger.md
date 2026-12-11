@@ -6,7 +6,7 @@ skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
 last_tick: 2026-12-11T22:45:00Z
-tick_note: verified PR #3591 merged and the core stack healthy; waiting watchers alive (Viber HITS:2 including the thank-you mail, LinkedIn no transitions, Meta replies clean); sent the P2 digest for the GBP recording and cloudlessgr passkey human gates; repaired the silently dead meta_review_status verdict watcher and verified baseline in_review; app-review truth probe completed with no action needed, postiz-retirement audit still in flight at writeback.
+tick_note: verified PR #3591 merged and the core stack healthy; waiting watchers alive (Viber HITS:2 including the thank-you mail, LinkedIn no transitions, Meta replies clean); sent the P2 digest for the GBP recording and cloudlessgr passkey human gates; repaired the silently dead meta_review_status verdict watcher and verified baseline in_review; app-review truth probe completed with no action needed, postiz audit harvested: zero live breakage, OAuth redirect already fixed, n8n-sandbox Access not orphaned.
 
 ## Items
 
@@ -140,7 +140,7 @@ STATE=pending-video`. The remaining GBP item is only the separate video human
 gate below.
 last_reported: 2026-12-11T20:44:00Z
 
-### gbp-video-verification — state: human-gate (staged at record, re-staged 2026-12-12 ~00:4xZ)
+### gbp-video-verification — state: human-gate (backlog-tracked, owner-directed 2026-12-12; re-staged ~02:xxZ on target 18FEE8AC)
 Agent drove the GBP verify flow on phone Chrome CDP (adb forward 19333)
 end-to-end to the camera step: mailing-address form filled with the
 registered business address (Thermopilon 15, Koropi 19441 — the on-file
@@ -157,7 +157,25 @@ rules — do it promptly, don't let the tab die. Do not upload pre-recorded
 video or automate the camera. Phone-side WS needs suppress_origin=True;
 wedged page renderers are revived by Target.closeTarget + Target.createTarget
 on the browser WS (ws://localhost:19333/devtools/browser).
-last_reported: 2026-12-11T22:45:00Z
+last_reported: 2026-12-12T02:05:00Z
+NEW 2026-12-12 ~02Z findings: (a) wedged phone-Chrome renderers leave a
+full-viewport invisible overlay DIV.y0TJne that swallows ALL clicks
+(elementFromPoint returns it instead of the button) - symptom of the
+same renderer wedge; fix = Target.closeTarget + createTarget, then re-run
+gbp_fill/next/next2. (b) GBP profile audit via Edit-profile iframe
+(business.google.com/n/<lid>/searchprofile -> "Edit profile"): hours
+already correct (Mon-Fri 09:00-17:00, Sat/Sun closed), phone/website OK,
+Description is minimal ("Information Technology"), no social profiles,
+service-area business (no storefront). Description/social-profile edits
+did not open via synthetic OR trusted CDP clicks - deferred.
+(c) verify tab re-staged AGAIN tonight after second wedge; current live
+tab targetId=18FEE8ACB95490898399C21D5D4A10EA parked at "Start recording".
+BACKLOG-TRACKED 2026-12-12: owner directed this item into BACKLOG.md
+(.devin/BACKLOG.md "2026-12-12 — GBP video verification"). It is a
+persistent owner item, NOT a per-tick escalation — do not re-send the
+P2 digest every tick. Escalate again only if still unfilmed after
+2026-12-19, or if gbp-verify-watch flips terminal/wedged and re-staging
+fails. Otherwise keep the watcher verified and stay quiet.
 
 ### meta-id-scan-upload — state: done-pending-review (2026-12-11)
 RESOLVED by agent: found Greek digital police ID PDF in repo-exports
@@ -192,6 +210,18 @@ People settings (may itself be 2859015-gated until ID review clears).
 Themis's own passkey is enrolled (Dec 10); WinHello biometric enrollment
 remains never-automate, but the BM requirement does NOT need it — the
 virtual-authenticator lane satisfies it.
+GROOMED 2026-12-12: this is a persistent owner DECISION item, not a
+per-tick escalation — all agent-reachable surfaces are exhausted (no
+cloudlessgr creds anywhere in the estate; agents cannot create them).
+Owner picks exactly one, in their own time:
+  (a) log cloudlessgr into any CDP surface once (~30s) → meta_passkey.py
+      enrolls its passkey programmatically (skill meta-passkey-ops), or
+  (b) demote/remove cloudlessgr as second BM admin in People settings
+      (may itself be 2859015-gated until ID review clears).
+Until the owner acts, the correct tick behavior is: verify nothing
+regressed on the already-enrolled passkeys, keep quiet, no digest.
+Escalate only on regression or if the BM Security Center deadline
+becomes enforcement-urgent (Meta starts blocking admin actions).
 last_reported: 2026-12-11T22:45:00Z
 
 ### meta-app-review-verdict — state: waiting
@@ -234,15 +264,22 @@ meta publish queue tasks are firing every 30s. `meta-infra-retry` remains a
 daily 10:00 UTC lane; verify only if tomorrow's run also leaves no trace.
 last_reported: -
 
-### postiz-retirement-fallout — state: actionable
-Loose end from the 2026-12-11 estate sweep: postiz.cloudless.gr was retired,
-but references remain in `exchange-linkedin-oauth-code.yml`, skills/postiz*,
-infrastructure/postiz/**, and n8n workflow JSONs; LinkedIn OAuth redirect may
-break if any reference is live. Audit delegated to background subagent
-`8d3b237e` at 22:30Z, still in flight at writeback. Scope is read-only:
-classify live breakage vs harmless historical config, identify the minimal
-redirect repair, and assess whether n8n-sandbox Access app fc344551 is orphan.
-No deletion or DNS/Access mutation is approved from this item.
+### postiz-retirement-fallout — state: done
+Closed 2026-12-12 by delegated read-only audit. The estate-pr-sweep loose end
+was stale: `exchange-linkedin-oauth-code.yml` in Themis128/cloudless.gr was
+already repaired by PR #2620 (merged 2026-12-11T22:24Z) to use loopback
+`http://127.0.0.1:8765/callback`; the remaining postiz mention there is a
+historical comment. postiz.cloudless.gr is fully decommissioned — no DNS
+record, absent from all tunnel ingress lists, curl dead. Remaining repo refs
+are dead config/docs/comments or the unrelated live `/admin/postiz` feature
+name in cu130-slim; zero live breakage found. n8n-sandbox Access app is NOT
+orphaned: n8n-sandbox.cloudless.gr still routes through the healthy
+social-cloudless tunnel to `n8n-sandbox:8081` and HTTPS redirects to Cloudflare
+Access. Deleting it would expose a live internal service; the only open
+hardening question is whether that public hostname needs to exist at all, and
+no deletion was approved or performed. Residual portal-side note: a future
+LinkedIn re-auth operator may still need the loopback redirect registered on
+the specific LinkedIn app once; legacy postiz callback entries are inert.
 last_reported: -
 
 ### x-totp-chain — state: done
