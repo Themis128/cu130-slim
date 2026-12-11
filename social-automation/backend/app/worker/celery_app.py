@@ -84,7 +84,6 @@ celery_app = Celery(
         "app.worker.tasks.datalake_rewards",
         "app.worker.tasks.telegram_agent",
         "app.worker.tasks.dmr_health",
-        "app.worker.tasks.fleet_brain",
         "app.worker.tasks.auto_gates",
         "app.worker.tasks.consent_healers",
         "app.worker.tasks.linkedin_engagement_score",
@@ -137,6 +136,7 @@ celery_app = Celery(
         "app.worker.tasks.funnel_brain",
         "app.worker.tasks.funnel_brain_proof",
         "app.worker.tasks.meta_brain",
+        "app.worker.tasks.meta_ops_orchestrator",
         "app.worker.tasks.sidecar_landscape",
         "app.worker.tasks.gate_sweep",
         "app.worker.tasks.publish_retry",
@@ -146,7 +146,6 @@ celery_app = Celery(
         "app.worker.tasks.newsletter_subs",
         "app.worker.tasks.newsletter_issues",
         "app.worker.tasks.ops_agent",
-        "app.worker.tasks.engineering_brain",
         "app.worker.tasks.telegram_incidents",
         "app.worker.tasks.notify_archive",
         "app.worker.tasks.workforce_audit",
@@ -444,7 +443,6 @@ celery_app.conf.update(
         "app.worker.tasks.company_brain.write_company_brain_journal": {"queue": "default"},
         "app.worker.tasks.slack_ops_journal.slack_ops_journal_task": {"queue": "default"},
         "app.worker.tasks.ops_agent.ops_agent_sweep": {"queue": "default"},
-        "app.worker.tasks.engineering_brain.engineering_brain_sweep": {"queue": "default"},
         "app.worker.tasks.notify_archive.notify_archive_ingest": {"queue": "default"},
         "app.worker.tasks.workforce_audit.run_workforce_audit": {"queue": "default"},
         "app.worker.tasks.bluesky_credential.run_bluesky_credential_sweep": {"queue": "default"},
@@ -492,6 +490,7 @@ celery_app.conf.update(
         "app.worker.tasks.funnel_brain.run_funnel_brain": {"queue": "default"},
         "app.worker.tasks.meta_brain.run_meta_brain": {"queue": "default"},
         "app.worker.tasks.funnel_brain_proof.run_funnel_brain_proof_watch": {"queue": "default"},
+        "app.worker.tasks.meta_ops_orchestrator.drain_meta_ops_inbox": {"queue": "meta"},
         "app.worker.tasks.sidecar_landscape.run_sidecar_landscape_audit": {"queue": "default"},
         "app.worker.tasks.auto_gates.engagement_autoapprove": {"queue": "default"},
         "app.worker.tasks.engagement.dispatch_engagements": {"queue": "default"},
@@ -553,11 +552,10 @@ celery_app.conf.update(
             "task": "app.worker.tasks.meta_infra_retry.run_meta_infra_retry",
             "schedule": crontab(hour=10, minute=0),
         },
-        # Fleet-brain — LLM policy layer over the stack-ops control plane.
-        # Whitelist-sanitized wake/sleep/keepawake only; advise mode by
-        # default (FLEET_BRAIN_MODE), deterministic mesh stays authoritative.
-        "fleet-brain-orchestrate": {
-            "task": "app.worker.tasks.fleet_brain.run_fleet_brain_orchestrate",
+        # Meta ops orchestrator — drains the meta_ops:inbox task queue every
+        # 15 min: whitelisted ops handlers -> company-brain journal -> TG alert.
+        "meta-ops-orchestrator": {
+            "task": "app.worker.tasks.meta_ops_orchestrator.drain_meta_ops_inbox",
             "schedule": crontab(minute="*/15"),
         },
         # Platform-truth reconciliation — re-reads each connected account's
@@ -881,13 +879,6 @@ celery_app.conf.update(
         "ops-agent-sweep": {
             "task": "app.worker.tasks.ops_agent.ops_agent_sweep",
             "schedule": crontab(minute="*/5"),
-        },
-        # Engineering brain — delegates automation-exhausted incidents as
-        # agent-ready GitHub issues; reconciles issues whose incidents
-        # resolved. Read-only against the stack; interval via settings.
-        "engineering-brain-sweep": {
-            "task": "app.worker.tasks.engineering_brain.engineering_brain_sweep",
-            "schedule": timedelta(minutes=settings.ENG_BRAIN_INTERVAL_MINUTES),
         },
         # Telegram channel -> ops_incidents bridge — classifies new archived
         # #critical/#ops posts into incidents the ops-agent sweep triages.
