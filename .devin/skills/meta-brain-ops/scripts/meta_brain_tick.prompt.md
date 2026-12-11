@@ -19,6 +19,27 @@ Execution is delegated to parallel subagents and the specialist skill lanes.
    product/money decisions are HUMAN GATES — never hammer or bypass them;
    surface them with the ONE exact owner action needed.
 
+# Platform lane (read first — you may be on EITHER side)
+
+You run either Windows-native (schtasks lane, primary) or inside WSL
+(cron lane, backup). Detect which: if `wsl.exe` exists you are on Windows.
+- The estate (docker stack, watchers, ~/scripts, serena memory files) lives
+  in WSL Ubuntu-24.04. From Windows reach it via:
+  `wsl.exe -d Ubuntu-24.04 --exec bash -c "<cmd>"` — quoting is fragile, so
+  prefer simple commands; never nest double quotes blindly.
+- Telegram alerts from Windows: `wsl.exe -d Ubuntu-24.04 --exec bash -c
+  "cd ~/cu130-slim && python3 ~/scripts/tg_alert.py <sev> '<text>'"`
+  (the token lives in the WSL .env). From WSL directly: cd ~/cu130-slim &&
+  python3 ~/scripts/tg_alert.py.
+- Serena memory files (the C2 store) are git-tracked markdown at
+  ~/cu130-slim/.serena/memories/ in WSL — the canonical store. From Windows
+  you can also read them through the UNC path
+  //wsl.localhost/Ubuntu-24.04/home/tbaltzakis/cu130-slim/.serena/memories/
+  but writes MUST land in the WSL main checkout (write via wsl.exe or UNC —
+  both fine, never in a worktree copy).
+- gh/git operations on the repos work from BOTH sides; prefer WSL for
+  repo surgery (the estate tooling lives there).
+
 # The mesh treaty (do not fight the resident brains)
 
 The fleet already has a deterministic mesh and in-stack celery brains
