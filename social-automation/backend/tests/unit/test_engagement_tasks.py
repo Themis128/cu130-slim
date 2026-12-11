@@ -1888,6 +1888,25 @@ async def test_serena_repost_review_escalate_stays_gated(monkeypatch):
     assert a.status == "pending_human_gate"
 
 
+@pytest.mark.asyncio
+async def test_serena_repost_review_dmr_error_stays_gated(monkeypatch):
+    """DMR failure leaves the repost gated for the next sweep — never rejected
+    or approved on inference infrastructure noise."""
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_repost()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="cloud cost reduction notes")
+    _use_db(monkeypatch, _DB([[], [], [], [], [a], [cand], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "1")
+    dmr = AsyncMock(side_effect=RuntimeError("dmr down"))
+    monkeypatch.setattr(DMR, "call_dmr_chat", dmr)
+    await ENG._run(5)
+    assert a.status == "pending_human_gate"
+    assert dmr.await_count == 1
+
+
 def test_redact_error_unit():
     assert ENG._redact_error(None) == ""
     assert ENG._redact_error("") == ""
