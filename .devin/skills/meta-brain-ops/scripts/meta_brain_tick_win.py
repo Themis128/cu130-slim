@@ -42,7 +42,7 @@ STATE.mkdir(parents=True, exist_ok=True)
 LOG = STATE / "meta-brain-tick.log"
 BACKOFF = STATE / "quota-backoff"
 OUT = STATE / "last-tick-out.txt"
-TIMEOUT_S = 1500
+TIMEOUT_S = 2400
 MODEL = os.environ.get("META_BRAIN_MODEL", "swe-2-1-medium")
 PERMISSION_MODE = os.environ.get("META_BRAIN_PERMISSION_MODE", "dangerous")
 
