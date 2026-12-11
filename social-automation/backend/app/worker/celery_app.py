@@ -36,7 +36,6 @@ celery_app = Celery(
         "app.worker.tasks.nextcloud_docs",
         "app.worker.tasks.company_brain",
         "app.worker.tasks.central_brain",
-        "app.worker.tasks.engineering_brain",
         "app.worker.tasks.slack_ops_journal",
         "app.worker.tasks.crm_hygiene",
         "app.worker.tasks.crm_lifecycle",
@@ -447,7 +446,6 @@ celery_app.conf.update(
         "app.worker.tasks.workforce_audit.run_workforce_audit": {"queue": "default"},
         "app.worker.tasks.bluesky_credential.run_bluesky_credential_sweep": {"queue": "default"},
         "app.worker.tasks.central_brain.run_central_brain": {"queue": "default"},
-        "app.worker.tasks.engineering_brain.engineering_brain_sweep": {"queue": "default"},
         "app.worker.tasks.crm_hygiene.run_crm_hygiene": {"queue": "default"},
         "app.worker.tasks.linkedin_invites.send_linkedin_invites": {"queue": "default"},
         "app.worker.tasks.lead_emails.send_playbook_email": {"queue": "default"},
@@ -852,14 +850,6 @@ celery_app.conf.update(
                 hour=settings.CENTRAL_BRAIN_HOUR,
                 minute=settings.CENTRAL_BRAIN_MINUTE,
             ),
-        },
-        # Engineering brain — the meta-orchestrator. Delegates incidents the
-        # ops-agent could not fix as agent-ready GitHub issues (the handoff
-        # from ops automation to engineering work) and closes the loop when
-        # they resolve. Interval-driven; read-only against the stack.
-        "engineering-brain-sweep": {
-            "task": "app.worker.tasks.engineering_brain.engineering_brain_sweep",
-            "schedule": crontab(minute=f"*/{settings.ENG_BRAIN_INTERVAL_MINUTES}"),
         },
         # Morning Slack ops journal — scans the SocialAuto workspace alert
         # channels (alerts, engagement-gate, publishing, approvals, leads,
