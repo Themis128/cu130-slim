@@ -26,6 +26,7 @@ TG alerts: best-effort via telegram-alert-ops tg_alert.py (P2 #ops).
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -244,10 +245,13 @@ def ig_session(dry: bool, st: dict) -> int:
     counts revoked/expired rows that have NO active sibling for the same
     platform+username — terminal dead-lane rows (e.g. a revoked
     fb_onboarding row next to live business_login rows) must not wake the
-    probe forever. Dormant until an IG-scoped INSTAGRAM_TOTP_SECRET exists
-    (captured once from the phone's Accounts Center); then runs
-    ig_session_heal.py `full` — in-browser login + TOTP + threads SSO.
-    45min backoff. Full background: meta-web-auth-ops SKILL.md."""
+    probe forever. Dormant per-profile until a matching IG-scoped
+    INSTAGRAM_TOTP_SECRET* seed exists in the secret store (captured from
+    the phone's Accounts Center — enrollments are per-IG-account, e.g.
+    INSTAGRAM_TOTP_SECRET_T_BALTZAKIS for t_baltzakis, verified
+    2026-12-11); then runs ig_session_heal.py `full` — in-browser login +
+    TOTP + threads SSO. 45min backoff. Full background:
+    meta-web-auth-ops SKILL.md."""
     bad_rows = """SELECT a.username, a.platform FROM social_accounts a
                   WHERE a.platform IN ('instagram','threads')
                     AND a.status IN ('revoked','expired')
@@ -258,25 +262,43 @@ def ig_session(dry: bool, st: dict) -> int:
     bad = pg(bad_rows).splitlines()
     if not bad or not bad[0]:
         return 0
-    # Dormant until the IG-scoped TOTP seed exists — captured 2026-12-10
-    # on the phone (socialauto-vault-3, verified live).
-    seed = pg("SELECT count(*) FROM social_secrets WHERE key='INSTAGRAM_TOTP_SECRET';")
-    if seed in ("", "0"):
+    # Dormant per-profile until a matching IG-scoped TOTP seed exists in
+    # the secret store. Enrollments are per-IG-account (Accounts Center,
+    # verified 2026-12-10/11): cloudless.gr uses INSTAGRAM_TOTP_SECRET,
+    # t_baltzakis uses INSTAGRAM_TOTP_SECRET_T_BALTZAKIS. The wake
+    # condition mirrors the heal chain's key order — per-profile key OR
+    # the unsuffixed fallback — so the probe never wakes for a user the
+    # chain has no seed candidate for, and never stays dormant when the
+    # chain could actually heal.
+    seed_keys = set(pg(
+        "SELECT key FROM social_secrets WHERE key LIKE 'INSTAGRAM_TOTP_SECRET%';"
+    ).splitlines())
+    # Candidate users, instagram rows first — the TOTP seed chain logs
+    # into IG first, threads rides the SSO bridge on top of it.
+    ordered = sorted(bad, key=lambda r: 0 if r.split("|", 1)[-1].strip() == "instagram" else 1)
+    user = None
+    seen = set()
+    for row in ordered:
+        cand = row.split("|", 1)[0].strip()
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        suffix = re.sub(r"[^A-Z0-9]+", "_", cand.upper()).strip("_")
+        cand_keys = {f"INSTAGRAM_TOTP_SECRET_{suffix}"} if suffix else set()
+        cand_keys.add("INSTAGRAM_TOTP_SECRET")
+        if seed_keys & cand_keys:
+            user = cand
+            break
+    if not user:
         if time.time() - st.get("ig_seed_alert_at", 0) > 24 * 3600:
             st["ig_seed_alert_at"] = time.time()
-            tg("autoheal ig: recovery blocked on one human seed — a phone IG backup code or the wireless-debugging toggle (see meta-web-auth-ops). Probe dormant until INSTAGRAM_TOTP_SECRET exists.")
+            tg("autoheal ig: recovery blocked on one human seed — a phone IG backup code or the wireless-debugging toggle (see meta-web-auth-ops). Probe dormant until a per-profile INSTAGRAM_TOTP_SECRET* exists.")
         return 0
     if time.time() - st.get("ig_heal_at", 0) < 45 * 60:
         return 0
     script = REPO / ".devin/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
     if not script.exists():
         return 0
-    # Prefer an instagram row's username — the TOTP seed chain logs into
-    # IG first, threads rides the SSO bridge on top of it.
-    user = next((r.split("|", 1)[0].strip() for r in bad
-                 if r.split("|", 1)[-1].strip() == "instagram"), None)
-    if not user:
-        user = bad[0].split("|", 1)[0].strip()
     log(f"ig-session: {len(bad)} unhealthy ig/threads rows — TOTP seed chain for {user}")
     if dry:
         return 0
