@@ -113,9 +113,14 @@ cron `18 */2 * * *` fires minutes before the :23/:25 ticks. Deployed and
 verified byte-identical 20:36 UTC. If the prompt ever seems ignored by
 ticks, check ~/logs/meta-brain-prompt-sync.log first.
 
-WRAPPER DIVERGENCE (open, low priority): repo meta_brain_tick_win.py vs
-deployed C:\Users\tbaltzakis\scripts copy are cosmetically diverged
-(claim_slot vs claim_cross_lane_slot naming, TIMEOUT 1500 vs 2400, log
-location) but functionally equivalent — both implement mkdir-atomic
-cross-lane slot claim. A parallel session was editing them during the
-routing fix; reconcile when it settles.
+WRAPPER DIVERGENCE (RESOLVED 21:31 UTC): the parallel session's work was
+PR #3568 (timeout 1500->2400 — borderline ticks were killed at exactly
+25min), which landed in master; the deployed Windows copy was a stale
+intermediate generation. Reconciled deployed = master, syntax-verified.
+The sync guard was then extended (PR #3576) to cover BOTH wrappers in
+addition to the prompt — its first run immediately caught the WSL
+meta_brain_tick.sh out of sync too. All four deployed copies now
+byte-identical to canonical. Lesson: ANY file the wrappers read from
+~/scripts instead of the repo path is a rot candidate — the syncer is
+the single reconciliation point; extend it when new deployed copies
+appear.
