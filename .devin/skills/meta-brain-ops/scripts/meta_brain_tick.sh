@@ -73,6 +73,7 @@ echo "$(date -u +%FT%TZ) spawning meta-brain tick via $DEVIN_BIN (model $model)"
 out="$STATE/last-tick-out.txt"
 timeout 1500 "$DEVIN_BIN" --print "$(cat "$PROMPT_FILE")" \
   --model "$model" \
+  --permission-mode "${META_BRAIN_PERMISSION_MODE:-dangerous}" \
   --respect-workspace-trust false >"$out" 2>&1
 rc=$?
 echo "$(date -u +%FT%TZ) tick done rc=$rc"
