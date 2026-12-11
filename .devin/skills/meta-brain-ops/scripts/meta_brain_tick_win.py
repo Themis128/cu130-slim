@@ -184,8 +184,12 @@ def main():
             log("WARN: tick completed but emitted no TICK-STATUS — prompt contract broken?")
         return 0
     finally:
+        # ownership-aware release: a stale/dead tick's finally must never
+        # delete the lock a NEWER tick created (verified race 2026-12-11 —
+        # two concurrent ticks because the killed wrapper's finally ran late)
         try:
-            LOCK.unlink()
+            if LOCK.read_text().strip() == str(os.getpid()):
+                LOCK.unlink()
         except OSError:
             pass
 
