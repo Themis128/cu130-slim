@@ -34,3 +34,10 @@ Host 32 GB RAM / 20 logical cores. Every knob carries a reverted-experiment hist
 
 ## Fleet ceiling re-verified
 - omv/github-omv (aarch64, 4c, 7GB saturated), omv-ha (<1GB), kube-0 unreachable → cannot host the stack. WSL2 on OFFICE stays the production runtime; Ubuntu-24.04 CANNOT be removed (bind-mount data plane).
+
+## Battle-test closeout 2026-12-11 (all green)
+- Final fleet: 59 up / 0 unhealthy / 0 restarting / 0 exited — sleep-manager woke its parked set on its own. social-api :8083/health=200; comfyui healthy + :8000/system_stats=200.
+- n8n → DMR verified end-to-end AGAIN post-merge: GET dmr-lan-proxy:12436/v1/models → real 8-model catalog. dmr-watchdog all-`watching` (earlier `health check failed (1/3)` was transient).
+- journald cap holding (249.5M of 250M). C: 164.9 GB free.
+- ALL 6 PRs merged incl. #3536 (sleep-manager memory). Open PRs: 0. Local master clean @ f822010b9.
+- ONLY remaining item: ext4.vhdx ~92GB phantom — Nightly-Vhdx-Compact 03:45 needs Devin Desktop closed ONCE to win the respawn gate. Everything else self-maintaining.
