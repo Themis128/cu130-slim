@@ -16,11 +16,21 @@ scans that also probed via the same dead exec path.
 Added `_probe_container()`: resolves a live container at probe time —
 tries `social-worker-publishing`, `social-api`, `social-worker-default`,
 then any running name containing `social-worker`. Manual run after patch:
-`DMR endpoint healthy`. Same stale-name hazard exists in OTHER scripts
-that hard-code `social-worker-publishing` (dmr_pressure.py,
-newsletter_recover.py, post_merge_restart.py, wa_coexist_watch.py,
-x_session_sync.py, ig_link_probe.py, slack_token_sync.py,
-dmr_env_drift.py) — not yet patched; patch on next failure or sweep.
+`DMR endpoint healthy`. Same stale-name hazard existed in OTHER scripts
+that hard-code container names for `docker exec/inspect/logs` —
+SWEEP DONE 2026-12-12 via cu130-slim PR #3602: new shared helper
+`.devin|cursor/skills/_lib/docker_container.py`
+(`resolve_container()`/`resolve_in_names()` — exact → `<hash>_` suffix →
+substring vs `docker ps`) wired into dmr_pressure.py, dmr_env_drift.py,
+newsletter_recover.py, funnel_brain_doctor.py (containers check +
+docker_py + celery inspect), verify-all-sessions.py (+ fixed its stale
+`parents[2]` _lib path), x_session_sync.py `_container_env`,
+slack_token_sync.py (postgres exec + n8n inspect), and stack-doctor
+human-gates.sh. `docker compose` service-name usages were verified safe
+(compose resolves service names itself) — post_merge_restart.py,
+wa_coexist_watch.py, x_session_sync X_CONSUMERS recreate list,
+dmr_env_drift fix-hint, SKILL.md docs all untouched. ig_link_probe.py
+already resolved dynamically.
 
 ## Context — the 22:0x-22:3xZ noise window was the Docker Desktop restart
 - dmr-tunnel-watch / dmr-ram-guard flaps, watcher-agent + service-agent
