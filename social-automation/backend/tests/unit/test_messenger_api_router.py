@@ -594,3 +594,144 @@ async def test_generate_ai_dmr_empty_choices_returns_fallback(monkeypatch):
     monkeypatch.setattr(_httpx, "AsyncClient", _C)
     out = await A._generate_ai_response("sys", "msg", "model", 50, "FB")
     assert out == "FB"
+
+
+# ── Instagram webhook ingest ──────────────────────────────────────────
+
+
+class _ScalarRes:
+    """db.execute() result whose .scalars() is directly iterable."""
+
+    def __init__(self, items):
+        self._items = items
+
+    def scalars(self):
+        return iter(self._items)
+
+
+def _ig_acct(**kw) -> SimpleNamespace:
+    d = dict(
+        id=uuid.uuid4(),
+        team_id=uuid.uuid4(),
+        platform="instagram",
+        account_type="business",
+        account_id="ig-1",
+        display_name="IGPage",
+        username="igpage",
+        access_token_enc="enc",
+        meta_data={"messenger_auto_reply": {"enabled": True}},
+    )
+    d.update(kw)
+    return SimpleNamespace(**d)
+
+
+@pytest.mark.asyncio
+async def test_find_instagram_account():
+    ig = _ig_acct(account_id="ig-1", meta_data={"ig_business_id": "biz-9"})
+    other = _ig_acct(account_id="ig-2", meta_data={"ig_user_id": "u-2"})
+    third = _ig_acct(account_id="ig-3", meta_data={"instagram_user_id": "u-3"})
+    rows = [ig, other, third]
+
+    # matches via account_id and every meta_data alias
+    for wanted, expected in (("ig-1", ig), ("biz-9", ig), ("u-2", other), ("u-3", third)):
+        db = _DB(queue=[_ScalarRes(rows)])
+        assert await A._find_instagram_account(db, wanted) is expected
+
+    # no match / empty ig_id → None
+    for wanted in ("nope", ""):
+        db = _DB(queue=[_ScalarRes(rows)])
+        assert await A._find_instagram_account(db, wanted) is None
+
+
+@pytest.mark.asyncio
+async def test_receive_webhook_instagram(monkeypatch):
+    monkeypatch.setattr(
+        A,
+        "parse_webhook_event",
+        lambda body: [
+            {"object_type": "instagram", "page_id": "ig-miss", "sender_psid": "s", "message_type": "text", "message_text": "hi"},
+            {"object_type": "instagram", "page_id": "ig-off", "sender_psid": "s", "message_type": "text", "message_text": "hi"},
+            {"object_type": "instagram", "page_id": "ig-on", "sender_psid": "s", "message_type": "text", "message_text": "hi"},
+            {"object_type": "instagram", "page_id": "ig-err", "sender_psid": "s", "message_type": "text", "message_text": "hi"},
+        ],
+    )
+    off = _ig_acct(account_id="ig-off", meta_data={"messenger_auto_reply": {"enabled": False}})
+    on = _ig_acct(account_id="ig-on")
+    err = _ig_acct(account_id="ig-err")
+    db = _DB(
+        queue=[
+            _ScalarRes([]),  # ig-miss → no account
+            _ScalarRes([off]),  # auto-reply disabled
+            _ScalarRes([on]),  # success
+            _ScalarRes([err]),  # helper raises → logged, not counted
+        ]
+    )
+    reply = AsyncMock(side_effect=[None, RuntimeError("boom")])
+    monkeypatch.setattr(A, "_generate_and_send_instagram_auto_reply", reply)
+    req = SimpleNamespace(json=AsyncMock(return_value={}))
+    out = await A.receive_webhook(req, db)
+    assert out == {"status": "ok", "events_received": 4, "auto_replies_sent": 1}
+    assert reply.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_generate_and_send_instagram_auto_reply(monkeypatch):
+    import app.services.instagram_api as IGA
+
+    # no access_token_enc → early return, no client built
+    factory = Mock()
+    monkeypatch.setattr(IGA, "InstagramAPIClient", factory)
+    await A._generate_and_send_instagram_auto_reply(_ig_acct(access_token_enc=None), "s", "hi", {})
+    factory.assert_not_called()
+
+    # happy path — business_login flag, typing tolerated, AI reply sent
+    client = SimpleNamespace(send_typing_indicator=AsyncMock(), send_dm=AsyncMock())
+    factory = Mock(return_value=client)
+    monkeypatch.setattr(IGA, "InstagramAPIClient", factory)
+    monkeypatch.setattr(A, "decrypt_token", lambda t: "DEC")
+    ai = AsyncMock(return_value="ig reply")
+    monkeypatch.setattr(A, "_generate_ai_response", ai)
+    acct = _ig_acct(meta_data={"login_type": "business_login", "messenger_auto_reply": {"enabled": True}})
+    await A._generate_and_send_instagram_auto_reply(acct, "sender1", "hello", {"system_prompt": "S {page_name}", "model": "m1", "max_tokens": 42})
+    assert factory.call_args.kwargs["use_business_login_api"] is True
+    assert factory.call_args.kwargs["ig_user_id"] == "ig-1"
+    client.send_typing_indicator.assert_awaited_once_with("sender1")
+    client.send_dm.assert_awaited_once_with("sender1", "ig reply")
+    assert ai.await_args.args[0] == "S IGPage"
+    assert ai.await_args.args[2:] == ("m1", 42, "Thanks for your message! We'll get back to you soon.")
+
+    # typing failure tolerated + AI raises → fallback_text sent
+    client = SimpleNamespace(send_typing_indicator=AsyncMock(side_effect=RuntimeError("x")), send_dm=AsyncMock())
+    monkeypatch.setattr(IGA, "InstagramAPIClient", Mock(return_value=client))
+    monkeypatch.setattr(A, "_generate_ai_response", AsyncMock(side_effect=RuntimeError("ai down")))
+    await A._generate_and_send_instagram_auto_reply(acct, "sender2", "yo", {"fallback_text": "IG-FB"})
+    client.send_dm.assert_awaited_once_with("sender2", "IG-FB")
+
+
+def test_parse_webhook_event_instagram():
+    import app.services.messenger_api as SVC
+
+    body = {
+        "object": "instagram",
+        "entry": [
+            {
+                "id": "ig-1",
+                "messaging": [
+                    {
+                        "sender": {"id": "u1"},
+                        "recipient": {"id": "ig-1"},
+                        "timestamp": 1,
+                        "message": {"mid": "m1", "text": "hi"},
+                    }
+                ],
+            }
+        ],
+    }
+    events = SVC.parse_webhook_event(body)
+    assert len(events) == 1
+    assert events[0]["object_type"] == "instagram"
+    assert events[0]["page_id"] == "ig-1"
+    assert events[0]["message_type"] == "text"
+
+    # unsupported object → no events
+    assert SVC.parse_webhook_event({"object": "user", "entry": []}) == []
