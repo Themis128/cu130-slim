@@ -1,0 +1,67 @@
+# Meta-brain — the standing orchestrator BUILT 2026-12-11 (PR #3546)
+
+The delegation-model loop is now closed WITHOUT an open interactive session.
+Distinct from the in-stack celery brains (engineering-brain PR #3542 incidents,
+infra meta_brain PR #3544 wake/sleep advise) — this one runs OUTSIDE the stack
+and owns the cross-estate outstanding-items ledger.
+
+## Architecture
+
+```
+schtasks MetaBrainTick (Win11, every 2h at :23, pythonw hidden)
+  → C:\Users\tbaltzakis\scripts\meta_brain_tick_win.py   GUARD
+      lockfile / quota backoff 12h / positive devin-auth / 25min timeout
+  → devin --print --prompt-file meta_brain_tick.prompt.md  BRAIN
+      model swe-2-1-medium (FREE), --permission-mode smart
+      cwd = C:\Users\tbaltzakis\cu130-slim (Windows checkout)
+      → serena memories = C2 store (meta-brain-ledger is canonical)
+      → parallel subagents on specialist skill lanes = HANDS
+      → tg_alert.py via wsl.exe lane = VOICE
+```
+
+## Why Windows-native (critical infra fact)
+
+WSL can NOT reach server.codeium.com (the devin CLI control plane,
+34.36.6.198) — TCP blackholes while api.devin.ai/app.devin.ai/github.com all
+work and Windows reaches server.codeium.com in 0.26s. Data-plane issue
+(suspected PMTU/tailnet class, NOT dns). So the devin CLI is dead in WSL for
+now and the tick runs on Windows per the Win11-first directive, reaching the
+estate through wsl.exe. The WSL cron lane exists in the repo as backup but is
+disarmed (crontab entry removed 2026-12-11); re-arm only if WSL→server.codeium.com
+connectivity is restored (test: curl -s -o /dev/null -w '%{http_code}'
+https://server.codeium.com/ from WSL — expect non-000).
+
+## The ledger
+
+serena memory `meta-brain-ledger` in the MAIN WSL checkout
+~/cu130-slim/.serena/memories/ — git-tracked markdown. Seeded 2026-12-11 with
+12 items compiled from the Dec-10 gate sweep. Schema: id / state
+(actionable|waiting|human-gate|done) / lane / evidence / last_reported.
+The brain owns state transitions; humans add items via dated memories or
+direct ledger edits.
+
+## Gotchas burned in
+
+- Inline `--print "$(cat prompt)"` dies on Windows: "The command line is too
+  long" (8k cmdline limit) — must use `--prompt-file`.
+- Permission mode is `smart`: safe ops auto-run, mutating git/installs/dotenv
+  access fail-closed in non-interactive mode → brain must escalate, which is
+  the correct treaty behavior. If legit lanes starve, add permission allow
+  rules rather than switching to bypass.
+- Manual test spawn needs schtasks /run (or setsid in WSL) — nohup children
+  of wsl.exe --exec die with the launcher session.
+- Serena project fuzzy-matching can land in a cu130-slim WORKTREE — canonical
+  memory store is the main checkout; prompt instructs reading the files
+  directly when in doubt. .serena/memories is git-TRACKED in this repo (not
+  gitignored) — memory writes are commits-visible.
+- Quota: out_of_quota arms a 12h backoff file; ACU cost rule applied to the
+  brain itself (free model only).
+
+## Verification
+
+- First live tick fired via schtasks 2026-12-11 ~16:55 UTC.
+- Health: python3 C:\Users\tbaltzakis\scripts\meta_brain_tick_win.py has no
+  status mode — use repo meta_brain_status.py logic or read
+  C:\Users\tbaltzakis\logs\meta-brain-tick.log +
+  .local\state\meta-brain\last-tick-out.txt. (status tool port to Windows =
+  open follow-up)

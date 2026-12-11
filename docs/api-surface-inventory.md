@@ -484,6 +484,7 @@ asserts every live route appears here — regenerate this file when adding route
 - `/api/v1/ops/console` — GET
 - `/api/v1/ops/daily-digest/preview` — GET
 - `/api/v1/ops/daily-digest` — POST
+- `/api/v1/ops/meta-brain` — GET
 - `/api/v1/ops/monetization-report` — POST
 - `/api/v1/ops/paddle-digest/preview` — GET
 - `/api/v1/ops/paddle-digest` — POST
