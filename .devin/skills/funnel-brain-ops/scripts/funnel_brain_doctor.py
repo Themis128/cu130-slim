@@ -24,7 +24,11 @@ import time
 import urllib.error
 import urllib.request
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
+from docker_container import resolve_container, resolve_in_names  # noqa: E402
 
 FUNNEL_TASKS = {
     "app.worker.tasks.funnel_sync.run_funnel_sync",
@@ -63,7 +67,8 @@ def run(
 
 
 def docker_py(container: str, code: str, *, timeout: int = 30) -> subprocess.CompletedProcess[str]:
-    return run(["docker", "exec", "-i", container, "python", "-"], input_text=code, timeout=timeout, attempts=2)
+    name = resolve_container(container) or container
+    return run(["docker", "exec", "-i", name, "python", "-"], input_text=code, timeout=timeout, attempts=2)
 
 
 def psql(sql: str, *, timeout: int = 12) -> str:
@@ -135,12 +140,18 @@ def check_containers(d: Doctor) -> None:
     for line in cp.stdout.splitlines():
         name, status, created = (line.split("|") + ["", ""])[:3]
         rows[name] = {"status": status, "created": created}
-    missing = [name for name in REQUIRED_CONTAINERS if name not in rows]
-    not_up = [name for name in REQUIRED_CONTAINERS if name in rows and not rows[name]["status"].lower().startswith("up")]
+    live_names = list(rows)
+    resolved = {}
+    for req in REQUIRED_CONTAINERS:
+        n = resolve_in_names(live_names, req)
+        resolved[req] = rows[n] if n else None
+    missing = [req for req in REQUIRED_CONTAINERS if resolved[req] is None]
+    not_up = [req for req in REQUIRED_CONTAINERS
+              if resolved[req] and not resolved[req]["status"].lower().startswith("up")]
     if missing or not_up:
         d.add("containers", "fail", f"missing={missing or '-'} not_up={not_up or '-'}", containers=rows)
     else:
-        d.add("containers", "ok", "core SocialAuto containers are up", containers={k: rows[k] for k in REQUIRED_CONTAINERS})
+        d.add("containers", "ok", "core SocialAuto containers are up", containers={k: resolved[k] for k in REQUIRED_CONTAINERS})
 
 
 def check_api_routes(d: Doctor) -> None:
@@ -229,8 +240,10 @@ def check_decisions(d: Doctor) -> None:
 
 
 def check_celery(d: Doctor) -> None:
+    worker = (resolve_container("social-worker-default", "social-worker-publishing",
+                                "social-api") or "social-worker-default")
     cp = run(
-        ["docker", "exec", "social-worker-default", "celery", "-A", "app.worker.celery_app", "inspect", "registered"],
+        ["docker", "exec", worker, "celery", "-A", "app.worker.celery_app", "inspect", "registered"],
         timeout=25,
     )
     text = cp.stdout + cp.stderr

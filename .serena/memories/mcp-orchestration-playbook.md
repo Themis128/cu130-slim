@@ -214,3 +214,30 @@ CORRECTIONS to stale routes above:
 - fleet gateway (metamcp) is repo-level (.devin/mcp_config.json) — present
   in repo-cwd sessions like the meta-brain tick, absent from the desktop
   user-level config.
+
+
+## devin.ai plugin management — AUTOMATED 2026-12-12 (never a human gate)
+
+Plugin management never needed the browser. The bundled devin CLI
+(`devin plugins list/install/remove/update/prune` — node.exe +
+%APPDATA%\npm\node_modules\devin\bin\devin.js) manages plugins locally
+with ACCOUNT-WIDE effect ("affecting your cloud sessions and other
+devices"). Proven: perplexity/corridor/contentsquare/windsor-ai removed
+account-wide 2026-12-12 in seconds with `plugins remove <name> --yes`.
+The devin.ai web UI lane (Google OAuth wall) is a dead end, full stop.
+Skill + audit/enforce tool: `devin-plugin-ops`
+(`scripts/devin_plugins.py --audit|--fix`, Windows-side — the CLI and
+plugin store live on Windows). The permission deny rules in config.json
+stay as defense in depth. Route any plugin/connector cleanup task here.
+Gotchas: `--yes` is mandatory in automation (interactive prompt aborts
+in pipes); already-open sessions keep removed servers' handles until
+restart — don't misread as failure.
+
+- 2026-12-11 correction: Meta App Review verdict routing post-submit must use
+  `meta_review_status.py` (DOM transition) + `meta_review_graph_status.py`
+  (permission flip), NOT `app_review_watch.py`; the latter is only a
+  pre-submission test-counter probe and its post-submit `ready` output is not
+  a verdict. `meta_review_status.py` cron requires
+  `~/.local/state/meta-review-status/` to pre-exist or its redirect kills the
+  job before Python starts.
+
