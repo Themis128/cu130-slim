@@ -102,7 +102,7 @@ async def _fetch_status(client: httpx.AsyncClient, base_url: str) -> dict[str, d
     return data if isinstance(data, dict) else {}
 
 
-async def _load_journal(redis_url: str, n: int = 10) -> list[dict]:
+async def _load_journal(redis_url: str, n: int = 10) -> tuple[list[dict], dict[str, float]]:
     try:
         import redis.asyncio as aioredis
 
