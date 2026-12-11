@@ -84,7 +84,6 @@ UPLOAD_DIR=$BACKEND_DIR/uploads
 N8N_API_URL=http://localhost:5678
 COMFYUI_URL=http://localhost:8000
 CHROMA_URL=http://localhost:8001
-OLLAMA_URL=http://localhost:11434
 ENV
 fi
 

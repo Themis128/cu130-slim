@@ -67,7 +67,7 @@ Env (from `.env`, never print secrets):
 
 ## Hard rules
 
-- **Cloudflare Workers AI only** for carousel **image** generation — do not route image gen through Ollama/ComfyUI. Text steps (copy gen, NLP fix, AI title, SEO improve) fall back to Ollama if CF is down.
+- **Cloudflare Workers AI only** for carousel **image** generation — do not route image gen through Ollama/ComfyUI. Text steps (copy gen, NLP fix, AI title, SEO improve) fall back to DMR (Ollama-compatible API via `dmr-lan-proxy:11434`) if CF is down — standalone ollama retired 2026-12-11.
 - Defaults use **free-tier eligible, low-neuron** models (`cf_models.py`). All models share the same 10k neurons/day.
 - Post as **organization** account, not personal profile.
 - FLUX schnell: do not send `width` / `height` / `guidance` / `num_steps`.
@@ -76,11 +76,11 @@ Env (from `.env`, never print secrets):
 
 ## Fallback chain
 
-Text inference (copy gen, NLP, SEO improve, AI title): Cloudflare → Groq → Together → HF → **Ollama** (`llama3.1:8b-gpu`).
+Text inference (copy gen, NLP, SEO improve, AI title): Cloudflare → Groq → Together → HF → **DMR** (local last hop via `dmr-lan-proxy`, Ollama-compatible /api/chat).
 
 Image inference (txt2img, img2img): **Cloudflare only** — no fallback. If CF image quota is exhausted, the pipeline fails rather than using a non-CF image provider.
 
-Ollama model stays resident in VRAM (`KEEP_ALIVE=-1`, 100% GPU, 2048 ctx). Verify: `docker compose exec -T ollama ollama ps`.
+DMR loads models on demand (no always-resident VRAM cost like the old ollama). Verify: `docker.exe model ls` from Windows (in-WSL `docker model` cannot reach the runner — port 12435 is host-side only).
 
 ## Key files
 
