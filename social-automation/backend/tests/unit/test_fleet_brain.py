@@ -148,6 +148,38 @@ def patched(monkeypatch, status):
     return SimpleNamespace(published=published, applied=applied, alerts=alerts)
 
 
+
+
+class TestSanitizeEdges:
+    kw = dict(now=1000.0, max_actions=3, cooldown_s=0, max_ttl=7200)
+
+    def test_non_object_action_dropped(self, status):
+        acts, rej = MB._sanitize(
+            {"actions": ["wake comfyui", {"service": "metabase", "action": "wake"}]},
+            status, {}, **self.kw,
+        )
+        assert [a["service"] for a in acts] == ["metabase"]
+        assert "non-object action dropped" in rej[0]
+
+    def test_bad_ttl_defaults_to_1800(self, status):
+        acts, _ = MB._sanitize(
+            {"actions": [{"service": "portainer", "action": "keepawake", "ttl": "abc"}]},
+            status, {}, **self.kw,
+        )
+        assert acts[0]["ttl"] == 1800
+
+
+def test_run_async_inside_running_loop():
+    async def _inner():
+        return MB._run_async(_coro())
+
+    async def _coro():
+        return "done"
+
+    import asyncio
+
+    assert asyncio.run(_inner()) == "done"
+
 class TestOrchestrate:
     @pytest.mark.asyncio
     async def test_off_mode_noop(self, monkeypatch, patched):
@@ -211,6 +243,34 @@ class TestOrchestrate:
         out = await MB._orchestrate()
         assert "stack-ops status unreachable" in out["error"]
         assert not patched.applied
+
+
+    @pytest.mark.asyncio
+    async def test_act_apply_exception_marks_failed(self, monkeypatch, patched):
+        import app.services.dmr as dmr
+
+        monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(FLEET_BRAIN_MODE="act"))
+        monkeypatch.setattr(MB, "_apply_action", AsyncMock(side_effect=RuntimeError("stack-ops 500")))
+        monkeypatch.setattr(
+            dmr, "call_dmr_chat",
+            AsyncMock(return_value={"json": {"actions": [{"service": "metabase", "action": "wake"}]}}),
+        )
+        out = await MB._orchestrate()
+        assert out["applied"][0]["ok"] is False
+        assert "stack-ops 500" in out["applied"][0]["body"]
+
+    @pytest.mark.asyncio
+    async def test_model_override_forwarded(self, monkeypatch, patched):
+        import app.services.dmr as dmr
+
+        spy = AsyncMock(return_value={"json": {"actions": []}})
+        monkeypatch.setattr(dmr, "call_dmr_chat", spy)
+        monkeypatch.setattr(
+            "app.core.config.get_settings",
+            lambda: _settings(FLEET_BRAIN_MODEL="ai/qwen3:8b"),
+        )
+        await MB._orchestrate()
+        assert spy.await_args.kwargs.get("model_override") == "ai/qwen3:8b"
 
 
 # ── prompt builder ────────────────────────────────────────────────────
