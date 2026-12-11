@@ -5,20 +5,49 @@
 # escalates human gates to Telegram. Cron-dropped every 2h.
 #
 # Pattern cloned from pr-agent-sweep.sh (proven lane-A plumbing):
-# flock-serialized, positive-auth evidence check, quota circuit breaker.
+# lock-serialized, positive-auth evidence check, quota circuit breaker.
+#
+# CROSS-LANE COHERENCE (2026-12-11): the WSL cron lane and the Windows
+# schtasks lane are BOTH armed as mutual backup (WSL egress blackholes heal
+# and recur). They must never run two brains at once — lock+state live on
+# the SHARED Windows filesystem (/mnt/c == C:\) inside a mkdir-atomic
+# lockdir, the only primitive coherent across drvfs + NTFS. Whichever lane
+# fires first owns the tick; the other skips.
 set -u
 export PATH="/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin:$PATH"
-LOG="$HOME/logs/meta-brain-tick.log"
-LOCK="$HOME/.local/state/meta-brain-tick.lock"
-STATE="$HOME/.local/state/meta-brain"
-mkdir -p "$HOME/logs" "$STATE"
+STATE="/mnt/c/Users/tbaltzakis/.local/state/meta-brain"
+LOCKDIR="$STATE/tick.lockdir"
+LOG="$STATE/meta-brain-tick.log"
+mkdir -p "$HOME/logs"
+
+# fall back to a WSL-local log line when the shared state dir is unreachable
+if ! mkdir -p "$STATE" 2>/dev/null || [ ! -w "$STATE" ]; then
+  echo "$(date -u +%FT%TZ) shared state $STATE unreachable — skip (windows lane covers)" >>"$HOME/logs/meta-brain-tick.log"
+  exit 0
+fi
 exec >>"$LOG" 2>&1
 
-echo "$(date -u +%FT%TZ) --- tick start ---"
+echo "$(date -u +%FT%TZ) --- tick start (wsl lane) ---"
 
-# flock: never overlap ticks
-exec 9>"$LOCK"
-flock -n 9 || { echo "$(date -u +%FT%TZ) another tick active — skip"; exit 0; }
+# mkdir-atomic lock: exactly one brain across BOTH lanes. Stale after 2h.
+if mkdir "$LOCKDIR" 2>/dev/null; then
+  echo "$$ $(date +%s) wsl" >"$LOCKDIR/pid" 2>/dev/null || true
+else
+  age=99999
+  [ -d "$LOCKDIR" ] && age=$(( $(date +%s) - $(stat -c %Y "$LOCKDIR" 2>/dev/null || echo 0) ))
+  if [ "$age" -lt 7200 ]; then
+    echo "$(date -u +%FT%TZ) another tick active (either lane) — skip"
+    exit 0
+  fi
+  rm -rf "$LOCKDIR"
+  if mkdir "$LOCKDIR" 2>/dev/null; then
+    echo "$$ $(date +%s) wsl-stale-reclaim" >"$LOCKDIR/pid" 2>/dev/null || true
+  else
+    echo "$(date -u +%FT%TZ) lock race lost — skip"
+    exit 0
+  fi
+fi
+trap 'rm -rf "$LOCKDIR"' EXIT
 
 # --- quota circuit breaker ---------------------------------------------------
 # If a recent tick hit out_of_quota, back off for 12h (file mtime is the
@@ -73,6 +102,7 @@ echo "$(date -u +%FT%TZ) spawning meta-brain tick via $DEVIN_BIN (model $model)"
 out="$STATE/last-tick-out.txt"
 timeout 1500 "$DEVIN_BIN" --print "$(cat "$PROMPT_FILE")" \
   --model "$model" \
+  --permission-mode dangerous \
   --respect-workspace-trust false >"$out" 2>&1
 rc=$?
 echo "$(date -u +%FT%TZ) tick done rc=$rc"

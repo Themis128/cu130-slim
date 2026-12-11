@@ -104,9 +104,17 @@ M = imaplib.IMAP4_SSL(host)
 M.login(user, pw)
 M.select("INBOX")
 since = "01-Dec-2026"
-typ, data = M.search(None, '(SINCE "%s")' % since)
+# Targeted sender/subject searches — scanning only the last N messages of a
+# busy month silently misses replies once bulk mail pushes them out of window.
+nums = []
+for crit in ('FROM "viber"', 'FROM "rakuten"',
+             'SUBJECT "viber"', 'SUBJECT "rakuten"'):
+    typ, data = M.search(None, '(SINCE "%s" %s)' % (since, crit))
+    if typ == "OK":
+        nums.extend((data[0] or b"").split())
+nums = sorted(set(nums), key=lambda x: int(x))
 hits = []
-for num in (data[0] or b"").split()[-60:]:
+for num in nums[-60:]:
     typ, msg = M.fetch(num, "(BODY[HEADER.FIELDS (FROM SUBJECT)])")
     hdr = msg[0][1].decode("utf-8", "replace") if msg and msg[0] else ""
     if re.search(r"viber|rakuten", hdr, re.I):
