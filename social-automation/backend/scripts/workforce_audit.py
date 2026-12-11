@@ -773,6 +773,36 @@ WORKFORCE = [
         ],
     ),
     Worker(
+        "engineering-brain",
+        "app.worker.tasks.engineering_brain.engineering_brain_sweep",
+        "default",
+        1800,
+        goal=(
+            "Delegate engineering work the ops automation cannot fix — package "
+            "automation-exhausted incidents as agent-ready GitHub issues and "
+            "close the loop when they resolve"
+        ),
+        guardrails=(
+            "delegation only — never restarts containers, reruns tasks, or mutates the stack",
+            "max 3 new delegations per sweep; incidents under 1h old stay with the ops-agent",
+            "dedupe authoritative in ops_incidents.detail — one open issue per incident fingerprint",
+            "LLM polish is advisory-only — labels, caps and lifecycle are deterministic",
+        ),
+        autonomy="auto",
+        fallback="github rail failure skips the delegation (logged, retried next pass) — incidents re-candidate, never lost",
+        demand_driven=True,
+        evidence=[
+            (
+                "delegations written into incident detail",
+                "SELECT max(updated_at) FROM ops_incidents WHERE detail ? 'eng_delegation'",
+            ),
+        ],
+        pending_sql=(
+            "SELECT count(*) FROM ops_incidents WHERE status IN ('open','triaged','actioned','escalated') "
+            "AND agent_attempts >= 3 AND NOT (detail ? 'eng_delegation')"
+        ),
+    ),
+    Worker(
         "strategy-brief",
         "app.worker.tasks.notebook_reports.run_notebook_report",
         "default",

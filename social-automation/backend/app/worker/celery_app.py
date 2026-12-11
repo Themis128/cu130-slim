@@ -95,7 +95,6 @@ celery_app = Celery(
         "app.worker.tasks.threads_reauth",
         "app.worker.tasks.instagram_reauth",
         "app.worker.tasks.meta_infra_retry",
-        "app.worker.tasks.meta_ops_orchestrator",
         "app.worker.tasks.log_intel",
         "app.worker.tasks.dodo_live_check",
         "app.worker.tasks.datalake_export",
@@ -429,7 +428,6 @@ celery_app.conf.update(
         "app.worker.tasks.instagram_session_check.check_instagram_sessions": {"queue": "default"},
         "app.worker.tasks.facebook_token_check.check_facebook_tokens": {"queue": "meta"},
         "app.worker.tasks.meta_infra_retry.run_meta_infra_retry": {"queue": "meta"},
-        "app.worker.tasks.meta_ops_orchestrator.drain_meta_ops_inbox": {"queue": "meta"},
         "app.worker.tasks.account_status_reconcile.reconcile_account_status": {"queue": "default"},
         "app.worker.tasks.publish_verify.verify_publish_paths": {"queue": "default"},
         "app.worker.tasks.linkedin_session_check.check_linkedin_sessions": {"queue": "default"},
@@ -549,12 +547,6 @@ celery_app.conf.update(
         "meta-infra-retry": {
             "task": "app.worker.tasks.meta_infra_retry.run_meta_infra_retry",
             "schedule": crontab(hour=10, minute=0),
-        },
-        # Meta brain — drains the meta_ops:inbox task queue every 15 min:
-        # whitelisted ops handlers -> company-brain journal -> TG alert.
-        "meta-ops-orchestrator": {
-            "task": "app.worker.tasks.meta_ops_orchestrator.drain_meta_ops_inbox",
-            "schedule": crontab(minute="*/15"),
         },
         # Platform-truth reconciliation — re-reads each connected account's
         # live status and flags drift (issue #986).
