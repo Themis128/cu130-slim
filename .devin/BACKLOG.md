@@ -7390,3 +7390,23 @@ mounted in this session's server list.
   backlog placement 2026-12-12 — meta-brain should NOT re-digest this
   every tick; escalate again only if still unfilmed after 7 days or the
   watcher flips to a terminal state.
+
+## 2026-12-12 — BM passkey gate for cloudlessgr (human gate, backlog-tracked)
+
+- [ ] `human:` **Log cloudlessgr into the staged incognito window once** —
+  BM Security Center requires passkeys for "1 out of 2 people"; the missing
+  person is `cloudlessgr` (@cloudless.gr, Full access, last active Dec 10).
+  Probe results 2026-12-12: it is a REAL BM person entry ("Passkey required"
+  panel confirms), but NOT reachable via facebook.com/login/identify with
+  any cloudless.gr mailbox (7 candidates all "No account found") and NOT in
+  the main Meta Account / phone switcher. Its login identifier (email or
+  phone) is unknown to the estate — only the owner knows it.
+  STAGED LANE: an incognito window is open on the debug Chrome (:9229,
+  chrome-debug-profile, targetId 74E77E9019E6AFDDE8B80ECD05DCAD44) showing
+  the clean facebook.com/login form — Themistoklis session untouched.
+  OWNER ACTION: in that window type cloudlessgr's email/phone + password
+  (+2FA if prompted), land on the feed, then tell the agent —
+  `meta_passkey.py` enrolls the passkey programmatically via CDP virtual
+  authenticator (skill meta-passkey-ops). Alternative owner decision:
+  demote/remove cloudlessgr as second BM admin in People settings
+  (may be 2859015-gated). Ledger item: `winhello-passkeys`.
