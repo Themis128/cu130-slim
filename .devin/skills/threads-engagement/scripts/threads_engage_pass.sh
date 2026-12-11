@@ -49,6 +49,13 @@ timeout "$((MAX + 120))" "$PY" "$HERE/threads_phone_engage.py" "${ARGS[@]}" \
 rc=$?
 echo "$(date -Is) pass end rc=$rc" >>"$LOG"
 
+# record this pass's acts into engagement_actions — brain visibility
+RECORDER="$REPO/.devin/skills/engagement-ops/scripts/engagement_act_recorder.py"
+if [ -f "$RECORDER" ] && [ "${THREADS_ENGAGE_DRY:-0}" != "1" ]; then
+  awk '/pass start/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$LOG" 2>/dev/null \
+    | python3 "$RECORDER" --platform threads --lane threads-engage-pass 2>>"$LOG" || true
+fi
+
 if [ "$rc" -ne 0 ] && [ "${THREADS_ENGAGE_DRY:-0}" != "1" ]; then
   STAMP="$HOME/logs/.threads-engage-alerted"
   now=$(date +%s)

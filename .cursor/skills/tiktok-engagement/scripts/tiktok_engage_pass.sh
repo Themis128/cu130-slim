@@ -60,6 +60,13 @@ for attempt in 1 2; do
 done
 echo "$(date -Is) pass end rc=$rc" >>"$LOG"
 
+# record this pass's acts into engagement_actions — brain visibility
+RECORDER="$REPO/.devin/skills/engagement-ops/scripts/engagement_act_recorder.py"
+if [ -f "$RECORDER" ] && [ "${TIKTOK_ENGAGE_DRY:-0}" != "1" ]; then
+  awk '/pass start/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$LOG" 2>/dev/null \
+    | python3 "$RECORDER" --platform tiktok --lane tiktok-engage-pass 2>>"$LOG" || true
+fi
+
 # alert on failure, deduped to one ops alert per 20h
 if [ "$rc" -ne 0 ] && [ "${TIKTOK_ENGAGE_DRY:-0}" != "1" ]; then
   STAMP="$HOME/logs/.tiktok-engage-alerted"

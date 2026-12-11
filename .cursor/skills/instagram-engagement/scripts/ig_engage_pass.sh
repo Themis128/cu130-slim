@@ -49,6 +49,13 @@ timeout "$((MAX + 120))" "$PY" "$HERE/ig_phone_engage.py" "${ARGS[@]}" \
 rc=$?
 echo "$(date -Is) pass end rc=$rc" >>"$LOG"
 
+# record this pass's acts into engagement_actions — brain visibility
+RECORDER="$REPO/.devin/skills/engagement-ops/scripts/engagement_act_recorder.py"
+if [ -f "$RECORDER" ] && [ "${IG_ENGAGE_DRY:-0}" != "1" ]; then
+  awk '/pass start/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$LOG" 2>/dev/null \
+    | python3 "$RECORDER" --platform instagram --lane ig-engage-pass 2>>"$LOG" || true
+fi
+
 if [ "$rc" -ne 0 ] && [ "${IG_ENGAGE_DRY:-0}" != "1" ]; then
   STAMP="$HOME/logs/.ig-engage-alerted"
   now=$(date +%s)
