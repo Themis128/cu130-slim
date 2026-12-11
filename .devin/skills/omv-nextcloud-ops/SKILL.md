@@ -123,6 +123,24 @@ STUN binding requests) and prints an honest pass/fail summary.
 
 ### Known quirks
 
+- **Core upgrades wipe 3 custom patches — always re-apply** (verified
+  2026-12-11, NC 35.0.2→35.0.4): the entrypoint rsync overwrites
+  `lib/private/User/Session.php` (retry-once password check),
+  `.htaccess` (agent-ready block, PREPENDED lines 1..`# --- /agent-ready ---`)
+  and `robots.txt` (AI-crawler directives appended). Snapshots +
+  idempotent re-apply script live in
+  `compose-files/workspace/patches/` (`reapply-patches.sh` — run as root
+  after every core bump; the `.well-known` agent FILES survive). Compose
+  file of record is **compose.yml** (workspace.yml is stale
+  plugin-generated — containers' `config_files` label confirms).
+- **Off-host data backup = restic→R2** (added 2026-12-11):
+  `/usr/local/sbin/restic-nextcloud-backup.sh`, cron.d nightly 02:30,
+  backs up nextcloud-data (46G) + camera-recordings (72G) + nightly DB
+  dumps to the same R2 repo as config backups. omv-ha is NOT a backup
+  target (12GB free). `/Camera recordings` mount is read_only.
+  trusted_proxies = 172.18.0.0/16 + 192.168.1.0/24 (edit config.php
+  directly — `occ config:system:set trusted_proxies <idx>` silently
+  no-ops on this array). Postgres shared_buffers=768MB (RAM-tight host).
 - **OpenMetrics `/metrics` endpoint** (NC 33+, live 2026-10-15): Prometheus
   on the omv k3s cluster scrapes `http://192.168.1.200:11000/metrics` via
   ScrapeConfig `monitoring/nextcloud-metrics` (manifest in cloudless.gr
