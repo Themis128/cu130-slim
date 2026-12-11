@@ -176,7 +176,6 @@ async def _classify_preview(preview: str) -> str:
     """Intent-classify one inbound preview; 'unknown' on total failure."""
     try:
         from app.config import get_settings
-
         from app.services.messenger_chatbot import detect_intent
 
         settings = get_settings()
