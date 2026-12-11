@@ -92,7 +92,7 @@ async def enqueue(
     finally:
         if own:
             await r.aclose()
-    return task["id"]
+    return str(task["id"])
 
 
 async def pending(limit: int = MAX_TASKS_PER_DRAIN, *, client=None) -> list[str]:
