@@ -12,7 +12,6 @@ import pytest
 
 from app.services import comment_autoreply as car
 
-
 # ── env contract ─────────────────────────────────────────────────────────
 
 
