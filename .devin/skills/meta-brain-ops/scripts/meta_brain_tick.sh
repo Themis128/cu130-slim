@@ -107,7 +107,7 @@ permission_mode="${META_BRAIN_PERMISSION_MODE:-dangerous}"
 echo "$(date -u +%FT%TZ) spawning meta-brain tick via $DEVIN_BIN (model $model, permission $permission_mode)"
 out="$STATE/last-tick-out.txt"
 KEEP_CLAIM=1
-timeout 1500 "$DEVIN_BIN" --print --prompt-file "$PROMPT_FILE" \
+timeout 2400 "$DEVIN_BIN" --print --prompt-file "$PROMPT_FILE" \
   --model "$model" \
   --permission-mode "$permission_mode" \
   --respect-workspace-trust false >"$out" 2>&1
