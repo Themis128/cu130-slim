@@ -605,6 +605,31 @@ async def receive_webhook(
         message_type = event.get("message_type", "")
 
         if message_type in ("text", "postback") and sender_psid:
+            if event.get("object_type") == "instagram":
+                ig_account = await _find_instagram_account(db, page_id)
+                if ig_account is None:
+                    logger.warning(
+                        "No Instagram account found for ig_id=%s",
+                        _sanitize_log_text(str(page_id or "")),
+                    )
+                    continue
+                ig_meta = ig_account.meta_data or {}
+                ig_auto_reply = ig_meta.get("messenger_auto_reply", {})
+                if not ig_auto_reply.get("enabled", False):
+                    continue
+                try:
+                    await _generate_and_send_instagram_auto_reply(
+                        ig_account, sender_psid, message_text, ig_auto_reply
+                    )
+                    processed += 1
+                except Exception as e:
+                    logger.error(
+                        "Instagram auto-reply failed for ig_id=%s: %s",
+                        _sanitize_log_text(str(page_id or "")),
+                        _sanitize_log_text(str(e)),
+                    )
+                continue
+
             # Find the Facebook Page account for this page_id
             result = await db.execute(
                 select(SocialAccount).where(
@@ -639,6 +664,77 @@ async def receive_webhook(
                 )
 
     return {"status": "ok", "events_received": len(events), "auto_replies_sent": processed}
+
+
+async def _find_instagram_account(db: AsyncSession, ig_id: str) -> SocialAccount | None:
+    """Resolve an Instagram webhook entry.id to a connected account.
+
+    entry.id arrives in whichever ID namespace the app's Instagram login
+    lane uses (Facebook Login vs Instagram Business Login), so match the
+    row's account_id plus the ig id aliases stored in meta_data.
+    """
+    result = await db.execute(
+        select(SocialAccount).where(
+            SocialAccount.platform == "instagram",
+            SocialAccount.status == "active",
+        )
+    )
+    wanted = str(ig_id or "")
+    for account in result.scalars():
+        meta = account.meta_data or {}
+        candidates = {
+            str(account.account_id or ""),
+            str(meta.get("ig_business_id") or ""),
+            str(meta.get("ig_user_id") or ""),
+            str(meta.get("instagram_user_id") or ""),
+        }
+        if wanted and wanted in candidates:
+            return account
+    return None
+
+
+async def _generate_and_send_instagram_auto_reply(
+    account: SocialAccount,
+    sender_id: str,
+    incoming_text: str,
+    config: dict,
+) -> None:
+    """Generate an AI response and send it as an Instagram DM."""
+    from app.services.instagram_api import InstagramAPIClient
+
+    meta = account.meta_data or {}
+    if not account.access_token_enc:
+        return
+
+    token = decrypt_token(account.access_token_enc)
+    client = InstagramAPIClient(
+        access_token=token,
+        ig_user_id=str(account.account_id),
+        use_business_login_api=meta.get("login_type") == "business_login",
+    )
+
+    try:
+        await client.send_typing_indicator(sender_id)
+    except Exception:
+        pass
+
+    try:
+        page_name = account.display_name or account.username or "Instagram"
+        system_prompt = config.get(
+            "system_prompt",
+            "You are a helpful assistant for {page_name}. Reply concisely and professionally.",
+        ).replace("{page_name}", page_name)
+
+        model = config.get("model", "@cf/meta/llama-4-scout-17b-16e-instruct")
+        max_tokens = config.get("max_tokens", 200)
+        fallback_text = config.get("fallback_text", "Thanks for your message! We'll get back to you soon.")
+
+        reply_text = await _generate_ai_response(system_prompt, incoming_text, model, max_tokens, fallback_text)
+    except Exception as e:
+        logger.error("Instagram AI response generation failed: %s", e)
+        reply_text = config.get("fallback_text", "Thanks for your message! We'll get back to you soon.")
+
+    await client.send_dm(sender_id, reply_text)
 
 
 async def _generate_and_send_auto_reply(
