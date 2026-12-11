@@ -25,6 +25,7 @@ Exit 0 on success, 3 on human-gate (checkpoint/2FA without secret).
 import argparse
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -150,6 +151,22 @@ class IgApi:
         return out
 
 
+def profile_totp_keys(user: str) -> list[str]:
+    """Secret-store TOTP keys in preference order for an IG username.
+
+    Per-profile seeds win first: enrollments are per-IG-account in Accounts
+    Center (verified 2026-12-10/11 — same Meta Account yields DIFFERENT
+    authenticators per profile), so ``t_baltzakis`` maps to
+    ``INSTAGRAM_TOTP_SECRET_T_BALTZAKIS`` and never shares cloudless.gr's
+    seed. ``INSTAGRAM_TOTP_SECRET`` is the cloudless.gr-global enrollment;
+    ``META_TOTP_SECRET`` is the FB-side last resort Meta usually rejects
+    for Instagram. Key names only — never print values.
+    """
+    suffix = re.sub(r"[^A-Z0-9]+", "_", user.upper()).strip("_")
+    keys = [f"INSTAGRAM_TOTP_SECRET_{suffix}"] if suffix else []
+    return keys + ["INSTAGRAM_TOTP_SECRET", "META_TOTP_SECRET"]
+
+
 def seed(user: str) -> int:
     """In-browser login: the POST runs INSIDE the bridge Chrome so IG's
     integrity system sees a real-browser fingerprint. urllib/API clients
@@ -196,19 +213,25 @@ def seed(user: str) -> int:
     except Exception:
         res = {}
     if res.get("two_factor_required") and not res.get("authenticated"):
-        # TOTP lane — prefer the IG-scoped seed captured from the phone's
-        # Accounts Center (2026-12-06); META_TOTP_SECRET is FB-side and
-        # Meta rejects it for Instagram.
+        # TOTP lane — per-profile IG-scoped seed first (enrollments are
+        # per-IG-account in Accounts Center; t_baltzakis verified
+        # 2026-12-11), then the cloudless.gr-global INSTAGRAM_TOTP_SECRET,
+        # then META_TOTP_SECRET as the FB-side last resort Meta usually
+        # rejects for Instagram.
         ident = res.get("two_factor_identifier") or ""
-        totp_secret = (
-            asyncio.run(secret_store.get("INSTAGRAM_TOTP_SECRET"))
-            or asyncio.run(secret_store.get("META_TOTP_SECRET"))
-        )
+        totp_secret = None
+        totp_key_used = None
+        for key in profile_totp_keys(user):
+            totp_secret = asyncio.run(secret_store.get(key))
+            if totp_secret:
+                totp_key_used = key
+                break
         if not (ident and totp_secret):
             print("two_factor_required but no identifier/TOTP secret — human gate")
             return 3
         import pyotp
         code = pyotp.TOTP(totp_secret.replace(" ", "")).now()
+        print(f"totp: minted code from secret-store key {totp_key_used} (value never printed)")
         js2 = """(async () => {
           const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
           const body = new URLSearchParams({
