@@ -59,6 +59,11 @@ You are the layer ABOVE them, not a competitor:
   re-delegate an incident already carrying an `eng-brain` issue.
 - pr-agent-sweep + pr-ci-fix-watch own CI-failure fixing on PRs — you may
   check their health (agent-fix-status.py) but not duplicate their fixes.
+- ops-agent owns the incident FIRST HOUR (RCA + whitelisted reruns);
+  notify-ingest (.devin/skills/notify-brain-ops) stages what is beyond
+  that surface — escalations, open-incident pile-ups, dead notification
+  lanes — into the ledger as `### notify-*` items. Delegate those like any
+  actionable item; their `lane:` is a ROUTES-table hint, verify it fits.
 - YOUR domain: the outstanding-items ledger — human gates, waiting items
   and watcher liveness, business/platform work outside the incident loop,
   cross-estate recovery work, and anything no other brain owns. You also
@@ -85,6 +90,11 @@ You are the layer ABOVE them, not a competitor:
   task types to the correct tool/MCP lane. This is your routing reference
   for every delegation in step 3; do not skip it even when the tick looks
   idle.
+- Read `~/.local/state/notify-brain/last-ingest.json` — the 30-min
+  notification sweep (notify-brain-ops). If `ts` is >90min old, the ingest
+  lane itself is an actionable item (check its cron +
+  `~/logs/notify-ingest.log`). Fresh staged items appear in the ledger as
+  `### notify-*` with `source: notify-ingest` — fold them into triage.
 - Cheap liveness scan, no deep probing:
   `python3 ~/scripts/agent-fix-status.py --json` (PR self-heal loop),
   `ls -lt ~/.serena/memories/ 2>/dev/null | head` is wrong — the memories

@@ -140,7 +140,7 @@ STATE=pending-video`. The remaining GBP item is only the separate video human
 gate below.
 last_reported: 2026-12-11T20:44:00Z
 
-### gbp-video-verification — state: human-gate (backlog-tracked, owner-directed 2026-12-12; re-staged ~02:xxZ on target 18FEE8AC)
+### gbp-video-verification — state: human-gate (staged at record, re-staged 2026-12-12 ~00:4xZ)
 Agent drove the GBP verify flow on phone Chrome CDP (adb forward 19333)
 end-to-end to the camera step: mailing-address form filled with the
 registered business address (Thermopilon 15, Koropi 19441 — the on-file
@@ -157,25 +157,7 @@ rules — do it promptly, don't let the tab die. Do not upload pre-recorded
 video or automate the camera. Phone-side WS needs suppress_origin=True;
 wedged page renderers are revived by Target.closeTarget + Target.createTarget
 on the browser WS (ws://localhost:19333/devtools/browser).
-last_reported: 2026-12-12T02:05:00Z
-NEW 2026-12-12 ~02Z findings: (a) wedged phone-Chrome renderers leave a
-full-viewport invisible overlay DIV.y0TJne that swallows ALL clicks
-(elementFromPoint returns it instead of the button) - symptom of the
-same renderer wedge; fix = Target.closeTarget + createTarget, then re-run
-gbp_fill/next/next2. (b) GBP profile audit via Edit-profile iframe
-(business.google.com/n/<lid>/searchprofile -> "Edit profile"): hours
-already correct (Mon-Fri 09:00-17:00, Sat/Sun closed), phone/website OK,
-Description is minimal ("Information Technology"), no social profiles,
-service-area business (no storefront). Description/social-profile edits
-did not open via synthetic OR trusted CDP clicks - deferred.
-(c) verify tab re-staged AGAIN tonight after second wedge; current live
-tab targetId=18FEE8ACB95490898399C21D5D4A10EA parked at "Start recording".
-BACKLOG-TRACKED 2026-12-12: owner directed this item into BACKLOG.md
-(.devin/BACKLOG.md "2026-12-12 — GBP video verification"). It is a
-persistent owner item, NOT a per-tick escalation — do not re-send the
-P2 digest every tick. Escalate again only if still unfilmed after
-2026-12-19, or if gbp-verify-watch flips terminal/wedged and re-staging
-fails. Otherwise keep the watcher verified and stay quiet.
+last_reported: 2026-12-11T22:45:00Z
 
 ### meta-id-scan-upload — state: done-pending-review (2026-12-11)
 RESOLVED by agent: found Greek digital police ID PDF in repo-exports
@@ -210,18 +192,6 @@ People settings (may itself be 2859015-gated until ID review clears).
 Themis's own passkey is enrolled (Dec 10); WinHello biometric enrollment
 remains never-automate, but the BM requirement does NOT need it — the
 virtual-authenticator lane satisfies it.
-GROOMED 2026-12-12: this is a persistent owner DECISION item, not a
-per-tick escalation — all agent-reachable surfaces are exhausted (no
-cloudlessgr creds anywhere in the estate; agents cannot create them).
-Owner picks exactly one, in their own time:
-  (a) log cloudlessgr into any CDP surface once (~30s) → meta_passkey.py
-      enrolls its passkey programmatically (skill meta-passkey-ops), or
-  (b) demote/remove cloudlessgr as second BM admin in People settings
-      (may itself be 2859015-gated until ID review clears).
-Until the owner acts, the correct tick behavior is: verify nothing
-regressed on the already-enrolled passkeys, keep quiet, no digest.
-Escalate only on regression or if the BM Security Center deadline
-becomes enforcement-urgent (Meta starts blocking admin actions).
 last_reported: 2026-12-11T22:45:00Z
 
 ### meta-app-review-verdict — state: waiting
@@ -313,3 +283,124 @@ surface. Delegate to the owning lane ONLY on a stale/missing/wrong
 finding, naming the lane + budget + done-evidence per the feedback
 contract. P3 on repaired items, P2 only for owner gates.
 last_reported: -
+### notify-ntfy-critical-cloudless-ops-agent-critical-autoh — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [critical] cloudless [ops-agent/critical] autoheal: /notebooks/output was inside workers ( (x2)
+topics=cloudless-alerts prio=5 window 12-11 18:26..12-11 22:24 sample: [ops-agent/critical] autoheal: /notebooks/output was  inside workers (papermill crash) — replaced with a real dir
+src=telegram-channel kind=infra_alert target=a
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-pr-ci — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [critical] cloudless [ops-agent/critical] [pr-ci-fix-watch] PR #<n> failed CI (Themis128/c (x2)
+topics=cloudless-alerts prio=5 window 12-11 18:28..12-11 22:26 sample: [ops-agent/critical] [pr-ci-fix-watch] PR #3538 failed CI (Themis128/cu130-slim):
+run 48815987905 — test
+test: 2026-12-11T15:50:15.9348785Z Remove container net
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-ntfy-docker-port-forward-down-no-publisher-port — state: actionable
+source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
+ntfy open cluster: Docker port forward down - no publisher Port <n> proxy dead (Windows:<n> WSL:<n>) and no r (x2)
+topics=devoptimizer-alerts prio=5 window 12-11 19:17..12-11 19:56 sample: Port 9390 proxy dead (Windows:000 WSL:000) and no running container publishes 9390
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-ntfy-host-guard-ram-critical-critical-available — state: actionable
+source: notify-ingest | surface: ntfy | lane: host-gates-ops
+ntfy open cluster: Host Guard - RAM critical CRITICAL Available <n> with Devin OPEN - culled 2 llama-server(s (x2)
+topics=devoptimizer-alerts prio=5 window 12-11 20:35..12-11 23:40 sample: CRITICAL Available 1116 MB with Devin OPEN - culled 2 llama-server(s) ~5805 MB; available now 1102 MB. No bounce while Devin open.
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-ops-c — state: actionable
+source: notify-ingest | surface: ntfy | lane: linkedin-graph-ops
+ntfy open cluster: [critical] cloudless [ops-agent/critical] [ops] cloudless *LinkedIn login failed* — `Linke (x1)
+topics=cloudless-alerts prio=5 window 12-11 14:16..12-11 14:16 sample: [ops-agent/critical] [ops] cloudless
+*LinkedIn login failed* — `LinkedIn sign-in approval required — browser kept open for /debug/* drive`
+• Log in via the side
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-mass — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [critical] cloudless [ops-agent/critical] [mass-restart-watch] wave detected — 6 container (x1)
+topics=cloudless-alerts prio=5 window 12-11 18:28..12-11 18:28 sample: [ops-agent/critical] [mass-restart-watch] wave detected — 6 containers (re)started together ~15:30:13 UTC: docker-socket-proxy, env-manager-frontend, languageto
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-docke — state: actionable
+source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
+ntfy open cluster: [critical] cloudless [ops-agent/critical] docker-engine-guard: proxy-dead: bare `docker in (x1)
+topics=cloudless-alerts prio=5 window 12-11 19:42..12-11 19:42 sample: [ops-agent/critical] docker-engine-guard: proxy-dead: bare `docker info` unreachable — check dd-user-distro-proxy.service
+src=telegram-channel kind=infra_alert 
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-mcp-h — state: actionable
+source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
+ntfy open cluster: [critical] cloudless [ops-agent/critical] MCP health change: greptile: ok -> ok-auth-requi (x1)
+topics=cloudless-alerts prio=5 window 12-11 22:23..12-11 22:23 sample: [ops-agent/critical] MCP health change:
+greptile: ok -> ok-auth-required
+mcp-docker: engine-down -> ok
+src=telegram-channel kind=infra_alert target=health sev=c
+first_seen: 2026-12-11T23:26:58Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-media-heal-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: agent-workforce + media-qa-jupyter
+ops-agent escalated: *Agent workforce needs a human*
+[2026-12-11 23:27] telegram-channel/infra_alert on media-heal sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: escalated workers exhausted retries; media objects may need regen
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-dmr-ram-guard-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: dmr-ops
+ops-agent escalated: dmr-ram-guard: evicted 1 resident model(s) — host RAM was 503MB free
+[2026-12-11 23:27] telegram-channel/infra_alert on dmr-ram-guard sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: engine accepts but cannot serve = cold-load/hang; dmr_doctor probes each engine
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-docker-engine-guard-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: docker-engine-ops + wsl-docker-doctor
+ops-agent escalated: docker-engine-guard: proxy-dead: bare `docker info` unreachable — check dd-user-distro-pro
+[2026-12-11 23:27] telegram-channel/infra_alert on docker-engine-guard sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: wrong-daemon / dead proxy class; durable heal may need wsl --shutdown
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-container-unhealthy-celery-beat-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: celery-beat unhealthy: container celery-beat: inspect failed (not running?) | no 'Sending
+[2026-12-11 23:27] telegram-channel/container_unhealthy on celery-beat sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-health-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: mcp-ops
+ops-agent escalated: MCP health change:
+[2026-12-11 23:27] telegram-channel/infra_alert on health sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: usually informational; engine-down on mcp-docker = docker guard's turf
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-container-restart-loop-debug-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: consent-root-ops + cdp-bind-pattern
+ops-agent escalated: CDP debug Chrome :9229 is DOWN and auto-restart failed — LinkedIn/FB/IDIKA/Meta heal lanes
+[2026-12-11 23:27] telegram-channel/container_restart_loop on debug sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: chrome-debug-profile on the Windows desktop; restart-chrome-debug.ps1 lane
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-tunnel-down-endpoint-watch-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: endpoint-watch: social.cloudless.gr DOWN (code=530) — https://social.cloudless.gr/
+[2026-12-11 23:27] telegram-channel/tunnel_down on endpoint-watch sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-watch-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: Meta App Review watch: probe failed (cdp_down ) — CDP relay down?
+[2026-12-11 23:26] telegram-channel/infra_alert on watch sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+

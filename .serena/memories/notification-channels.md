@@ -12,3 +12,10 @@ Acting accordingly means: classify real-failure vs stale/platform-limit,
 dispatch the owning specialist lane per the routing table, journal findings
 back into serena memory. Silence is a failure mode — a channel with no recent
 heartbeat is itself a finding.
+
+2026-12-12 — the automated arm of this directive is `notify-brain-ops`:
+`notify_ingest.py` (WSL cron */30) sweeps ops_incidents (escalated/stale-open),
+open ntfy clusters, and watcher liveness (gmail estate, domain mail, report
+delivery), dedupes (7d TTL) and stages `### notify-*` actionable items into
+`meta-brain-ledger` for the MetaBrainTick to delegate. Status:
+`notify_brain_status.py` (ARMED/STALE/DEAD).
