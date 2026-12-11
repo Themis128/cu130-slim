@@ -78,6 +78,26 @@ Member DP data pulls unaffected (token lane live, memory
 linkedin-member-dp-live-2026-12). Portal UI gates still need a login eventually.
 last_reported: -
 
+### postgres-stop-grace-verify — state: waiting
+PR #3552 (stop_grace_period 150s both postgres services) auto-merge armed
+2026-12-11 evening; the fix only applies on container RECREATE, not restart.
+VERIFY after next deploy wave: `docker inspect social-postgres` stop timeout
+= 150s, and after the next engine restart wave: clean `database system is
+shut down` log lines instead of `invalid record length`. Full evidence in
+postgres-torn-wal-stop-grace-2026-12-11. Lane: social-stack-ops /
+postgres-recovery-ops.
+last_reported: -
+
+### lead-drain-morning-verify — state: actionable
+755/789 funnel_persons stuck at lead_new (95.7%); lanes (connections-nurture,
+linkedin invite) lost all of 2026-12-11 to the infra restart waves.
+VERIFY in the Dec-12 morning window (Athens): nurture lane fires, invite
+lane stamps advance, funnel-sync/score write fresh projection rows. The
+in-stack meta_brain (#3545) should auto-requeue the monitor leg if starved
+>150min — check funnel_decisions for `meta_%` rows as first-live-proof too.
+Lane: funnel-brain-ops / nurture-lane.
+last_reported: -
+
 ### x-totp-chain — state: done
 X TOTP enrolled, password truth restored, full credential+2FA chain
 unattended-capable, cookies synced (closed 2026-12-10, updates 7-8).
