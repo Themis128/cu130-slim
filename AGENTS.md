@@ -178,6 +178,14 @@ grounded in `services/ops_runbooks.py` → whitelisted reruns
 (`ALLOWED_RERUN_TASKS`, read-only) or Telegram escalation. Skills:
 `incident-resolution-ops`, `ntfy-ops`, `telegram-archive-ops`.
 
+Delegation loop (30-min WSL cron): `notify-brain-ops` `notify_ingest.py`
+sweeps escalated/open incidents, open ntfy clusters, and every watcher's
+liveness (gmail-watch estate, domain-mail watches, report-delivery),
+fingerprint-dedupes, and stages `### notify-*` actionable items into the
+serena `meta-brain-ledger`. The MetaBrainTick triages and delegates them.
+What ops-agent can't resolve escalates up; what notify-ingest stages, the
+meta-brain delegates.
+
 ## Container restart rules
 
 - `social-api` — restart after any `app/api/*.py`, `app/services/*.py`, `app/models/*.py`, or Alembic change. Files are bind-mounted — pull/checkout then restart; no cp needed.
