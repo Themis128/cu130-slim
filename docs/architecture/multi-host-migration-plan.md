@@ -6,6 +6,7 @@ joins the fleet. **Hard blocker discovered during review: the current
 always-on devices are all ARM SBCs (omv-ha verified aarch64/1GB RAM/SD
 boot); the ghcr fleet images are x86-only and cannot run on them at all —
 no migration is possible until x86 hardware exists.**
+**Re-verified 2026-12-11**: omv/github-omv = aarch64/4c/7GB (~85% consumed by its own k3s, load ~4), omv-ha = aarch64/<1GB, kube-0 unreachable. The ARM/RAM/GPU blocker stands; WSL2 on OFFICE remains the headless production runtime.
 **Author**: Devin (requested by Themistoklis)
 **Scope**: migrate production-critical SocialAuto lanes off the OFFICE
 workstation onto always-on infrastructure (existing k3s cluster, OMV, Pi

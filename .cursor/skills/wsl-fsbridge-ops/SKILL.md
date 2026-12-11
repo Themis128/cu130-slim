@@ -229,6 +229,42 @@ done
 Only unmount hashes with zero container refs — an in-use empty mount is a
 casualty (fix via recreate/rebind above), not garbage.
 
+## social-metrics instance (2026-12-11)
+
+Third documented service casualty after promtail + cloudflared:
+`social-metrics` crash-looped `nginx: [emerg] no "events" section in
+configuration`. The nginx.conf on the Ubuntu fs was perfectly valid and a
+throwaway container mounting the same source read it fine — but the
+RUNNING container's mount namespace kept a poisoned (empty) view, so
+nginx parsed a header-only file. `docker compose restart` did NOT heal;
+`docker compose up -d --force-recreate` did (healthy, serving /metrics
+200). Confirms the stale-running model above: poison lives in the
+container's own mount namespace, recreate is the heal, never restart.
+Host-side detection is now also covered by
+`compose-mount-doctor/scripts/mount-doctor.sh` (EMPTY/MISSING source scan
++ healthcheck audit — complements the VM-side probes here).
+
+## Missing-hash variant (2026-12-11)
+
+Sibling casualty class: after an engine/VM restart, an Exited container's
+stored mount spec still references hashed dirs the proxy hasn't re-declared
+— `docker start` fails with `error mounting
+"/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/<distro>/<sha256>"
+to rootfs at "<dst>": no such file or directory` (hit by
+social-media-comfyui-gpu + env-manager-backend). Not an empty-mount — the
+hash record is GONE. Same heal: `docker compose up -d --force-recreate` on a
+healthy proxy redeclares fresh hashes. `docker start`/`restart` will NEVER
+work for these — the mount spec inside the container object is stale.
+
+## Stack-watchdog revives stopped compose containers (2026-12-11)
+
+`social-stack-watchdog.sh` auto-starts any Exited container carrying
+compose-project labels ("not sleep-managed → starting"). `docker stop` is
+therefore NOT a durable retire for compose-managed services — the container
+comes back within minutes. Durable retire = `docker rm` (no object →
+watchdog logs "not found", same as retired infisical). To keep the service
+definition but opt it out, gate it behind a compose profile.
+
 ## Related
 
 - `wsl-docker-doctor` — socket/interop/proxy-respawn classes, `.wslconfig` tuning

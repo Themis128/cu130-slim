@@ -2630,6 +2630,11 @@ services:
     mem_limit: 64m
     memswap_limit: 128m
     cpus: '1'
+    # Join cu130-backend so in-stack consumers (n8n etc.) resolve
+    # dmr-lan-proxy — default project net alone leaves them DNS-isolated
+    # (n8n ECONNREFUSED/DNS miss, found 2026-12-11).
+    networks:
+      - backend
     restart: unless-stopped
     <<: *public-dns
 
