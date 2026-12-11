@@ -37,6 +37,10 @@ def _snap(**kw) -> MetaSnapshot:
         publish_pending=2,
         publish_oldest_age_h=1.0,
         accounts_unhealthy=0,
+        suppressed_targets_7d=0,
+        suppression_classes={},
+        trend_latest_age_h=2.0,
+        trend_hot_7d=4,
         recent_meta={},
     )
     base.update(kw)
@@ -161,6 +165,37 @@ class TestAnalyze:
         d = next(x for x in domains if x.domain == "publish_pipeline")
         assert d.status == "ok"
 
+    def test_publish_suppression_degraded(self):
+        domains = analyze(_snap(suppressed_targets_7d=4, suppression_classes={"unverified-percent": 3, "duplicate-30d": 1}))
+        d = next(x for x in domains if x.domain == "publish_suppression")
+        assert d.status == "degraded"
+        assert "unverified-percent=3" in d.reason
+
+    def test_publish_suppression_ok_below_threshold(self):
+        domains = analyze(_snap(suppressed_targets_7d=2, suppression_classes={"duplicate-30d": 2}))
+        d = next(x for x in domains if x.domain == "publish_suppression")
+        assert d.status == "ok"
+
+    def test_trend_none_is_starved(self):
+        domains = analyze(_snap(trend_latest_age_h=None, trend_hot_7d=0))
+        d = next(x for x in domains if x.domain == "trend_freshness")
+        assert d.status == "starved" and "no trend signals" in d.reason
+
+    def test_trend_stale_is_starved(self):
+        domains = analyze(_snap(trend_latest_age_h=40.0, trend_hot_7d=2))
+        d = next(x for x in domains if x.domain == "trend_freshness")
+        assert d.status == "starved" and "40.0h" in d.reason
+
+    def test_trend_fresh_but_cold_is_degraded(self):
+        domains = analyze(_snap(trend_latest_age_h=2.0, trend_hot_7d=0))
+        d = next(x for x in domains if x.domain == "trend_freshness")
+        assert d.status == "degraded" and "zero opportunity" in d.reason
+
+    def test_nurture_backlog_stalled(self):
+        domains = analyze(_snap(nurture_backlog=mb.NURTURE_BACKLOG_THRESHOLD))
+        d = next(x for x in domains if x.domain == "nurture_lane")
+        assert d.status == "stalled"
+
 
 # ---------------------------------------------------------------------------
 # decide — pure decision rules
@@ -256,6 +291,57 @@ class TestDecide:
         kinds = {d.kind for d in out}
         assert {"meta_requeue_sync", "meta_lane_stalled", "meta_watcher_fail"} <= kinds
 
+    def test_suppression_feedback_is_internal_auto_memory(self):
+        snap = _snap(suppressed_targets_7d=4, suppression_classes={"unverified-percent": 4})
+        out = decide(snap, _domains(snap))
+        d = next(x for x in out if x.kind == "meta_suppression_feedback")
+        assert d.auto is True and "company_brain" in d.instruction
+
+    def test_suppression_feedback_cooling(self):
+        snap = _snap(
+            suppressed_targets_7d=4,
+            suppression_classes={"unverified-percent": 4},
+            recent_meta={"meta_suppression_feedback": datetime.now(UTC) - timedelta(hours=1)},
+        )
+        assert not [d for d in decide(snap, _domains(snap)) if d.kind == "meta_suppression_feedback"]
+
+    def test_trend_starved_requeues_ingest(self):
+        snap = _snap(trend_latest_age_h=None, trend_hot_7d=0)
+        out = decide(snap, _domains(snap))
+        d = next(x for x in out if x.kind == "meta_requeue_trends")
+        assert d.auto is True
+
+    def test_trend_starved_after_requeue_escalates(self):
+        snap = _snap(
+            trend_latest_age_h=40.0,
+            trend_hot_7d=0,
+            recent_meta={"meta_requeue_trends": datetime.now(UTC) - timedelta(hours=1)},
+        )
+        out = decide(snap, _domains(snap))
+        d = next(x for x in out if x.kind == "meta_trend_starvation")
+        assert d.auto is False
+
+    def test_trend_cold_escalates_without_requeue(self):
+        snap = _snap(trend_latest_age_h=2.0, trend_hot_7d=0)
+        out = decide(snap, _domains(snap))
+        assert "meta_trend_cold" in {d.kind for d in out}
+        assert "meta_requeue_trends" not in {d.kind for d in out}
+
+    def test_nurture_stalled_requeues_idempotent_sweep(self):
+        snap = _snap(nurture_backlog=mb.NURTURE_BACKLOG_THRESHOLD)
+        out = decide(snap, _domains(snap))
+        d = next(x for x in out if x.kind == "meta_requeue_nurture")
+        assert d.auto is True
+
+    def test_nurture_stalled_after_requeue_escalates(self):
+        snap = _snap(
+            nurture_backlog=mb.NURTURE_BACKLOG_THRESHOLD,
+            recent_meta={"meta_requeue_nurture": datetime.now(UTC) - timedelta(hours=1)},
+        )
+        out = decide(snap, _domains(snap))
+        d = next(x for x in out if x.kind == "meta_nurture_stalled")
+        assert d.auto is False
+
 
 # ---------------------------------------------------------------------------
 # execute helpers
@@ -278,6 +364,33 @@ class TestExecute:
             mock_app.send_task.side_effect = RuntimeError("broker down")
             out = await mb._execute_requeue_sync()
         assert out.get("error") and out["queued"] == []
+
+    @pytest.mark.asyncio
+    async def test_requeue_trends_success(self):
+        with patch("app.worker.celery_app.celery_app") as mock_app:
+            out = await mb._execute_requeue_trends()
+        assert out == {"mode": "dispatch", "queued": ["ingest_trends"]}
+        mock_app.send_task.assert_called_once_with("app.worker.tasks.trend_ingest.ingest_trends")
+
+    @pytest.mark.asyncio
+    async def test_requeue_nurture_success(self):
+        with patch("app.worker.celery_app.celery_app") as mock_app:
+            out = await mb._execute_requeue_nurture()
+        assert out == {"mode": "dispatch", "queued": ["run_nurture_sweep"]}
+        mock_app.send_task.assert_called_once_with("app.worker.tasks.nurture.run_nurture_sweep")
+
+    @pytest.mark.asyncio
+    async def test_suppression_feedback_writes_generation_memory(self):
+        team_id = uuid.uuid4()
+        snap = _snap(suppressed_targets_7d=5, suppression_classes={"unverified-percent": 3, "duplicate-30d": 2})
+        with patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)) as remember:
+            out = await mb._execute_suppression_feedback(team_id, snap)
+        assert out["mode"] == "memory" and out["memory_written"] is True
+        assert out["classes"] == {"unverified-percent": 3, "duplicate-30d": 2}
+        args = remember.await_args.args
+        assert args[0] == team_id and args[1].startswith("meta-suppression-feedback-")
+        assert "never invent numeric or money claims" in args[2]
+        assert "unverified-percent: 3" in args[2]
 
     @pytest.mark.asyncio
     async def test_escalation_sends_telegram(self):
@@ -353,6 +466,15 @@ class TestCollect:
             _execute_result(scalar=2),
             # recent meta rows
             _execute_result(all_=[("meta_requeue_sync", now - timedelta(hours=1))]),
+            # suppressed target reasons, grouped
+            _execute_result(
+                all_=[
+                    ("Refusing to publish — unverified numeric claim(s): unverified-percent", 2),
+                    ("Duplicate content: matches published post abc123 from the last 30 days", 1),
+                ]
+            ),
+            # latest trend capture + hot classifications
+            _execute_result(one=(now - timedelta(hours=3), 5)),
         ]
         snap = await mb.collect(db, uuid.uuid4())
         assert snap.persons_total == 789
@@ -364,6 +486,10 @@ class TestCollect:
         assert snap.publish_pending == 4
         assert 0.9 < snap.publish_oldest_age_h < 1.1
         assert snap.accounts_unhealthy == 2
+        assert snap.suppressed_targets_7d == 3
+        assert snap.suppression_classes == {"unverified-percent": 2, "duplicate-30d": 1}
+        assert 2.9 < snap.trend_latest_age_h < 3.1
+        assert snap.trend_hot_7d == 5
         assert "meta_requeue_sync" in snap.recent_meta
 
     @pytest.mark.asyncio
@@ -377,6 +503,8 @@ class TestCollect:
             _execute_result(one=(0, None)),
             _execute_result(scalar=0),
             _execute_result(all_=[]),
+            _execute_result(all_=[]),
+            _execute_result(one=(datetime.now(UTC) - timedelta(hours=2), 4)),
         ]
         snap = await mb.collect(db, uuid.uuid4())
         assert snap.projection_age_min is None
@@ -395,6 +523,8 @@ class TestCollect:
             _execute_result(one=(0, None)),
             _execute_result(scalar=0),
             _execute_result(all_=[]),
+            _execute_result(all_=[]),
+            _execute_result(one=(datetime.now(UTC) - timedelta(hours=2), 4)),
         ]
         snap = await mb.collect(db, uuid.uuid4())
         assert 44 < snap.projection_age_min < 46
@@ -410,6 +540,8 @@ class TestCollect:
             _execute_result(one=(None, None)),
             _execute_result(scalar=None),
             _execute_result(all_=[]),
+            _execute_result(all_=[]),
+            _execute_result(one=(datetime.now(UTC) - timedelta(hours=2), 4)),
         ]
         snap = await mb.collect(db, uuid.uuid4())
         assert snap.persons_total == 0
@@ -436,6 +568,8 @@ class TestRunForTeam:
             _execute_result(one=(0, None)),
             _execute_result(scalar=0),
             _execute_result(all_=[]),
+            _execute_result(all_=[]),
+            _execute_result(one=(datetime.now(UTC) - timedelta(hours=2), 4)),
         ]
         db.flush = AsyncMock()
         db.add = MagicMock()
@@ -494,6 +628,8 @@ class TestRunForTeam:
             _execute_result(one=(0, None)),
             _execute_result(scalar=0),
             _execute_result(all_=[]),
+            _execute_result(all_=[]),
+            _execute_result(one=(datetime.now(UTC) - timedelta(hours=2), 4)),
         ]
         db.flush = AsyncMock()
         db.add = MagicMock()
@@ -560,6 +696,11 @@ class TestWorkerTask:
         assert out["teams"] == 1
         assert out["results"][0]["worst"] == "ok"
         rft.assert_awaited_once()
+        artifact = db.add.call_args.args[0]
+        assert artifact.action == "meta-brain-sweep"
+        assert artifact.resource_type == "sweep"
+        assert artifact.meta["worst"] == "ok"
+        assert artifact.meta["teams"] == 1
 
     def test_run_meta_brain_team_failure_isolated(self):
         from app.worker.tasks.meta_brain import _run
@@ -602,6 +743,8 @@ class TestAutoBudget:
             _execute_result(one=(0, None)),
             _execute_result(scalar=0),
             _execute_result(all_=[]),
+            _execute_result(all_=[]),
+            _execute_result(one=(datetime.now(UTC) - timedelta(hours=2), 4)),
         ]
         db.flush = AsyncMock()
         db.add = MagicMock()
@@ -619,3 +762,39 @@ class TestAutoBudget:
             out = await run_for_team(db, team)
         statuses = [d["status"] for d in out["decisions"]]
         assert statuses == ["done", "done", "proposed"]
+
+    @pytest.mark.asyncio
+    async def test_suppression_memory_does_not_consume_requeue_budget(self):
+        """Internal company_brain feedback is bounded by its own cooldown, not
+        by the anti-flap broker-dispatch budget reserved for task requeues."""
+        now = datetime.now(UTC)
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _execute_result(one=(100, now - timedelta(minutes=200), 90, 80, 5, 1)),
+            _execute_result(scalar=0),
+            _execute_result(scalar=0),
+            _execute_result(scalars=[]),
+            _execute_result(one=(0, None)),
+            _execute_result(scalar=0),
+            _execute_result(all_=[]),
+            _execute_result(all_=[]),
+            _execute_result(one=(datetime.now(UTC) - timedelta(hours=2), 4)),
+        ]
+        db.flush = AsyncMock()
+        db.add = MagicMock()
+        team = SimpleNamespace(id=uuid.uuid4())
+        decisions = [
+            MetaDecision(kind="meta_suppression_feedback", instruction="memory", reason="r", auto=True),
+            MetaDecision(kind="meta_requeue_sync", instruction="x", reason="r", auto=True),
+            MetaDecision(kind="meta_requeue_sync", instruction="x", reason="r", auto=True),
+            MetaDecision(kind="meta_requeue_sync", instruction="x", reason="r", auto=True),
+        ]
+        with (
+            patch.object(mb, "decide", return_value=decisions),
+            patch("app.worker.celery_app.celery_app") as mock_app,
+            patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)),
+        ):
+            out = await run_for_team(db, team)
+        statuses = [d["status"] for d in out["decisions"]]
+        assert statuses == ["done", "done", "done", "proposed"]
+        assert mock_app.send_task.call_count == 4

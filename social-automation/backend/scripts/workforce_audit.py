@@ -773,6 +773,57 @@ WORKFORCE = [
         ],
     ),
     Worker(
+        "trend-ingest",
+        "app.worker.tasks.trend_ingest.ingest_trends",
+        "default",
+        DAY,
+        goal="Persist fresh Google/TikTok trend signals before the central brain plans the day",
+        guardrails=(
+            "read-only on external trend sources — never posts or mutates platforms",
+            "upsert-only by (source, query, geo, period_key) — requeues never duplicate rows",
+            "feed failures degrade to partial/empty output, never fabricated trend signals",
+        ),
+        autonomy="auto",
+        fallback="failed fetches are logged per source; the next daily beat retries and meta-brain can requeue the idempotent sweep",
+        evidence=[("last trend signal", "SELECT max(captured_at) FROM trend_signals")],
+    ),
+    Worker(
+        "meta-brain",
+        "app.worker.tasks.meta_brain.run_meta_brain",
+        "default",
+        1800,
+        goal=(
+            "Supervise the funnel/channel brains and their input lanes, requeueing only "
+            "idempotent maintenance tasks and escalating human-shaped failures"
+        ),
+        guardrails=(
+            "never raises lane paces, bypasses approvals, or publishes content",
+            "auto-actuation limited to idempotent requeues plus internal company_brain memory feedback",
+            "cooldowns derive only from successfully completed meta decisions — skipped/failed attempts never suppress retry",
+            "every sweep leaves an audit_logs heartbeat, even when all domains are ok",
+        ),
+        autonomy="auto",
+        fallback="per-team sweep failures are isolated and journaled; unresolved starvation escalates to Telegram #ops",
+        evidence=[
+            (
+                "last meta-brain heartbeat",
+                "SELECT max(created_at) FROM audit_logs WHERE action='meta-brain-sweep' AND resource_type='sweep'",
+            )
+        ],
+        escalations=[
+            (
+                "suppressed publish targets 7d",
+                "SELECT count(*) FROM post_targets pt JOIN posts p ON p.id=pt.post_id WHERE p.status='suppressed' AND p.updated_at > now() - interval '7 days'",
+                "publish guardrails are rejecting generated work — the feedback memory should make generation adapt before more volume is produced",
+            ),
+            (
+                "stale trend signals",
+                "SELECT CASE WHEN max(captured_at) IS NULL OR max(captured_at) < now() - interval '30 hours' THEN 1 ELSE 0 END FROM trend_signals",
+                "the central brain is planning without fresh market signals; trend-ingest delivery needs inspection",
+            ),
+        ],
+    ),
+    Worker(
         "strategy-brief",
         "app.worker.tasks.notebook_reports.run_notebook_report",
         "default",
