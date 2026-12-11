@@ -7342,6 +7342,12 @@ mounted in this session's server list.
 - **trend_signals table is empty** — the trendwatch lane writes rows only when run; consider wiring it to a beat if trend-driven content becomes the standing pattern.
 - MCP gateway 8013 died mid-session; recovered via `mcp-full-recovery.ps1` (Windows path — the WSL wrapper passes a `/mnt/c` path PowerShell can't read, use winrun with `C:\Users\...`). `/health` curl is NOT a valid liveness probe — the gateway only serves `/mcp`; verify with a real MCP call instead.
 
+## 2026-12-11 — meta-brain build state (Devin)
+
+- [x] In-stack funnel/publish supervisor merged as PR #3545 (`app/services/meta_brain.py`, 30min Celery beat).
+- [x] Out-of-stack cross-estate meta-brain tick merged as PR #3546 (`.devin/skills/meta-brain-ops`, cron/Devin lane).
+- [ ] Land the observability/governance follow-up: quiet-sweep `audit_logs` artifact, workforce registry entry, read-only `GET /api/v1/ops/meta-brain`, team-scoped publish-queue sensing, architecture docs. After merge deploy/restart workers and verify fresh `action=meta-brain-sweep` rows.
+- [ ] Brain-lane cleanup still open: PRs #3542/#3543/#3544 need semantic conflict + CI resolution. #3544 must not collide with the now-merged `app.worker.tasks.meta_brain` module; rename its infra control-plane worker before landing.
 ## 2026-12-11 — fleet-brain orchestrator built (Devin)
 
 - **Fleet-brain (stack-ops orchestrator) is now real**: `app/worker/tasks/fleet_brain.py` + beat `fleet-brain-orchestrate` (*/15) on PR #3544. Named fleet_brain — `meta_brain.py` is the #3545 funnel-supervisor worker. LLM policy layer over the stack-ops idle-sleep control plane — DMR qwen3 proposes, a hard sanitizer disposes (whitelisted wake/sleep/keepawake only, per-service cooldown, TTL floor, action budget).

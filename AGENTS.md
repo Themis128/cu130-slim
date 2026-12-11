@@ -803,6 +803,7 @@ Tasks are routed to dedicated queues via `task_routes` in `app/worker/celery_app
   - Digest: 5–10 min
 - Worker env/volumes/depends_on are shared via YAML anchors (`x-worker-env`, `x-worker-volumes`, `x-worker-depends`) in `docker-compose.yml`.
 - The `social-worker-default` container consumes both `default` and `celery` queues — the `celery` queue catches any task that wasn't explicitly routed.
+- `meta_brain` runs on the `default` queue despite its name — the `meta` queue is reserved for Meta-platform isolation. It is the 30-minute funnel/publish supervisor: automatic action is limited to idempotent requeues; every sweep must leave an `audit_logs` row with `action=meta-brain-sweep`.
 - Health checks use worker-specific hostnames: `publishing@%h`, `media@%h`, `default@%h`, `messenger@%h`, `meta@%h`.
 - Verify: `docker compose exec -T social-worker-publishing celery -A app.worker.celery_app inspect ping` — should show 5 nodes online.
 - Verify queue routing: `docker compose exec -T social-worker-publishing celery -A app.worker.celery_app inspect active_queues`.

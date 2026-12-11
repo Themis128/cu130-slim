@@ -19,7 +19,7 @@ from app.db.session import get_db
 from app.models.content import MediaAsset, Post
 from app.models.queue import PublishQueue
 from app.models.social_account import SocialAccount
-from app.models.user import Team, User
+from app.models.user import AuditLog, Team, User
 from app.services import stack_ops
 from app.services.paddle_digest import send_paddle_digest_to_slack
 from app.services.slack_digest import run_daily_digest_for_all_teams
@@ -112,6 +112,70 @@ async def trigger_session_heal(
     from app.services.session_healer import heal_all_sessions
 
     return await heal_all_sessions()
+
+
+class MetaBrainDomainOut(BaseModel):
+    domain: str
+    status: str
+    reason: str
+    metrics: dict[str, Any] = Field(default_factory=dict)
+
+
+class MetaBrainStatusResponse(BaseModel):
+    """Read-only preview of the meta-brain's current cross-domain verdict."""
+
+    team_id: str
+    checked_at: str
+    worst: str
+    domains: list[MetaBrainDomainOut] = Field(default_factory=list)
+    preview_decisions: list[str] = Field(default_factory=list)
+    decisions_today: int = 0
+    last_sweep_at: str | None = None
+    last_sweep_detail: str | None = None
+
+
+@router.get("/meta-brain", response_model=MetaBrainStatusResponse)
+async def meta_brain_status(
+    team_id: TeamId,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MetaBrainStatusResponse:
+    """Preview what the meta-brain sees right now — no decisions are written.
+
+    Live domain classification plus the latest audit artifact left by the
+    30-minute worker. It never requeues or escalates; actuation stays inside
+    the bounded worker path.
+    """
+    _ = current_user
+    from app.services import meta_brain
+
+    snap = await meta_brain.collect(db, team_id)
+    domains = meta_brain.analyze(snap)
+    decisions = meta_brain.decide(snap, domains)
+
+    artifact = (
+        await db.execute(
+            select(AuditLog)
+            .where(
+                AuditLog.team_id == team_id,
+                AuditLog.action == "meta-brain-sweep",
+                AuditLog.resource_type == "sweep",
+            )
+            .order_by(AuditLog.created_at.desc())
+            .limit(1)
+        )
+    ).scalars().first()
+
+    return MetaBrainStatusResponse(
+        team_id=str(team_id),
+        checked_at=datetime.now(UTC).isoformat(),
+        worst=meta_brain.worst_status(domains),
+        domains=[MetaBrainDomainOut(domain=d.domain, status=d.status, reason=d.reason, metrics=d.metrics) for d in domains],
+        preview_decisions=[d.kind for d in decisions],
+        decisions_today=snap.decisions_today,
+        last_sweep_at=artifact.created_at.isoformat() if artifact and artifact.created_at else None,
+        last_sweep_detail=artifact.detail if artifact else None,
+    )
 
 
 @router.post("/daily-digest", response_model=DailyDigestResponse)

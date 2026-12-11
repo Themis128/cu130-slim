@@ -913,6 +913,27 @@ WORKFORCE = [
         ],
     ),
     Worker(
+        "meta-brain",
+        "app.worker.tasks.meta_brain.run_meta_brain",
+        "default",
+        1800,  # every 30 min
+        goal="Keep the subordinate brains and funnel/publish lanes observable; self-heal only starvation caused by missed idempotent monitor runs",
+        guardrails=(
+            "auto-actuation is limited to idempotent requeues of funnel-sync/funnel-score",
+            "never raises lane paces, bypasses approval gates, publishes content, or mutates platform state",
+            "human-shaped faults escalate to Telegram ops instead of autonomous repair",
+            "every sweep writes an audit_logs artifact even when no decisions fire",
+        ),
+        autonomy="auto",
+        fallback="cooldown-bound Telegram ops escalation; failed requeue actuation is marked failed in funnel_decisions",
+        evidence=[
+            (
+                "last meta-brain sweep",
+                "SELECT max(created_at) FROM audit_logs WHERE action='meta-brain-sweep' AND resource_type='sweep'",
+            )
+        ],
+    ),
+    Worker(
         "funnel-audit",
         "app.worker.tasks.funnel_audit.run_funnel_audit",
         "default",
