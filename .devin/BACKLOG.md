@@ -7355,3 +7355,9 @@ mounted in this session's server list.
 - Workforce roster entry carries autonomy=review — act mode is an owner decision, not an agent one.
 - 28 unit tests cover the sanitizer guardrails + failure paths; new-file coverage gate applies.
 - Unrelated eng-brain docker-compose env diff left uncommitted in the worktree — belongs to a different lane.
+
+## PR sweep session note — 2026-12-11 late (Devin)
+
+- Cleared the 3-PR pileup on cu130-slim; zero open PRs remain on cu130-slim, cloudless.gr, devoptimizer. #3562 (meta-brain cross-lane arbitration) needed a worktree rebase — resolved semantically: kept master's unified shared-state lockdir design but implemented the PR's real intent as per-slot `cross-lane-claim-<epoch//7200>` mkdir claims that persist only once a brain is actually SPAWNED (pre-spawn lane-local aborts release, so a dead lane never blocks the healthy backup lane). Also carried the PR's `META_BRAIN_PERMISSION_MODE` env + `--prompt-file` invocation into both wrappers.
+- The two `-rebuilt` PRs (#3558/#3560) turned out to carry a systematic rebuild artifact: their "conflict-free rebuild" snapshots predated #3553/#3542, silently DROPPING `fleet_brain`/`engineering_brain` celery registrations, beat entries, and workforce_audit Worker entries, plus reverting the meta-brain-ops skill files to pre-#3561 versions. `update-branch` merges were textually clean so nothing flagged it — the tell was `test_engineering_brain_task_registered_in_celery_app` still failing on the merged head. Fix = union-merge restores on each branch (master content + PR's genuine additions: trend_ingest registration on #3558, meta_ops_orchestrator on #3560). Lesson for future rebuilds: diff the rebuilt branch against master for `-` lines on files the PR doesn't own — clean merges can still drop content.
+- Unresolved review threads: none on any of the three PRs.
