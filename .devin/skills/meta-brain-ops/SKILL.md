@@ -76,11 +76,12 @@ item with `state: actionable` + a pointer to the relevant skill lane.
 - `scripts/meta_brain_tick.prompt.md` — the brain's standing orders, deployed
   alongside both wrappers. Each wrapper prefers the deployed copy and falls
   back to the repo copy.
-- `scripts/meta_brain_status.py` — WSL-lane health verdict ARMED / STALE /
-  BACKOFF / DEAD, `--json`, `--alert` (TG #ops on real problems). Treat it as
-  a lane signal, not proof the whole meta-brain is dead: check the Windows
-  schtasks Result/NextRunTime and `C:\Users\tbaltzakis\logs\meta-brain-tick.log`
-  too.
+- `scripts/meta_brain_status.py` — cross-lane health verdict ARMED / STALE /
+  BACKOFF / DEAD, `--json`, `--alert` (TG #ops on real problems). It aggregates
+  the Windows-primary schtasks state, WSL-backup cron state, the shared
+  Windows-hosted claim/backoff dir, and legacy lane-local logs/output. One
+  lane missing or uninspected is a redundancy warning, not estate death, when
+  the sibling lane is armed and fresh.
 
 ## Operating rules (inherited, absolute)
 
@@ -93,13 +94,17 @@ item with `state: actionable` + a pointer to the relevant skill lane.
 
 ## Verification / debugging
 
-- `python3 ~/scripts/meta_brain_status.py` — WSL-lane verdict first; don't
-  conclude death from a missing digest (IDLE ticks are silent by design).
-- WSL logs: `~/logs/meta-brain-tick.log`; last agent stdout:
-  `~/.local/state/meta-brain/last-tick-out.txt`.
-- Windows logs: `C:\Users\tbaltzakis\logs\meta-brain-tick.log`; last stdout:
-  `C:\Users\tbaltzakis\.local\state\meta-brain\last-tick-out.txt`;
-  scheduler truth: `Get-ScheduledTaskInfo MetaBrainTick`.
+- `python3 ~/scripts/meta_brain_status.py` — aggregated cross-lane verdict;
+  don't conclude death from one missing lane, digest, or artifact while the
+  sibling lane is armed/fresh (IDLE ticks are silent by design).
+- Canonical shared state/log (post-arbitration wrappers):
+  `C:\Users\tbaltzakis\.local\state\meta-brain\` visible in WSL as
+  `/mnt/c/Users/tbaltzakis/.local/state/meta-brain/` — claims, quota backoff,
+  `meta-brain-tick.log`, `last-tick-out.txt`.
+- Legacy lane artifacts still counted by status: WSL `~/logs/meta-brain-tick.log`
+  + `~/.local/state/meta-brain/last-tick-out.txt`; Windows
+  `C:\Users\tbaltzakis\logs\meta-brain-tick.log`; scheduler truth:
+  `Get-ScheduledTaskInfo MetaBrainTick`.
 - Validate a lane manually only when no tick is active:
   `bash ~/scripts/meta_brain_tick.sh` or
   `pythonw.exe C:\Users\tbaltzakis\scripts\meta_brain_tick_win.py`. The
