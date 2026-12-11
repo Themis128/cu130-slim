@@ -5,8 +5,8 @@ Owned by the meta-brain tick (.devin/skills/meta-brain-ops). Schema per item:
 skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
-last_tick: 2026-12-11T20:43:00Z
-tick_note: redelegated the three still-open lanes after finding no harvested outcomes; IG per-profile TOTP wiring completed as PR #3570 and moved to waiting-on-merge, meta-brain status topology repair and Viber direct-form drive remain in flight with fresh evidence, and the GBP watcher was recovered mechanically by reopening the phone-Chrome verification tab (STATE=pending-video again). Waiting watchers (Meta replies, LinkedIn grants/products/mail, app review, Viber mailbox) were alive; pr-ci-fix-watch is ARMED-A and no open-PR incident intervention is needed from this brain.
+last_tick: 2026-12-11T22:45:00Z
+tick_note: verified PR #3591 merged and the core stack healthy; waiting watchers alive (Viber HITS:2 including the thank-you mail, LinkedIn no transitions, Meta replies clean); sent the P2 digest for the GBP recording and cloudlessgr passkey human gates; repaired the silently dead meta_review_status verdict watcher and verified baseline in_review; app-review truth probe completed with no action needed, postiz-retirement audit still in flight at writeback.
 
 ## Items
 
@@ -99,6 +99,15 @@ phone lane passed invisibly. No terms accepted/signed/paid. Mailbox watcher
 stays armed for the Rakuten reply.
 last_reported: 2026-12-12T00:00:00Z
 
+### viber-commercial-followup — state: waiting
+The direct forbusiness.viber.com application is submitted; the outstanding
+business item is now Rakuten/Viber's commercial follow-up. Manual watcher
+probe after the Docker recovery succeeded: `HITS:2`, including the original
+devsupport reply and the new `Thanks for your interest in Viber for Business`
+mail. The cron `*/30` remains armed. No pricing/terms have been accepted;
+any license fee or paid-message commitment is a hard owner money gate.
+last_reported: -
+
 ### ig-totp-autoheal-t-baltzakis — state: done
 Closed 2026-12-11T22:16Z: PR #3570 (`fix/ig-totp-profile-lanes`) merged to
 master at 2026-12-11T20:50:59Z as `cc69c3ad1520`. The merged implementation
@@ -148,7 +157,7 @@ rules — do it promptly, don't let the tab die. Do not upload pre-recorded
 video or automate the camera. Phone-side WS needs suppress_origin=True;
 wedged page renderers are revived by Target.closeTarget + Target.createTarget
 on the browser WS (ws://localhost:19333/devtools/browser).
-last_reported: -
+last_reported: 2026-12-11T22:45:00Z
 
 ### meta-id-scan-upload — state: done-pending-review (2026-12-11)
 RESOLVED by agent: found Greek digital police ID PDF in repo-exports
@@ -183,7 +192,7 @@ People settings (may itself be 2859015-gated until ID review clears).
 Themis's own passkey is enrolled (Dec 10); WinHello biometric enrollment
 remains never-automate, but the BM requirement does NOT need it — the
 virtual-authenticator lane satisfies it.
-last_reported: -
+last_reported: 2026-12-11T22:45:00Z
 
 ### meta-app-review-verdict — state: waiting
 Submitted ~Dec 9-10, ≤20d window. Watcher audit 20:38 EET: app-review-watch
@@ -191,6 +200,17 @@ cron 37 */2 alive/in-cadence after the WSL/cron restart (latest
 `app-review-watch: ready zero=[]`); app_review_submit lane is intentionally
 idle in terminal submitted state; meta_review_graph_status control-plane row
 was freshly observed ok at 18:41 UTC. Nothing to do.
+
+2026-12-11T22:34Z independent read-only CDP probe verified the submissions
+page status exactly as `Review in progress` with `0 required actions` and 22
+requested permissions; Graph lane still shows 0/7 tracked permissions granted,
+consistent with in-review rather than rejection. No agent/owner action. The
+old `app_review_watch.py` is a PRE-submit counter watcher and is not a valid
+verdict watcher post-submit. The real DOM verdict watcher `meta_review_status.py`
+was silently dead because `~/.local/state/meta-review-status/` did not exist
+and the cron redirect failed before execution; created the directory and a
+manual probe recorded baseline `in_review`. Recommendation only: retire or
+repurpose the noisy pre-submit counter cron via the control plane.
 last_reported: -
 
 ### li-matched-audiences — state: waiting
@@ -212,6 +232,17 @@ classes={} state_saved=True`). celery beat and workers are back healthy after
 the 20:23 EET WSL/docker restart; ops-agent sweep succeeded at 20:38 and
 meta publish queue tasks are firing every 30s. `meta-infra-retry` remains a
 daily 10:00 UTC lane; verify only if tomorrow's run also leaves no trace.
+last_reported: -
+
+### postiz-retirement-fallout — state: actionable
+Loose end from the 2026-12-11 estate sweep: postiz.cloudless.gr was retired,
+but references remain in `exchange-linkedin-oauth-code.yml`, skills/postiz*,
+infrastructure/postiz/**, and n8n workflow JSONs; LinkedIn OAuth redirect may
+break if any reference is live. Audit delegated to background subagent
+`8d3b237e` at 22:30Z, still in flight at writeback. Scope is read-only:
+classify live breakage vs harmless historical config, identify the minimal
+redirect repair, and assess whether n8n-sandbox Access app fc344551 is orphan.
+No deletion or DNS/Access mutation is approved from this item.
 last_reported: -
 
 ### x-totp-chain — state: done
