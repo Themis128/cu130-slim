@@ -1132,7 +1132,11 @@ async def test_dispatch_linkedin_act_bumps_prospect(monkeypatch):
         bumped.append(name)
 
     monkeypatch.setattr(SE, "bump_prospect_engaged", _bump)
-    # empty drafts_needed → no cand prefetch query → acted rows are slot 6
+    # These legacy positional fixtures predate the serena review lanes;
+    # disable both so the acted row stays in the dispatch slot.
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "0")
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "0")
+    # empty drafts_needed → no cand prefetch query → acted rows are the dispatch slot
     db = _DB([[], [], [], [], [a]])
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
     monkeypatch.setattr(SESSION, "async_session_maker", lambda: _ACM(db))
@@ -1199,6 +1203,8 @@ async def test_dispatch_linkedin_act_bump_exception_swallowed(monkeypatch):
         raise RuntimeError("registry gone")
 
     monkeypatch.setattr(SE, "bump_prospect_engaged", _boom)
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "0")
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "0")
     db = _DB([[], [], [], [], [a]])
     monkeypatch.setattr(WA, "task_session", lambda: _ACM(db))
     monkeypatch.setattr(SESSION, "async_session_maker", lambda: _ACM(db))
