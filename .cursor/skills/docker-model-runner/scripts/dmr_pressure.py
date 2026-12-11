@@ -28,6 +28,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import dmr_get  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
+from docker_container import resolve_container  # noqa: E402
+
 DOCKER_EXE = "/mnt/c/Users/tbaltzakis/AppData/Local/Programs/DockerDesktop/resources/bin/docker.exe"
 REPO_ENV = Path(__file__).resolve().parents[3] / ".env"
 PS_EXE = "powershell.exe"
@@ -81,7 +84,10 @@ def win_free_ram_gb() -> float | None:
 def redis_gpu_state() -> dict:
     """gpu:dmr_lock value+TTL and gpu:media_busy via the redis container."""
     state = {}
-    url = _sh(["docker", "exec", "social-worker-publishing",
+    worker = (resolve_container("social-worker-publishing", "social-api",
+                                "social-worker-default")
+              or "social-worker-publishing")
+    url = _sh(["docker", "exec", worker,
                "printenv", "REDIS_URL"], timeout=20).strip()
     pw = ""
     m = re.search(r"://:?([^@]*)@", url)
