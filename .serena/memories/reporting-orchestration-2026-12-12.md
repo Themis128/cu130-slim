@@ -3,7 +3,7 @@
 Owner directive: the meta-brain must **orchestrate and delegate** reporting,
 not just watch it passively. Added as standing ledger item
 `reporting-estate-orchestration` (state: actionable, standing) in
-`meta-brain-ledger`.
+`mem:meta-brain-ledger`.
 
 ## What this means in practice
 
@@ -17,7 +17,7 @@ not just watch it passively. Added as standing ledger item
   reports), `report-delivery-ops` (delivery gaps — it already auto-resends
   once/day, verify don't duplicate), `daily-report-triage` (mailbox batch
   classification), `strategy-brief-triage` (brief trustworthiness).
-- **Report**: per `reporting-via-cloudless`, findings land on platform
+- **Report**: per `mem:reporting-via-cloudless`, findings land on platform
   surfaces (company_brain + platform report lanes); P3 TG on repairs,
   P2 only for owner gates. Delegation prompts follow the feedback
   contract (lane + budget + done-evidence + compact report-back).
