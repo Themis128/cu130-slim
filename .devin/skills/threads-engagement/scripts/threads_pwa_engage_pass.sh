@@ -55,6 +55,15 @@ timeout "$((MAX + 180))" \
 rc=$?
 echo "$(date -Is) pwa pass end rc=$rc" >>"$LOG"
 
+# record this pass's acts into engagement_actions — the central brain
+# can't steer what it can't see (audit 2026-12-12: threads acted daily
+# but showed ZERO rows). awk prints the log slice since this pass's start.
+RECORDER="$REPO/.devin/skills/engagement-ops/scripts/engagement_act_recorder.py"
+if [ -f "$RECORDER" ] && [ "${THREADS_PWA_DRY:-0}" != "1" ]; then
+  awk '/pwa pass start/{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}' "$LOG" 2>/dev/null \
+    | python3 "$RECORDER" --platform threads --lane threads-pwa-engage 2>>"$LOG" || true
+fi
+
 # fallback: PWA unreachable (no window — PC off/asleep) → phone lane
 if [ "$rc" = "2" ] && [ "${THREADS_PWA_NO_FALLBACK:-0}" != "1" ] \
    && [ "${THREADS_PWA_DRY:-0}" != "1" ]; then
