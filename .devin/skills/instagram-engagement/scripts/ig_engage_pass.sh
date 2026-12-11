@@ -11,7 +11,13 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PY="${PYTHON:-$HOME/.venv-igreset/bin/python}"
+if [ -n "${PYTHON:-}" ]; then
+  PY="$PYTHON"
+elif [ -x "$HOME/.venv-igreset/bin/python" ]; then
+  PY="$HOME/.venv-igreset/bin/python"
+else
+  PY="python3"
+fi
 REPO="$(cd "$HERE/../../../.." && pwd)"
 LOG="${IG_ENGAGE_LOG:-$HOME/logs/ig-engage.log}"
 LOCK="/tmp/ig-engage-pass.lock"
