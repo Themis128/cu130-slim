@@ -1126,6 +1126,34 @@ WORKFORCE = [
         ],
     ),
     Worker(
+        "social-community-moderation",
+        "app.worker.tasks.social_community.moderate_social_community",
+        "default",
+        7200,
+        goal="Answer comments on our own IG/FB posts and keep spam out",
+        guardrails=(
+            "never reply twice — analytics_events dedup on comment id",
+            "never reply to our own comments — account-author exclusion",
+            "spam hide is opt-in (IG_COMMENT_HIDE / FB_COMMENT_HIDE); default is alert-only",
+            "every reply draft passes serena_review + preflight grounding before posting",
+        ),
+        autonomy="review",
+        fallback="API failure → comment stays unprocessed once (dedup not written); next sweep retries",
+        demand_driven=True,
+        evidence=[
+            ("latest ig community comment", "SELECT max(occurred_at) FROM analytics_events WHERE event_type='ig_community_comment'"),
+            ("latest fb community comment", "SELECT max(occurred_at) FROM analytics_events WHERE event_type='fb_community_comment'"),
+        ],
+        escalations=[
+            (
+                "community replies stuck >2d",
+                "SELECT count(*) FROM engagement_actions WHERE status='pending_human_gate'"
+                " AND meta_data->>'source'='community_reply' AND created_at < now() - interval '2 days'",
+                "seeded reply drafts should clear the serena_review/dispatch gate — check DMR health",
+            )
+        ],
+    ),
+    Worker(
         "engagement-ingest-keywords",
         "app.worker.tasks.engagement.engagement_ingest",
         "default",
