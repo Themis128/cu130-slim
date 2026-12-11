@@ -204,6 +204,33 @@ def nearest_author(w, like_rect):
 
 
 def own_profile_present(w):
+    """True only when the nav-rail Profile link belongs to @cloudless.gr.
+
+    The feed itself is not a reliable identity oracle — a logged-in deck can
+    legitimately contain zero own posts. Chrome UIA exposes the anchor href in
+    LegacyIAccessible.Value even though the visible label is just "Profile".
+    """
+    nav_seen = False
+    for c in all_controls(w):
+        try:
+            if (c.Name or "").strip().lower() != "profile":
+                continue
+            if c.ControlTypeName != "HyperlinkControl":
+                continue
+            nav_seen = True
+            try:
+                href = (c.GetLegacyIAccessiblePattern().Value or "").lower()
+            except Exception:
+                href = ""
+            if href:
+                return "threads.com/@cloudless.gr" in href \
+                    or "threads.net/@cloudless.gr" in href
+        except Exception:
+            continue
+    if nav_seen:
+        return False
+    # Older/simplified UIA surfaces may not expose the nav href at all.
+    # Fall back to any visible own-account marker rather than refusing blind.
     for c in all_controls(w):
         try:
             if "cloudless.gr" in (c.Name or "").lower():

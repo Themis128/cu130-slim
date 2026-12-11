@@ -11,7 +11,13 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PY="${PYTHON:-$HOME/.venv-igreset/bin/python}"
+if [ -n "${PYTHON:-}" ]; then
+  PY="$PYTHON"
+elif [ -x "$HOME/.venv-igreset/bin/python" ]; then
+  PY="$HOME/.venv-igreset/bin/python"
+else
+  PY="python3"
+fi
 REPO="$(cd "$HERE/../../../.." && pwd)"
 LOG="${THREADS_ENGAGE_LOG:-$HOME/logs/threads-engage.log}"
 LOCK="/tmp/threads-engage-pass.lock"

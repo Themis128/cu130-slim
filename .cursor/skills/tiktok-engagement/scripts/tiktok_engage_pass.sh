@@ -10,7 +10,13 @@
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PY="${PYTHON:-$HOME/.venv-igreset/bin/python}"
+if [ -n "${PYTHON:-}" ]; then
+  PY="$PYTHON"
+elif [ -x "$HOME/.venv-igreset/bin/python" ]; then
+  PY="$HOME/.venv-igreset/bin/python"
+else
+  PY="python3"
+fi
 LOG="${TIKTOK_ENGAGE_LOG:-$HOME/logs/tiktok-engage.log}"
 LOCK="/tmp/tiktok-engage-pass.lock"
 mkdir -p "$(dirname "$LOG")"
