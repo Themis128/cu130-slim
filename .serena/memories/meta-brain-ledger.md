@@ -334,7 +334,7 @@ last_reported: -
 source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
 ntfy open cluster: [critical] cloudless [ops-agent/critical] docker-engine-guard: proxy-dead: bare `docker in (x1)
 topics=cloudless-alerts prio=5 window 12-11 19:42..12-11 19:42 sample: [ops-agent/critical] docker-engine-guard: proxy-dead: bare `docker info` unreachable — check dd-user-distro-proxy.service
-src=telegram-channel kind=infra_alert 
+src=telegram-channel kind=infra_alert
 first_seen: 2026-12-11T23:26:58Z
 last_reported: -
 
@@ -402,5 +402,64 @@ source: notify-ingest | surface: incidents | lane: manual-triage
 ops-agent escalated: Meta App Review watch: probe failed (cdp_down ) — CDP relay down?
 [2026-12-11 23:26] telegram-channel/infra_alert on watch sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
 first_seen: 2026-12-11T23:28:49Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-re-auth-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: meta-oauth-ops + meta-account-lock-ops
+ops-agent escalated: :warning: Instagram re-auth attempt failed (rc=4): NFIG_ID lane
+[2026-12-11 22:50] telegram-channel/infra_alert on re-auth sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: human gate (2FA/CAPTCHA/login-approval) — see logs/instagram_reauth
+first_seen: 2026-12-11T23:30:34Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-master-deploy-watch-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: :warning: master-deploy-watch: e92f238dc14d3f8154fa73f41bc9bc0cf1ae9f20 deployed but healt
+[2026-12-11 22:32] telegram-channel/infra_alert on master-deploy-watch sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-11T23:30:34Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-pi-host-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: [ops] cloudless
+[2026-12-11 22:32] telegram-channel/infra_alert on pi-host sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-11T23:30:34Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-cu130-slim-1211 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: Re: [Themis128/cu130-slim] chore(wsl): sync serena memories + backend_dead_heal from offic
+[2026-12-11 21:54] telegram-channel/infra_alert on cu130-slim sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-11T23:30:34Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-docke-1211 — state: actionable
+source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
+ntfy open cluster: [critical] cloudless [ops-agent/critical] docker-engine-guard: proxy-dead: bare `docker in (x2)
+topics=cloudless-alerts prio=5 window 12-11 19:42..12-12 01:28 sample: [ops-agent/critical] docker-engine-guard: proxy-dead: bare `docker info` unreachable — check dd-user-distro-proxy.service
+src=telegram-channel kind=infra_alert
+first_seen: 2026-12-11T23:30:34Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-ops-c-1211 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [critical] cloudless [ops-agent/critical] [ops] cloudless reauth-watch: 1 dead account row (x1)
+topics=cloudless-alerts prio=5 window 12-11 14:16..12-11 14:16 sample: [ops-agent/critical] [ops] cloudless
+reauth-watch: 1 dead account row(s) need attention
+• instagram @cloudless.gr(revoked) → https://www.facebook.com/dialog/oau
+first_seen: 2026-12-11T23:30:34Z
+last_reported: -
+
+### notify-ntfy-nextcloud-wedge-restart-failed-app-route-pr-1211 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: Nextcloud wedge restart FAILED app-route probe failing (HTTP timeout) x2. docker restart r (x1)
+topics=nextcloud-ops prio=5 window 12-11 19:51..12-11 19:51 sample: app-route probe failing (HTTP timeout) x2. docker restart rc=124: timeout
+first_seen: 2026-12-11T23:30:34Z
+last_reported: -
+
+### notify-ntfy-host-guard-ram-low-caches-dropped-available-1211 — state: actionable
+source: notify-ingest | surface: ntfy | lane: host-gates-ops
+ntfy open cluster: Host Guard - RAM low - caches dropped Available <n> < <n> - guest drop_caches applied (x22)
+topics=devoptimizer-alerts prio=4 window 12-11 14:31..12-12 01:16 sample: Available 2318 MB < 2500 - guest drop_caches applied
+first_seen: 2026-12-11T23:30:34Z
 last_reported: -
 
