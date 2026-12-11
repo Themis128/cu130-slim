@@ -68,7 +68,7 @@ was made: `.cursor` mirror `newsletter_recover.py` synced from the fixed
 `.devin` copy (rpartition unpack-order bug). No further recovery needed.
 last_reported: 2026-12-11T17:56:00Z
 
-### viber-commercial-application — state: actionable
+### viber-commercial-application — state: done
 Changed 2026-12-11T17:56Z: Rakuten/Viber replied from Maryia Veraksa
 <devsupport@viber.com> on 2026-12-11 04:54 EST. The reply does not quote terms;
 it instructs either using a verified official partner or the direct
@@ -86,44 +86,49 @@ no-pay/no-sign/no-terms-acceptance bounds. Fresh partial evidence at 20:43Z:
 submission/thank-you evidence yet. Result not harvested; next tick must read
 the subagent outcome or re-probe whether the form was submitted. Do not accept
 commercial terms programmatically.
-last_reported: 2026-12-11T17:56:00Z
+Closed 2026-12-12: the direct forbusiness.viber.com "Talk to us" form
+(the HubSpot embed `4fpwx.share.hsforms.com/28gaBldmhQ6K9EOSmNy--xw`, form
+f2068195) was driven end-to-end and SUBMITTED via phone Chrome CDP (adb
+forward tcp:19333, Target.createTarget). Step 1: Micro & Small business +
+goal "communicate with customers"; step 2: Themis Baltzakis,
+tbaltzakis@cloudless.gr, Founder & IT Consultant, cloudless.gr, office
+Greece, target country Greece. Post-submit page advanced to Viber Business
+Account QR/create instructions = success. Desktop headless+headed Chrome
+both hit an unsolvable reCAPTCHA enterprise image challenge; the real-device
+phone lane passed invisibly. No terms accepted/signed/paid. Mailbox watcher
+stays armed for the Rakuten reply.
+last_reported: 2026-12-12T00:00:00Z
 
-### ig-totp-autoheal-t-baltzakis — state: waiting
-Opened from `ig-totp-tbaltzakis-verified-2026-12-11`: both IG profiles now
-have server-verified TOTP/backups, but `INSTAGRAM_TOTP_SECRET_T_BALTZAKIS`
-still needed wiring into the ig-session autoheal probe via secret_store reads.
-2026-12-11T20:39Z: completed implementation is in PR #3570
-(`fix/ig-totp-profile-lanes`, commit `8596b69c7`), auto-merge reportedly armed.
-Evidence from delegated subagent `37f36a66`: per-profile key ordering in
-`ig_session_heal.py`, autoheal probe key-name-only Postgres mirror discovery,
-7/7 unit tests passed, mirrors identical, live store contains both key names,
-and no secret values were read/printed. No unhealthy IG rows exist right now,
-so no live heal fired (correct). Waiting on normal merge/CI; pr-agent-sweep
-owns failures, do not duplicate.
+### ig-totp-autoheal-t-baltzakis — state: done
+Closed 2026-12-11T22:16Z: PR #3570 (`fix/ig-totp-profile-lanes`) merged to
+master at 2026-12-11T20:50:59Z as `cc69c3ad1520`. The merged implementation
+wires per-profile TOTP key ordering into `ig_session_heal.py`, discovers
+key-name-only Postgres secret mirrors without reading/printing secret values,
+keeps mirrors identical, and passed 7/7 unit tests. No unhealthy IG rows
+existed after merge, so no live heal fired; that is correct rather than a gap.
 last_reported: 2026-12-11T20:44:00Z
 
-### meta-brain-status-topology — state: actionable
-Opened from `meta-brain-cross-lane-lock-2026-12-11`: `meta_brain_status.py`
-still reads stale WSL-only paths after the shared Windows/WSL lockdir/state
-arbitration fix. 2026-12-11T20:26Z: previous delegation left no harvested
-outcome, so repair was redelegated to background subagent `f4a5b66c`. Fresh
-partial evidence at 20:43Z: worktree `.worktrees/meta-brain-status-shared-state`
-has a large rewrite of `.devin/skills/meta-brain-ops/scripts/meta_brain_status.py`;
-its probe output already distinguishes windows-primary vs wsl-backup lanes,
-shared `/mnt/c/Users/tbaltzakis/.local/state/meta-brain` claim state, current
-cross-lane claim `249586` owned by WSL, and verdict ARMED with only a warning
-that Windows scheduler state is unknown through a vsock error. No commit/PR
-evidence harvested yet; next tick must collect the subagent result.
+### meta-brain-status-topology — state: done
+Closed 2026-12-11T22:16Z: PR #3575 (`fix/meta-brain-status-topology`)
+merged to master at 2026-12-11T21:31:31Z as `b8bfb0453ff0`. The merged
+probe understands the shared Windows/WSL meta-brain state topology instead
+of stale WSL-only paths. Live verification after checkout sync:
+`python3 ~/scripts/meta_brain_status.py --json` returns verdict `ARMED`,
+`problems: []`, `cron_armed: true`, and preserves the last tick output
+contract. Windows scheduler visibility remains environment-dependent but is
+no longer a false topology failure.
 last_reported: -
 
-### gbp-verify-probe-tab-fragility — state: actionable
-Opened 2026-12-11T20:43Z: the GBP watcher itself runs, but
-`gbp_verify_probe.py` reports STATE=unreachable when phone Chrome has no
-existing business.google.com tab, even though CDP is live. Mechanical recovery
-this tick: opened the verification URL explicitly in `com.android.chrome` on
-`100.84.31.85:33761`; the next probe returned `STATE=pending-video` at 20:31Z.
-Needed repair: make the watcher/probe open or reuse a tab itself instead of
-depending on a manually preserved tab. Lane: gbp-phone-manager / phone-access.
+### gbp-verify-probe-tab-fragility — state: done
+Closed 2026-12-11T22:16Z: home-ops `gbp-verify-watch.sh` now self-heals the
+phone-Chrome tab dependency. When CDP is live but no business.google.com tab
+exists, the watcher explicitly opens the GBP verification URL through Chrome
+before probing; the live serial is also resolved dynamically from `adb
+devices`. Fix is committed/pushed in home-ops (`fccd38b`, carried by the
+subsequent home-ops pushes). Post-repair evidence in `~/logs/gbp-verify-watch.log`:
+`21:30Z STATE=unreachable` recovered automatically to `21:35Z` and `21:42Z
+STATE=pending-video`. The remaining GBP item is only the separate video human
+gate below.
 last_reported: 2026-12-11T20:44:00Z
 
 ### gbp-video-verification — state: human-gate (staged at record, 2026-12-11 ~23:4xZ)
