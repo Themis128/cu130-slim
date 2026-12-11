@@ -170,9 +170,15 @@ def cmd_reply():
     M = imaplib.IMAP4_SSL(host)
     M.login(user, pw)
     M.select("INBOX")
-    typ, data = M.search(None, '(SINCE "01-Dec-2026")')
+    nums = []
+    for crit in ('FROM "viber"', 'FROM "rakuten"',
+                 'SUBJECT "viber"', 'SUBJECT "rakuten"'):
+        typ, data = M.search(None, '(SINCE "01-Dec-2026" %s)' % crit)
+        if typ == "OK":
+            nums.extend((data[0] or b"").split())
+    nums = sorted(set(nums), key=lambda x: int(x))
     found = []
-    for num in (data[0] or b"").split()[-80:]:
+    for num in nums[-80:]:
         typ, msg = M.fetch(num, "(BODY.PEEK[])")
         if not msg or not msg[0]:
             continue
