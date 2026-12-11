@@ -101,6 +101,7 @@ celery_app = Celery(
         "app.worker.tasks.datalake_export",
         "app.worker.tasks.datalake_insights",
         "app.worker.tasks.devapps_sync",
+        "app.worker.tasks.trend_ingest",
         "app.worker.tasks.swetrix_sync",
         "app.worker.tasks.clarity_sync",
         "app.worker.tasks.devapp_channel_actions",
@@ -440,6 +441,7 @@ celery_app.conf.update(
         "app.worker.tasks.skool_watch.watch_skool_vec": {"queue": "default"},
         "app.worker.tasks.datalake_export.export_datalake": {"queue": "default"},
         "app.worker.tasks.datalake_insights.datalake_insights_sweep": {"queue": "default"},
+        "app.worker.tasks.trend_ingest.ingest_trends": {"queue": "default"},
         "app.worker.tasks.devapp_channel_actions.run_channel_actions": {"queue": "default"},
         "app.worker.tasks.company_brain.write_company_brain_journal": {"queue": "default"},
         "app.worker.tasks.slack_ops_journal.slack_ops_journal_task": {"queue": "default"},
@@ -852,6 +854,17 @@ celery_app.conf.update(
                 hour=settings.COMPANY_BRAIN_HOUR,
                 minute=settings.COMPANY_BRAIN_MINUTE,
             ),
+        },
+        # Trend ingest — persist Google/TikTok market signals before the
+        # central brain reads them. The task upserts by
+        # (source, query, geo, period_key), so manual/meta-brain requeues are
+        # idempotent. 05:50 Athens leaves a 40min fetch+persist margin.
+        "trend-ingest-daily": {
+            "task": "app.worker.tasks.trend_ingest.ingest_trends",
+            "schedule": crontab(hour=5, minute=50),
+            # A stale morning run is worse than none: the next day supersedes
+            # it and the meta-brain can requeue a fresh one inside 3h.
+            "options": {"expires": 3 * 3600},
         },
         # Central brain — daily snapshot → decide → journal → dispatch.
         # 06:30 Athens, before the monetization report so its scheduled
