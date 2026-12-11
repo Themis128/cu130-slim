@@ -22,3 +22,12 @@ while the sidecar session is alive.
 
 Caution: the file contains live session cookies — never cat it into logs/chat
 and delete any temp copies after use.
+
+## Durable lane armed
+
+`~/scripts/tiktok-cookie-sync.py` (WSL host tier) — daily 04:42 cron under
+`flock /tmp/tiktok-cookie-sync.lock`, log `~/logs/tiktok-cookie-sync.log`,
+TG #ops alert on logged-out sidecar or failed UPDATE. Idempotent
+change-detection upsert; no QR needed while the sidecar session lives.
+Not yet registered in ops_watchers — add when the repo-durable copy lands
+(candidate home: `.devin/skills/tiktok-console-ops/scripts/`).
