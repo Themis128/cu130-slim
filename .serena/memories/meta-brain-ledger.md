@@ -6,7 +6,7 @@ skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
 last_tick: 2026-12-11T22:45:00Z
-tick_note: verified PR #3591 merged and the core stack healthy; waiting watchers alive (Viber HITS:2 including the thank-you mail, LinkedIn no transitions, Meta replies clean); sent the P2 digest for the GBP recording and cloudlessgr passkey human gates; repaired the silently dead meta_review_status verdict watcher and verified baseline in_review; app-review truth probe completed with no action needed, postiz-retirement audit still in flight at writeback.
+tick_note: verified PR #3591 merged and the core stack healthy; waiting watchers alive (Viber HITS:2 including the thank-you mail, LinkedIn no transitions, Meta replies clean); sent the P2 digest for the GBP recording and cloudlessgr passkey human gates; repaired the silently dead meta_review_status verdict watcher and verified baseline in_review; app-review truth probe completed with no action needed, postiz audit harvested: zero live breakage, OAuth redirect already fixed, n8n-sandbox Access not orphaned.
 
 ## Items
 
@@ -234,15 +234,22 @@ meta publish queue tasks are firing every 30s. `meta-infra-retry` remains a
 daily 10:00 UTC lane; verify only if tomorrow's run also leaves no trace.
 last_reported: -
 
-### postiz-retirement-fallout — state: actionable
-Loose end from the 2026-12-11 estate sweep: postiz.cloudless.gr was retired,
-but references remain in `exchange-linkedin-oauth-code.yml`, skills/postiz*,
-infrastructure/postiz/**, and n8n workflow JSONs; LinkedIn OAuth redirect may
-break if any reference is live. Audit delegated to background subagent
-`8d3b237e` at 22:30Z, still in flight at writeback. Scope is read-only:
-classify live breakage vs harmless historical config, identify the minimal
-redirect repair, and assess whether n8n-sandbox Access app fc344551 is orphan.
-No deletion or DNS/Access mutation is approved from this item.
+### postiz-retirement-fallout — state: done
+Closed 2026-12-12 by delegated read-only audit. The estate-pr-sweep loose end
+was stale: `exchange-linkedin-oauth-code.yml` in Themis128/cloudless.gr was
+already repaired by PR #2620 (merged 2026-12-11T22:24Z) to use loopback
+`http://127.0.0.1:8765/callback`; the remaining postiz mention there is a
+historical comment. postiz.cloudless.gr is fully decommissioned — no DNS
+record, absent from all tunnel ingress lists, curl dead. Remaining repo refs
+are dead config/docs/comments or the unrelated live `/admin/postiz` feature
+name in cu130-slim; zero live breakage found. n8n-sandbox Access app is NOT
+orphaned: n8n-sandbox.cloudless.gr still routes through the healthy
+social-cloudless tunnel to `n8n-sandbox:8081` and HTTPS redirects to Cloudflare
+Access. Deleting it would expose a live internal service; the only open
+hardening question is whether that public hostname needs to exist at all, and
+no deletion was approved or performed. Residual portal-side note: a future
+LinkedIn re-auth operator may still need the loopback redirect registered on
+the specific LinkedIn app once; legacy postiz callback entries are inert.
 last_reported: -
 
 ### x-totp-chain — state: done
