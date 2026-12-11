@@ -580,6 +580,11 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     restart: unless-stopped
+    # Checkpoint write phases measure 50-75s on this host (slow fsbridge IO).
+    # The 10s default stop timeout SIGKILLed postgres mid-checkpoint on every
+    # engine/host restart wave -> torn WAL tail ("invalid record length ... got 0")
+    # on 2026-12-11 twice in 47min. 150s covers worst-case fast-shutdown checkpoint.
+    stop_grace_period: 150s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
@@ -879,6 +884,9 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks: [cu130-db, default]
+    # Same torn-WAL class as social-postgres (metabase corruption 2026-12-10):
+    # fast shutdown + final checkpoint must be allowed to finish.
+    stop_grace_period: 150s
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
