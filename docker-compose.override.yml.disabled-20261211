@@ -1,0 +1,94 @@
+# Local-only compose overrides (gitignored).
+# Infisical SMTP: postfix on omv-ha presents a cert for mail.cloudless.gr,
+# not the LAN IP, and Node's c-ares resolver bypasses /etc/hosts — so the
+# hostname trick can't work. Keep the IP and disable only cert
+# verification for this trusted LAN hop (SMTP_TLS_REJECT_UNAUTHORIZED is
+# a supported Infisical env).
+#
+# fsbridge workaround (2026-11-15, flap #5): \wsl.localhost bind mounts
+# materialize empty while dd-user-distro-proxy is wedged. `volumes:
+# !override` REPLACES each service's whole mount list so the dead hashed
+# binds from docker-compose.yml are dropped entirely (plain list merge
+# would keep them). Named volumes were seeded via /mnt/c copies; stack-
+# watchers docker CLI binaries likewise. Remove this whole block after
+# wsl --shutdown heal.
+x-li-flag-env: &li-flag-env
+  - LINKEDIN_SIDECAR_ENABLED=${LINKEDIN_SIDECAR_ENABLED:-1}
+
+services:
+  social-api:
+    environment:
+      - LINKEDIN_SIDECAR_ENABLED=${LINKEDIN_SIDECAR_ENABLED:-1}
+    # 2026-11-26: cold boot runs alembic + seed + 4 uvicorn workers + DMR
+    # warmup (~8min) — /health refuses connections the whole time, so the
+    # 30s start_period expired minutes before bind and autoheal killed the
+    # container in a SIGTERM loop. 10min covers worst-case cold start.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'python -c "import urllib.request; urllib.request.urlopen(''http://localhost:8000/health'')" || exit 1'
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 600s
+  cloudflared:
+    entrypoint: ["/bin/sh", "/cfg/entrypoint.sh"]
+    volumes: !override
+      - tunnel_url:/run/tunnel
+      - cf-entrypoint:/cfg:ro
+  api-gateway:
+    volumes: !override
+      - agw-conf:/etc/nginx/conf.d:ro
+      - agw-upstream:/etc/nginx/upstream:ro
+  social-metrics:
+    volumes: !override
+      - metrics-conf:/etc/nginx/conf.d:ro
+  n8n-metrics:
+    volumes: !override
+      - n8n-conf:/etc/nginx/conf.d:ro
+  promtail:
+    volumes: !override
+      - promtail-cfg:/etc/promtail:ro
+      - promtail-data-vol:/var/lib/promtail
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+  stack-watchers:
+    # Repo mirror + docker CLI binaries on the Windows side (C:\ paths
+    # bypass the poisoned \\wsl.localhost fsbridge). Interim until
+    # wsl --shutdown heal; then revert to .:/app:ro + cli-tools binds.
+    volumes: !override
+      - /mnt/c/Users/tbaltzakis/cu130-slim:/app:ro
+      - /run/docker.sock:/var/run/docker.sock
+      - /mnt/c/Users/tbaltzakis/cu130-slim/.docker-bin/docker:/usr/bin/docker:ro
+      - /mnt/c/Users/tbaltzakis/cu130-slim/.docker-bin/cli-plugins:/root/.docker/cli-plugins:ro
+  social-worker-default:
+    environment: *li-flag-env
+  social-worker-publishing:
+    environment: *li-flag-env
+  social-worker-meta:
+    environment: *li-flag-env
+  social-worker-messenger:
+    environment: *li-flag-env
+  social-worker-media:
+    environment: *li-flag-env
+  social-worker-media-fast:
+    environment: *li-flag-env
+  social-worker-reports:
+    environment: *li-flag-env
+  celery-beat:
+    environment: *li-flag-env
+
+volumes:
+  cf-entrypoint:
+    external: true
+  agw-conf:
+    external: true
+  agw-upstream:
+    external: true
+  metrics-conf:
+    external: true
+  n8n-conf:
+    external: true
+  promtail-cfg:
+    external: true
+  promtail-data-vol:
+    external: true
