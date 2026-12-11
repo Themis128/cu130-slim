@@ -11,12 +11,13 @@
 # schtasks lane are BOTH armed as mutual backup (WSL egress blackholes heal
 # and recur). They must never run two brains at once — lock+state live on
 # the SHARED Windows filesystem (/mnt/c == C:\) inside a mkdir-atomic
-# lockdir, the only primitive coherent across drvfs + NTFS. Whichever lane
-# fires first owns the tick; the other skips.
+# per-slot claim dir, the only primitive coherent across drvfs + NTFS.
+# Whichever lane fires first owns the slot; the other skips. The claim
+# intentionally persists for the whole 2h slot even after a fast IDLE tick,
+# so the backup lane never reruns the same tick two minutes later.
 set -u
 export PATH="/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin:$PATH"
 STATE="/mnt/c/Users/tbaltzakis/.local/state/meta-brain"
-LOCKDIR="$STATE/tick.lockdir"
 LOG="$STATE/meta-brain-tick.log"
 mkdir -p "$HOME/logs"
 
@@ -29,25 +30,29 @@ exec >>"$LOG" 2>&1
 
 echo "$(date -u +%FT%TZ) --- tick start (wsl lane) ---"
 
-# mkdir-atomic lock: exactly one brain across BOTH lanes. Stale after 2h.
-if mkdir "$LOCKDIR" 2>/dev/null; then
-  echo "$$ $(date +%s) wsl" >"$LOCKDIR/pid" 2>/dev/null || true
-else
-  age=99999
-  [ -d "$LOCKDIR" ] && age=$(( $(date +%s) - $(stat -c %Y "$LOCKDIR" 2>/dev/null || echo 0) ))
-  if [ "$age" -lt 7200 ]; then
-    echo "$(date -u +%FT%TZ) another tick active (either lane) — skip"
-    exit 0
-  fi
-  rm -rf "$LOCKDIR"
-  if mkdir "$LOCKDIR" 2>/dev/null; then
-    echo "$$ $(date +%s) wsl-stale-reclaim" >"$LOCKDIR/pid" 2>/dev/null || true
-  else
-    echo "$(date -u +%FT%TZ) lock race lost — skip"
-    exit 0
-  fi
+# --- cross-lane slot claim ---------------------------------------------------
+# One brain per 2h UTC slot across BOTH schedulers. mkdir is the atomic
+# cross-platform lock primitive on the shared state dir.
+slot=$(( $(date -u +%s) / 7200 ))
+CLAIM="$STATE/cross-lane-claim-$slot"
+if ! mkdir "$CLAIM" 2>/dev/null; then
+  echo "$(date -u +%FT%TZ) cross-lane claim exists for slot $slot — skip"
+  exit 0
 fi
-trap 'rm -rf "$LOCKDIR"' EXIT
+echo "$$ $(date +%s) wsl" >"$CLAIM/owner" 2>/dev/null || true
+# prune claims from previous slots opportunistically
+for old in "$STATE"/cross-lane-claim-*; do
+  [ -d "$old" ] || continue
+  case "$old" in *"cross-lane-claim-$slot") continue ;; esac
+  rm -rf "$old" 2>/dev/null || true
+done
+
+# The claim persists once a brain was actually SPAWNED (KEEP_CLAIM=1), so the
+# backup lane cannot rerun the slot. Lane-local pre-spawn aborts release it —
+# a dead lane must not block the healthy backup lane.
+KEEP_CLAIM=0
+release_claim() { [ "$KEEP_CLAIM" = 0 ] && rm -rf "$CLAIM" 2>/dev/null || true; }
+trap release_claim EXIT
 
 # --- quota circuit breaker ---------------------------------------------------
 # If a recent tick hit out_of_quota, back off for 12h (file mtime is the
@@ -98,11 +103,13 @@ cd "$HOME/cu130-slim" || exit 1
 # unreachable the tick dies at arg parsing; treat rc=1 + "Unknown model"
 # as a network symptom, not a bad name.
 model="${META_BRAIN_MODEL:-swe-2-1-medium}"
-echo "$(date -u +%FT%TZ) spawning meta-brain tick via $DEVIN_BIN (model $model)"
+permission_mode="${META_BRAIN_PERMISSION_MODE:-dangerous}"
+echo "$(date -u +%FT%TZ) spawning meta-brain tick via $DEVIN_BIN (model $model, permission $permission_mode)"
 out="$STATE/last-tick-out.txt"
-timeout 1500 "$DEVIN_BIN" --print "$(cat "$PROMPT_FILE")" \
+KEEP_CLAIM=1
+timeout 1500 "$DEVIN_BIN" --print --prompt-file "$PROMPT_FILE" \
   --model "$model" \
-  --permission-mode dangerous \
+  --permission-mode "$permission_mode" \
   --respect-workspace-trust false >"$out" 2>&1
 rc=$?
 echo "$(date -u +%FT%TZ) tick done rc=$rc"

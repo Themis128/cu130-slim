@@ -19,12 +19,14 @@ Spawn design (2026-12-11 rewrite — fixes three verified failure modes):
 CROSS-LANE COHERENCE (2026-12-11): the WSL cron lane and this Windows
 schtasks lane are BOTH armed as mutual backup (WSL egress blackholes heal
 and recur). Lock + state + log live on the SHARED Windows filesystem inside
-a mkdir-atomic lockdir — the only primitive coherent across drvfs + NTFS.
-Whichever lane fires first owns the tick; the other skips. Never two brains
-at once, across BOTH lanes.
+a mkdir-atomic per-slot claim dir — the only primitive coherent across
+drvfs + NTFS. Whichever lane fires first owns the slot; the other skips.
+The claim intentionally persists for the whole 2h slot even after a fast
+IDLE tick, so the backup lane never reruns the same tick minutes later.
+Never two brains at once, across BOTH lanes.
 
-Guards: mkdir-atomic lock, positive-auth evidence, quota circuit breaker,
-timeout, TG on hard failure.
+Guards: per-slot mkdir-atomic claim, positive-auth evidence, quota circuit
+breaker, timeout, TG on hard failure.
 """
 import os
 import re
@@ -38,11 +40,11 @@ HOME = Path(os.path.expanduser("~"))
 STATE = HOME / ".local" / "state" / "meta-brain"
 STATE.mkdir(parents=True, exist_ok=True)
 LOG = STATE / "meta-brain-tick.log"
-LOCKDIR = STATE / "tick.lockdir"
 BACKOFF = STATE / "quota-backoff"
 OUT = STATE / "last-tick-out.txt"
 TIMEOUT_S = 1500
 MODEL = os.environ.get("META_BRAIN_MODEL", "swe-2-1-medium")
+PERMISSION_MODE = os.environ.get("META_BRAIN_PERMISSION_MODE", "dangerous")
 
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -93,56 +95,48 @@ def tree_kill(pid):
         pass
 
 
-def acquire_lock() -> bool:
-    """mkdir-atomic lock shared with the WSL cron lane (same dir via /mnt/c).
+def claim_slot() -> tuple[Path | None, int]:
+    """Claim this 2h UTC slot across both schedulers.
 
-    Exactly one brain across BOTH lanes. Stale after 2h. Ownership marker
-    inside the lockdir so a dying tick's finally can never release a newer
-    tick's lock (verified race 2026-12-11).
+    One brain per slot estate-wide: the Windows-hosted state dir is visible
+    to both lanes, so an atomic mkdir there is the cross-platform mutex.
+    The claim intentionally persists for the whole slot even after a fast
+    IDLE tick — otherwise the backup lane firing a few minutes later would
+    rerun the same tick and burn duplicate quota. Claims from previous
+    slots are pruned opportunistically.
     """
+    slot = int(time.time() // 7200)
+    claim = STATE / f"cross-lane-claim-{slot}"
     try:
-        os.mkdir(LOCKDIR)
-        try:
-            (LOCKDIR / "pid").write_text(f"{os.getpid()} {int(time.time())} win")
-        except OSError:
-            pass
-        return True
+        claim.mkdir()
     except FileExistsError:
-        pass
+        return None, slot
     try:
-        stale = (time.time() - LOCKDIR.stat().st_mtime) >= 7200
-    except OSError:
-        stale = False
-    if not stale:
-        return False
-    shutil.rmtree(LOCKDIR, ignore_errors=True)
-    try:
-        os.mkdir(LOCKDIR)
-        try:
-            (LOCKDIR / "pid").write_text(f"{os.getpid()} {int(time.time())} win-stale-reclaim")
-        except OSError:
-            pass
-        return True
-    except OSError:
-        return False
-
-
-def release_lock() -> None:
-    try:
-        marker = (LOCKDIR / "pid").read_text().split()
-        if marker and marker[0] == str(os.getpid()):
-            shutil.rmtree(LOCKDIR, ignore_errors=True)
+        (claim / "owner").write_text(
+            f"lane=windows\npid={os.getpid()}\ntime={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n",
+            encoding="utf-8",
+        )
     except OSError:
         pass
+    for old in STATE.glob("cross-lane-claim-*"):
+        if old == claim or not old.is_dir():
+            continue
+        shutil.rmtree(old, ignore_errors=True)
+    return claim, slot
 
 
 def main():
     log("--- tick start (windows lane) ---")
 
-    if not acquire_lock():
-        log("another tick active (either lane) — skip")
+    claim, slot = claim_slot()
+    if claim is None:
+        log(f"cross-lane claim exists for slot {slot} — skip")
         return 0
 
+    # The claim persists once a brain was actually SPAWNED (keep_claim), so
+    # the backup lane cannot rerun the slot. Lane-local pre-spawn aborts
+    # release it — a dead lane must not block the healthy backup lane.
+    keep_claim = False
     try:
         # quota circuit breaker: 12h
         if BACKOFF.exists():
@@ -176,16 +170,17 @@ def main():
             return 1
 
         lane = "node-direct" if NODE.exists() and DEVIN_JS.exists() else "devin.cmd-fallback"
-        log(f"spawning meta-brain tick [{lane}] (model {MODEL})")
+        log(f"spawning meta-brain tick [{lane}] (model {MODEL}, permission {PERMISSION_MODE})")
         env = dict(os.environ)
         env["DEVIN_MODEL"] = MODEL
         rc = 1
         try:
             with open(OUT, "w", encoding="utf-8", errors="replace") as outfh:
+                keep_claim = True
                 proc = subprocess.Popen(
                     devin_argv("--print", "--prompt-file", str(prompt_file),
                                "--model", MODEL,
-                               "--permission-mode", "dangerous",
+                               "--permission-mode", PERMISSION_MODE,
                                "--respect-workspace-trust", "false"),
                     stdout=outfh, stderr=subprocess.STDOUT,
                     cwd=str(WORKDIR), env=env, creationflags=SPAWN_FLAGS,
@@ -228,7 +223,8 @@ def main():
             log("WARN: tick completed but emitted no TICK-STATUS — prompt contract broken?")
         return 0
     finally:
-        release_lock()
+        if not keep_claim:
+            shutil.rmtree(claim, ignore_errors=True)
 
 
 if __name__ == "__main__":
