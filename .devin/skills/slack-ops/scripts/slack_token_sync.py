@@ -32,6 +32,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
+from docker_container import resolve_container  # noqa: E402
+
 TOKEN_DIR = Path(
     os.environ.get("SLACK_TOKEN_DIR", str(Path.home() / ".mcp-auth" / "mcp-remote-v1"))
 )
@@ -239,7 +242,8 @@ def _n8n_busy_via_db() -> int | None:
     recreate (seen 2026-11-24)."""
     try:
         r = subprocess.run(
-            ["docker", "exec", "-i", "social-postgres", "psql", "-U", "social_user",
+            ["docker", "exec", "-i", resolve_container("social-postgres") or "social-postgres",
+             "psql", "-U", "social_user",
              "-d", "n8n", "-tAc",
              "select count(*) from execution_entity "
              "where status in ('running','new','waiting')"],
@@ -284,7 +288,8 @@ def _n8n_container_running() -> bool | None:
     """docker inspect truth for the n8n container; None when unreadable."""
     try:
         r = subprocess.run(
-            ["docker", "inspect", "n8n", "--format", "{{.State.Running}}"],
+            ["docker", "inspect", resolve_container("n8n") or "n8n",
+             "--format", "{{.State.Running}}"],
             check=False,
             timeout=15,
             capture_output=True,

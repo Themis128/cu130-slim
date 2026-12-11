@@ -42,6 +42,10 @@ import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
+from docker_container import resolve_container  # noqa: E402
 
 DOCKER = shutil.which("docker.exe") or "docker"
 REPO = os.path.expanduser("~/cu130-slim")
@@ -207,7 +211,8 @@ def _lock_free():
 
 
 def _container_env(name, key):
-    r = _d("exec", name, "printenv", key, timeout=15)
+    live = resolve_container(name) or name
+    r = _d("exec", live, "printenv", key, timeout=15)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
