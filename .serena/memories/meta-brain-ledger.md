@@ -260,3 +260,26 @@ last_reported: -
 ### telegram-archive — state: done
 TG_API session live, hourly cron sync verified (closed 2026-12-10).
 last_reported: -
+
+### reporting-estate-orchestration — state: actionable (standing)
+Owner directive 2026-12-12: the meta-brain OWNS reporting orchestration —
+every tick verifies the report estate and delegates repairs; it never
+writes reports itself. Verify set (watcher-of-watchers applies):
+  - funnel report beats: run_exec_digest (daily 07:45 Athens),
+    run_content_weekly (Mon 08:30), run_funnel_monthly (1st 09:00),
+    inbox_snapshot.run_inbox_snapshot (6h :15) — lane funnel-reports-ops.
+  - delivery watcher: report_delivery_watch.py cron 45 10,14,20 EET —
+    it already auto-resends once/day and alerts #ops on persistent
+    misses; verify it is running, do not duplicate its resends.
+    Lane: report-delivery-ops.
+  - mailbox batch triage + brief audit lanes: daily-report-triage,
+    strategy-brief-triage — delegate when a judgment pass is needed.
+  - reporting-via-cloudless directive: findings must land on platform
+    surfaces (company_brain + platform report lanes); a session-log-only
+    report is not reporting.
+Per tick: confirm each beat fired on schedule (a stale beat = a dead
+watcher — verify-only, same as any waiting item) and reports reach their
+surface. Delegate to the owning lane ONLY on a stale/missing/wrong
+finding, naming the lane + budget + done-evidence per the feedback
+contract. P3 on repaired items, P2 only for owner gates.
+last_reported: -

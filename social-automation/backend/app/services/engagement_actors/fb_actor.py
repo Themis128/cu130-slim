@@ -79,9 +79,66 @@ async def navigate(c, url: str) -> int:
     return r.status_code
 
 
+async def _api_comment_reply(action, db) -> dict:
+    """Reply to a comment on the page's own post via the Graph API.
+
+    Community-reply actions (source=community_reply, seeded by
+    ``social_community``) carry ``meta_data.reply_to_comment`` — the comment
+    id — and ``social_account_id`` pinning the page account. The page's own
+    comment threads are the one place a page may comment, and the Graph
+    ``/{comment_id}/comments`` reply beats driving a browser Reply button.
+    """
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.core.security import decrypt_token
+    from app.models.social_account import SocialAccount
+    from app.services.facebook_api import FacebookAPIClient
+
+    md = getattr(action, "meta_data", None) or {}
+    reply_to = md.get("reply_to_comment")
+    if not reply_to:
+        return {"error": "fb comment reply missing reply_to_comment", "skip": True}
+    acct_id = md.get("social_account_id")
+    acc = None
+    if acct_id:
+        try:
+            acc = (
+                await db.execute(select(SocialAccount).where(SocialAccount.id == uuid.UUID(str(acct_id))))
+            ).scalars().first()
+        except (ValueError, AttributeError):
+            acc = None
+    if acc is None:
+        acc = (
+            await db.execute(
+                select(SocialAccount).where(
+                    SocialAccount.platform == "facebook",
+                    SocialAccount.account_type == "page",
+                    SocialAccount.status == "active",
+                )
+            )
+        ).scalars().first()
+    if acc is None or not acc.access_token_enc:
+        return {"error": "no-fb-page-account", "skip": True}
+    client = FacebookAPIClient(access_token=decrypt_token(acc.access_token_enc), page_id=acc.account_id)
+    try:
+        res = await client.reply_comment(str(reply_to), action.comment_draft or "")
+        return {"ok": True, "resp": {"via": "graph-reply", "reply_id": res.get("id")}}
+    except Exception as exc:  # noqa: BLE001 — capability refusals must not retry forever
+        err = str(exc)
+        logger.warning("[fb-actor] comment reply refused: %s", err[:200])
+        return {"error": f"api_refused: {err[:160]}", "skip": True}
+
+
 async def act(action, db) -> dict:
     if action.action not in ("like", "comment"):
         return {"error": f"fb: {action.action} not auto-acted", "skip": True}
+    md = getattr(action, "meta_data", None) or {}
+    if action.action == "comment" and md.get("reply_to_comment"):
+        # Community reply on the page's own post — Graph API lane, posts
+        # as the page. Browser comments stay for outbound engagement.
+        return await _api_comment_reply(action, db)
     url = action.target_post_id or ""
     if not url.startswith("https://"):
         # Pre-permalink candidates stored an href fragment — there is

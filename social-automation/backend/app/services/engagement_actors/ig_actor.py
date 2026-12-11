@@ -190,7 +190,65 @@ async def _try_api_like(action, db) -> dict | None:
     return {"ok": True, "resp": {"via": "graph-likes-api", "media_id": media_id}}
 
 
+async def _api_comment_reply(action, db) -> dict:
+    """Reply to a comment on our own media via the Graph API.
+
+    Community-reply actions (source=community_reply, seeded by
+    ``social_community``) carry ``meta_data.reply_to_comment`` — the comment
+    id — plus ``social_account_id`` pinning the account that owns the media
+    so the reply posts as the right IG user. Replies on our own media are
+    allowed on both token lanes (``instagram_manage_comments`` on
+    graph.facebook.com, ``instagram_business_manage_comments`` on
+    graph.instagram.com).
+    """
+    import uuid
+
+    from sqlalchemy import select
+
+    from app.core.security import decrypt_token
+    from app.models.social_account import SocialAccount
+    from app.services.instagram_api import InstagramAPIClient
+
+    md = getattr(action, "meta_data", None) or {}
+    reply_to = md.get("reply_to_comment")
+    if not reply_to:
+        return {"error": "ig comment reply missing reply_to_comment", "skip": True}
+    acct_id = md.get("social_account_id")
+    acc = None
+    if acct_id:
+        try:
+            acc = (
+                await db.execute(select(SocialAccount).where(SocialAccount.id == uuid.UUID(str(acct_id))))
+            ).scalars().first()
+        except (ValueError, AttributeError):
+            acc = None
+    if acc is None:
+        # Fallback: the FB-login lane is the battle-tested comments path.
+        acc, _ = await _fb_lane_client(db)
+        if acc is None:
+            return {"error": "no-ig-api-lane", "skip": True}
+    biz = (acc.meta_data or {}).get("login_type") == "business_login"
+    client = InstagramAPIClient(
+        access_token=decrypt_token(acc.access_token_enc),
+        ig_user_id=acc.account_id,
+        use_business_login_api=biz,
+    )
+    try:
+        res = await client.reply_to_comment(str(reply_to), action.comment_draft or "")
+        return {"ok": True, "resp": {"via": "graph-reply", "reply_id": res.get("id")}}
+    except Exception as exc:  # noqa: BLE001 — capability refusals must not retry forever
+        err = str(exc)
+        logger.warning("[ig-actor] comment reply refused: %s", err[:200])
+        if _is_permission_error(exc):
+            return {"error": f"api_refused: {err[:160]}", "skip": True}
+        return {"error": f"api_refused: {err[:160]}", "skip": True}
+
+
 async def act(action, db) -> dict:
+    if action.action == "comment":
+        # Only community replies to our own media are auto-acted — outbound
+        # comments on other people's posts stay on the phone-ADB lane.
+        return await _api_comment_reply(action, db)
     if action.action not in ("like", "repost"):
         return {"error": f"ig: {action.action} not auto-acted", "skip": True}
     if action.action == "like":
