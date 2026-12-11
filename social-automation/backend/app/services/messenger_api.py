@@ -531,7 +531,8 @@ def parse_webhook_event(body: dict) -> list[dict]:
     - message_type: "text", "attachment", "postback", "delivery", "read"
     """
     events: list[dict] = []
-    if body.get("object") != "page":
+    object_type = body.get("object")
+    if object_type not in ("page", "instagram"):
         return events
 
     for entry in body.get("entry", []):
@@ -542,6 +543,7 @@ def parse_webhook_event(body: dict) -> list[dict]:
             timestamp = messaging.get("timestamp", 0)
 
             event: dict[str, Any] = {
+                "object_type": object_type,
                 "page_id": page_id,
                 "sender_psid": sender_psid,
                 "recipient_psid": recipient_psid,
