@@ -1,0 +1,1 @@
+Pyright import resolution fixed via pyrightconfig.json at repo root (extraPaths -> system site-packages + backend). Serena LS restart trick: facades hide restart_language_server but it exists on the LspApi impl (m._implementation.__self__.restart_language_server()). Project deps live in system Python 3.12, no venv.
