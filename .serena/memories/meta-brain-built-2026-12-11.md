@@ -91,3 +91,31 @@ apart. Low stakes: a duplicated triage pass is read-mostly.
 Deployment: schtasks MetaBrainTick (PT2H, PT40M exec limit), wrapper
 C:\Users\tbaltzakis\scripts\meta_brain_tick_win.py, state+output under
 ~/.local/state/meta-brain/, log ~/logs/meta-brain-tick.log.
+
+
+## 2026-12-11 late — serena routing wiring + prompt-sync guard (PRs #3567, #3569)
+
+ROUTING FIX: the tick prompt never referenced the mcp-orchestration-playbook
+route table, so delegations improvised lanes. Fixed in PR #3567 (merged):
+- Orient step reads the playbook every tick.
+- Every delegation must name BOTH skill lane AND exact tool/MCP surface from
+  the table; dead lanes and denied tools (perplexity/corridor/contentsquare/
+  windsor-ai — permission-blocked paid connectors) are forbidden; a missing
+  route is a tooling-gap ledger item, not license to improvise.
+- Feedback contract: subagent reports feed dated corrections back into the
+  playbook during writeback — the table self-corrects.
+
+SYNC GUARD: both tick wrappers prefer ~/scripts/meta_brain_tick.prompt.md
+over the repo copy, and the deployed copies had rotted (the WSL copy even
+lacked #3562's slot arbitration). meta_brain_prompt_sync.sh (repo, PR #3569)
+mirrors canonical repo prompt -> WSL ~/scripts + Windows ~/scripts copies;
+cron `18 */2 * * *` fires minutes before the :23/:25 ticks. Deployed and
+verified byte-identical 20:36 UTC. If the prompt ever seems ignored by
+ticks, check ~/logs/meta-brain-prompt-sync.log first.
+
+WRAPPER DIVERGENCE (open, low priority): repo meta_brain_tick_win.py vs
+deployed C:\Users\tbaltzakis\scripts copy are cosmetically diverged
+(claim_slot vs claim_cross_lane_slot naming, TIMEOUT 1500 vs 2400, log
+location) but functionally equivalent — both implement mkdir-atomic
+cross-lane slot claim. A parallel session was editing them during the
+routing fix; reconcile when it settles.
