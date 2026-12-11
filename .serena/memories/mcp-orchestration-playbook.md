@@ -241,3 +241,10 @@ restart — don't misread as failure.
   `~/.local/state/meta-review-status/` to pre-exist or its redirect kills the
   job before Python starts.
 
+- 2026-12-12 correction/feedback: in the postiz audit subagent,
+  cloudflare/cloudflare-api and n8n MCP connect failed once; Cloudflare REST
+  token access worked fully. Treat single connect failures as the documented
+  startup race and retouch/retest before marking those routes dead. Audit
+  result: postiz.cloudless.gr has zero live breakage; n8n-sandbox Access is
+  not orphaned because the hostname still routes and Access is enforced.
+
