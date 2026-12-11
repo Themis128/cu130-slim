@@ -20,7 +20,11 @@ fine. The terminal's full scrollback is one big `content-desc` on
 ## Verified state (2026-11-17)
 
 - Installed: `com.termux`, `com.termux.api` (0.60.0), `.boot`, `.widget`,
-  `.window`. `sshd` NOT installed (port 8022 down).
+  `.window`. `openssh` installed; `sshd` RUNNING on :8022 (restored
+  2026-12-08 — `ssh -i ~/.ssh/id_ed25519_phone -p 8022 u0_a357@100.84.31.85`
+  verified, `termux-sms-list` works over it). If it drops again: drive
+  `pkg install -y openssh` + `sshd` inside Termux via this skill — but
+  note `run`/`type_line` needed the %s space-escape fix (see script).
 - `termux-setup-storage` ran once → `/sdcard` writes work, adb can
   `pull`/`push` the files termux produces.
 - `pm grant com.termux.api android.permission.READ_SMS` granted via adb —
@@ -60,9 +64,10 @@ it exits — keep watchers short or put them in their own session.
 
 ## Not yet built (add when needed)
 
-- `sshd` (`pkg install openssh` + `authorized_keys` via push-run) → unlocks
-  the existing `wa_verify.py` `:8022` lane and makes `ssh`-based driving
-  possible without input injection.
+- ~~`sshd`~~ DONE 2026-12-08: `openssh` pkg + `authorized_keys`
+  (`id_ed25519_phone.pub`, comment `devin-phone-hooks`) installed via
+  push-run; `sshd` live on :8022. The `wa_verify.py` lane and
+  `termux-sms-list` over ssh both verified.
 - `com.termux.boot` is installed — a `~/.termux/boot/` script survives
   reboots (persistent on-device watchers).
 - `RUN_COMMAND` intent (`allow-external-apps=true` in
