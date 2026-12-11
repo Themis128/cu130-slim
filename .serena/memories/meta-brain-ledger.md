@@ -140,7 +140,7 @@ STATE=pending-video`. The remaining GBP item is only the separate video human
 gate below.
 last_reported: 2026-12-11T20:44:00Z
 
-### gbp-video-verification — state: human-gate (staged at record, re-staged 2026-12-12 ~00:4xZ)
+### gbp-video-verification — state: human-gate (staged at record, re-staged 2026-12-12 ~02:xxZ on fresh target 18FEE8AC)
 Agent drove the GBP verify flow on phone Chrome CDP (adb forward 19333)
 end-to-end to the camera step: mailing-address form filled with the
 registered business address (Thermopilon 15, Koropi 19441 — the on-file
@@ -157,7 +157,19 @@ rules — do it promptly, don't let the tab die. Do not upload pre-recorded
 video or automate the camera. Phone-side WS needs suppress_origin=True;
 wedged page renderers are revived by Target.closeTarget + Target.createTarget
 on the browser WS (ws://localhost:19333/devtools/browser).
-last_reported: 2026-12-11T22:45:00Z
+last_reported: 2026-12-12T02:05:00Z
+NEW 2026-12-12 ~02Z findings: (a) wedged phone-Chrome renderers leave a
+full-viewport invisible overlay DIV.y0TJne that swallows ALL clicks
+(elementFromPoint returns it instead of the button) - symptom of the
+same renderer wedge; fix = Target.closeTarget + createTarget, then re-run
+gbp_fill/next/next2. (b) GBP profile audit via Edit-profile iframe
+(business.google.com/n/<lid>/searchprofile -> "Edit profile"): hours
+already correct (Mon-Fri 09:00-17:00, Sat/Sun closed), phone/website OK,
+Description is minimal ("Information Technology"), no social profiles,
+service-area business (no storefront). Description/social-profile edits
+did not open via synthetic OR trusted CDP clicks - deferred.
+(c) verify tab re-staged AGAIN tonight after second wedge; current live
+tab targetId=18FEE8ACB95490898399C21D5D4A10EA parked at "Start recording".
 
 ### meta-id-scan-upload — state: done-pending-review (2026-12-11)
 RESOLVED by agent: found Greek digital police ID PDF in repo-exports
