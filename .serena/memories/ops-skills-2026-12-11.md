@@ -1,6 +1,9 @@
-# New ops skills created 2026-12-11 (host-level, Devin skills dir)
+# New ops skills created 2026-12-11
 
-Located at `C:\Users\tbaltzakis\AppData\Roaming\devin\skills\` — registered, verified live against the fleet.
+Two homes, same content:
+- Host: `C:\Users\tbaltzakis\AppData\Roaming\devin\skills\` (Windows Devin sessions)
+- Repo: `.devin/skills/` + `.cursor/skills/` mirrors, cu130-slim — committed on
+  `docs/wsl-cleanup-2026-12-11` (PR #3535), so repo agents see them too.
 
 ## wsl-disk-ops
 - `scripts/wsl-disk-audit.sh` — full report (df/du/docker df/stray Windows-path dirs in vhdx root/runner _work/dev caches/journal/named dangling volumes)
@@ -19,4 +22,10 @@ Located at `C:\Users\tbaltzakis\AppData\Roaming\devin\skills\` — registered, v
 - Scope: /home + /opt bind sources only (engine-side /var/lib/docker skipped); CMD-SHELL checks only; exec-fail → INCONCLUSIVE.
 
 ## fsbridge poison signature
-Container sees stale/empty bind-mount content while the same path mounts correctly for fresh containers. Heal = RECREATE (`docker compose up -d`), never restart. social-metrics nginx 'no events section' 2026-12-11.
+Container sees stale/empty bind-mount content while the same path mounts correctly for fresh containers. Heal = RECREATE (`docker compose up -d`), never restart. social-metrics nginx 'no events section' 2026-12-11 (also appended to wsl-fsbridge-ops SKILL.md).
+
+## Gotcha: ln -sfn into a symlink-to-dir
+`ln -s TARGET LINK` where LINK is already a symlink-to-dir creates
+`LINK/basename(TARGET)` inside the TARGET dir instead of replacing — this is
+how `cu130-slim/storage-models/models/models` (self-referential) got created
+2026-12-11; removed. Use `ln -sfn` with -n AND verify `ls -ld` afterward.
