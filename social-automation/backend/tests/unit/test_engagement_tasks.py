@@ -96,6 +96,9 @@ def _use_db(monkeypatch, db):
     # serena_review runs an extra gated-comments select the legacy fixtures
     # never queued a slot for — off by default; tests opt back in per-test.
     monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "0")
+    # serena repost review runs an extra gated-reposts select the legacy
+    # fixtures never queued a slot for — off by default, opt in per-test.
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "0")
     return db
 
 
@@ -1798,6 +1801,91 @@ async def test_serena_review_malformed_draft_preflight_skips(monkeypatch):
     assert a.status == "skipped"
     assert a.meta_data["skip_reason"].startswith("serena_review preflight:")
     assert dmr.await_count == 0
+
+
+# ── serena repost review lane ──────────────────────────────────────────
+
+
+def _gated_repost(**kw):
+    base = dict(
+        platform="linkedin",
+        action="repost",
+        status="pending_human_gate",
+        comment_draft=None,
+        meta_data={"gate_notified": "1"},
+        score=9.0,
+    )
+    base.update(kw)
+    return _row_action(**base)
+
+
+@pytest.mark.asyncio
+async def test_serena_repost_review_approve_promotes_and_dispatches(monkeypatch):
+    """APPROVE promotes a gated repost to 'pending' (approved_via='serena_review')
+    and the dispatch guard accepts the lane — the repost acts the same sweep."""
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {"linkedin": {"ok": True}})
+    a = _gated_repost()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="cloud cost reduction notes")
+    # slots: fresh, stale-expire, hi-autoapprove, gated_comments, gated_reposts,
+    #        review-cand, gated_rows, dispatch rows
+    _use_db(monkeypatch, _DB([[], [], [], [], [a], [cand], [], [a]]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "1")
+    monkeypatch.setattr(DMR, "call_dmr_chat", AsyncMock(return_value={"text": "APPROVE"}))
+    out = await ENG._run(5)
+    assert a.status == "acted"
+    assert a.meta_data["approved_via"] == "serena_review"
+    assert "linkedin:repost@h" in out["dispatched"]
+
+
+@pytest.mark.asyncio
+async def test_serena_repost_review_reject_parks_skipped(monkeypatch):
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_repost()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="my cat did a funny")
+    _use_db(monkeypatch, _DB([[], [], [], [], [a], [cand], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "1")
+    monkeypatch.setattr(DMR, "call_dmr_chat", AsyncMock(return_value={"text": "REJECT"}))
+    await ENG._run(5)
+    assert a.status == "skipped"
+    assert a.meta_data["skip_reason"] == "serena_review: repost rejected by amplification rubric"
+
+
+@pytest.mark.asyncio
+async def test_serena_repost_review_missing_candidate_skips_without_dmr(monkeypatch):
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_repost()
+    _use_db(monkeypatch, _DB([[], [], [], [], [a], [], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "1")
+    dmr = AsyncMock()
+    monkeypatch.setattr(DMR, "call_dmr_chat", dmr)
+    await ENG._run(5)
+    assert a.status == "skipped"
+    assert a.meta_data["skip_reason"] == "serena_review: repost source post unavailable"
+    assert dmr.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_serena_repost_review_escalate_stays_gated(monkeypatch):
+    import app.services.dmr as DMR
+
+    _patch_actors(monkeypatch, {})
+    a = _gated_repost()
+    cand = _row_cand(platform="linkedin", post_id="p1", post_text="cloud cost reduction notes")
+    _use_db(monkeypatch, _DB([[], [], [], [], [a], [cand], [], []]))
+    monkeypatch.setenv("ENGAGE_SERENA_REVIEW", "1")
+    monkeypatch.setenv("ENGAGE_SERENA_REPOST_REVIEW", "1")
+    monkeypatch.setattr(DMR, "call_dmr_chat", AsyncMock(return_value={"text": "ESCALATE"}))
+    await ENG._run(5)
+    assert a.status == "pending_human_gate"
 
 
 def test_redact_error_unit():
