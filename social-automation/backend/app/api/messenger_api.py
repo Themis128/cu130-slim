@@ -663,7 +663,20 @@ async def receive_webhook(
                     _sanitize_log_text(str(e)),
                 )
 
-    return {"status": "ok", "events_received": len(events), "auto_replies_sent": processed}
+    comment_stats = {"events": 0, "replied": 0, "skipped": 0, "errors": 0}
+    try:
+        from app.services.comment_reply import process_comment_events
+
+        comment_stats = await process_comment_events(db, body)
+    except Exception as e:
+        logger.error("Comment auto-reply pass failed: %s", e)
+
+    return {
+        "status": "ok",
+        "events_received": len(events),
+        "auto_replies_sent": processed,
+        "comments": comment_stats,
+    }
 
 
 async def _find_instagram_account(db: AsyncSession, ig_id: str) -> SocialAccount | None:
