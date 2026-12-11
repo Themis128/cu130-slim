@@ -50,6 +50,19 @@ SUPPORT_RX = re.compile(r"case|appeal|report|request|support|"
                         r"violation|restriction|unblock", re.I)
 
 
+def _json_urlopen(req, timeout=15, attempts=3):
+    """Small retry wrapper for the transient TLS/network stalls seen in WSL."""
+    last = None
+    for attempt in range(attempts):
+        try:
+            return json.load(urllib.request.urlopen(req, timeout=timeout))
+        except Exception as e:
+            last = e
+            if attempt + 1 < attempts:
+                time.sleep(2 * (attempt + 1))
+    raise last
+
+
 def access_token():
     tok = json.load(open(TOKEN_PATH))
     keys = json.load(open(KEYS_PATH))
@@ -61,8 +74,23 @@ def access_token():
             "client_secret": c["client_secret"],
             "refresh_token": tok["refresh_token"],
             "grant_type": "refresh_token"}).encode())
-    r = json.load(urllib.request.urlopen(req, timeout=15))
+    try:
+        r = _json_urlopen(req, timeout=15, attempts=3)
+    except Exception as e:
+        # The OAuth refresh endpoint is the lane's single point of failure.
+        # If WSL networking stalls again but the current access token is still
+        # inside its one-hour lifetime, poll Gmail with it rather than dying
+        # before the mailbox scan. Refresh is retried on the next cron tick.
+        expires_at = float(tok.get("expires_at") or 0)
+        if tok.get("access_token") and expires_at > time.time() + 30:
+            print(f"[token] refresh failed ({type(e).__name__}); "
+                  "using cached access token")
+            return tok["access_token"]
+        raise
     tok["access_token"] = r["access_token"]
+    if r.get("expires_in"):
+        tok["expires_in"] = r["expires_in"]
+        tok["expires_at"] = time.time() + float(r["expires_in"])
     json.dump(tok, open(TOKEN_PATH, "w"))
     return r["access_token"]
 
@@ -78,7 +106,7 @@ def gmail_get(at, path):
     req = urllib.request.Request(
         "https://gmail.googleapis.com/gmail/v1/users/me/" + path,
         headers={"Authorization": f"Bearer {at}"})
-    return json.load(urllib.request.urlopen(req, timeout=20))
+    return _json_urlopen(req, timeout=20, attempts=3)
 
 
 def load_state():
