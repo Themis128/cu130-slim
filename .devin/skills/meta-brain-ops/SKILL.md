@@ -10,6 +10,21 @@ The meta-brain is the always-on half of the delegation model (serena memory
 the reasoning brain, subagents + skill lanes are the hands. It exists so
 orchestration continues when no interactive session is open.
 
+## Position vs the in-stack brains (read before triaging)
+
+Three other "brains" exist INSIDE the docker stack (memory
+`stack-control-plane-mesh`): central-brain (content decisions), ops-agent
+(incident first-hour), engineering-brain PR #3542 (incident exhaustion →
+GitHub issues), and the infra-scoped celery `meta_brain` PR #3544
+(advise-mode wake/sleep proposals). Those are celery workers — they die with
+the stack and own incidents/infra/content only. THIS meta-brain runs outside
+the stack (WSL cron + devin CLI), survives stack outages, and owns the
+cross-estate outstanding-items ledger: human gates, waiting items, watcher
+liveness (including the celery brains' heartbeats), business/platform work.
+Name collision with the celery `meta_brain` task is historical — the celery
+one is infra-scoped and subordinate; the treaty section in the tick prompt
+keeps them non-intersecting.
+
 ## Architecture
 
 ```
