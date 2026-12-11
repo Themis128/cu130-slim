@@ -25,10 +25,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.models.inbox_snapshot import InboxSnapshot
-from app.models.whatsapp_message import WhatsAppMessage
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.inbox_snapshot import InboxSnapshot
+from app.models.whatsapp_message import WhatsAppMessage
 
 logger = logging.getLogger(__name__)
 
