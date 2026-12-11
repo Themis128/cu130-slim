@@ -45,7 +45,14 @@ fi
 source "$OPS_HOME/scripts/win-hidden.sh"
 dd_status() { winrun "$DOCKER_EXE" desktop status 2>/dev/null | awk '/^Status/{print $2}'; }
 backend_count() {
-  winps -NoProfile -Command "(Get-Process com.docker.backend -ErrorAction SilentlyContinue | Measure-Object).Count" 2>/dev/null | tr -dc '0-9'
+  # Count only TOP-LEVEL com.docker.backend procs — Docker Desktop ≥4.4x
+  # legitimately runs a supervisor + child pair (both named
+  # com.docker.backend.exe, child parented to the supervisor). A raw
+  # process count of >=2 is ALWAYS true on a healthy engine, which made
+  # this check kill-loop the whole Desktop every cooldown (8 kills on
+  # 2026-12-11). A real wedge is two COMPETING backends — siblings, not
+  # parent/child — so count procs whose parent is not itself a backend.
+  winps -NoProfile -Command "\$p=Get-CimInstance Win32_Process | Where-Object { \$_.Name -eq 'com.docker.backend.exe' }; \$ids=\$p.ProcessId; @(\$p | Where-Object { \$ids -notcontains \$_.ParentProcessId }).Count" 2>/dev/null | tr -dc '0-9'
 }
 
 # Wedge class: duplicate backends or status=running with dead sockets.
@@ -53,7 +60,21 @@ backend_count() {
 wedge=0; reason=""
 bc="$(backend_count)"
 if [ "${bc:-0}" -ge 2 ] 2>/dev/null; then
-  wedge=1; reason="duplicate com.docker.backend (count=$bc)"
+  # Grace while Desktop reports "starting" — a fresh boot already shows
+  # the supervisor+child pair and docker info fails until the engine is
+  # up; killing mid-boot restart-loops the whole stack (2026-12-11).
+  if [ "$(dd_status)" = "starting" ]; then
+    wedge_since=0
+    [ -f "$STATE.wedge" ] && wedge_since=$(cat "$STATE.wedge")
+    if [ $(( $(date +%s) - wedge_since )) -gt 900 ]; then
+      wedge=1; reason="duplicate com.docker.backend (count=$bc) persisting >15m into startup"
+    else
+      [ "$wedge_since" = 0 ] && date +%s >"$STATE.wedge"
+      exit 0
+    fi
+  else
+    wedge=1; reason="duplicate com.docker.backend (count=$bc)"
+  fi
 elif [ "$(dd_status)" = "running" ] && [ ! -S "$SOCK_DIR/backend.sock" ]; then
   # Status claims running but the backend never published sockets — wedge
   # if it persists >10 min (one pass). "starting" is handled below.
