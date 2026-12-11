@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """meta_brain_tick_win.py — Windows-side meta-brain tick wrapper.
 
-Spawned by schtasks MetaBrainTick every 2h. The WSL lane is dead for the
-devin CLI because server.codeium.com (control plane) is unreachable from
-inside WSL (data-plane blackhole, verified 2026-12-11) while Windows reaches
-it fine — so the brain tick runs Windows-native and reaches the estate
-through wsl.exe / UNC / the mesh's own lanes.
+Spawned by schtasks MetaBrainTick every 2h. Reaches the estate through
+wsl.exe / UNC / the mesh's own lanes.
 
 Spawn design (2026-12-11 rewrite — fixes three verified failure modes):
 - node.exe + devin.js DIRECTLY, never the devin.cmd batch shim — the shim
@@ -19,23 +16,29 @@ Spawn design (2026-12-11 rewrite — fixes three verified failure modes):
 - Timeout enforcement via taskkill /T /F — kills the whole tree, since
   killing the direct child alone leaves node/devin.exe running.
 
-Guards (same contract as the WSL wrapper): lockfile, positive-auth evidence,
-quota circuit breaker, timeout, TG on hard failure. Never two brains at once.
+CROSS-LANE COHERENCE (2026-12-11): the WSL cron lane and this Windows
+schtasks lane are BOTH armed as mutual backup (WSL egress blackholes heal
+and recur). Lock + state + log live on the SHARED Windows filesystem inside
+a mkdir-atomic lockdir — the only primitive coherent across drvfs + NTFS.
+Whichever lane fires first owns the tick; the other skips. Never two brains
+at once, across BOTH lanes.
+
+Guards: mkdir-atomic lock, positive-auth evidence, quota circuit breaker,
+timeout, TG on hard failure.
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 HOME = Path(os.path.expanduser("~"))
-LOGDIR = HOME / "logs"
 STATE = HOME / ".local" / "state" / "meta-brain"
-LOGDIR.mkdir(parents=True, exist_ok=True)
 STATE.mkdir(parents=True, exist_ok=True)
-LOG = LOGDIR / "meta-brain-tick.log"
-LOCK = STATE / "tick.lock"
+LOG = STATE / "meta-brain-tick.log"
+LOCKDIR = STATE / "tick.lockdir"
 BACKOFF = STATE / "quota-backoff"
 OUT = STATE / "last-tick-out.txt"
 TIMEOUT_S = 1500
@@ -90,14 +93,55 @@ def tree_kill(pid):
         pass
 
 
+def acquire_lock() -> bool:
+    """mkdir-atomic lock shared with the WSL cron lane (same dir via /mnt/c).
+
+    Exactly one brain across BOTH lanes. Stale after 2h. Ownership marker
+    inside the lockdir so a dying tick's finally can never release a newer
+    tick's lock (verified race 2026-12-11).
+    """
+    try:
+        os.mkdir(LOCKDIR)
+        try:
+            (LOCKDIR / "pid").write_text(f"{os.getpid()} {int(time.time())} win")
+        except OSError:
+            pass
+        return True
+    except FileExistsError:
+        pass
+    try:
+        stale = (time.time() - LOCKDIR.stat().st_mtime) >= 7200
+    except OSError:
+        stale = False
+    if not stale:
+        return False
+    shutil.rmtree(LOCKDIR, ignore_errors=True)
+    try:
+        os.mkdir(LOCKDIR)
+        try:
+            (LOCKDIR / "pid").write_text(f"{os.getpid()} {int(time.time())} win-stale-reclaim")
+        except OSError:
+            pass
+        return True
+    except OSError:
+        return False
+
+
+def release_lock() -> None:
+    try:
+        marker = (LOCKDIR / "pid").read_text().split()
+        if marker and marker[0] == str(os.getpid()):
+            shutil.rmtree(LOCKDIR, ignore_errors=True)
+    except OSError:
+        pass
+
+
 def main():
     log("--- tick start (windows lane) ---")
 
-    # lock — exclusive create, stale after 2h
-    if LOCK.exists() and (time.time() - LOCK.stat().st_mtime) < 7200:
-        log("another tick active — skip")
+    if not acquire_lock():
+        log("another tick active (either lane) — skip")
         return 0
-    LOCK.write_text(str(os.getpid()))
 
     try:
         # quota circuit breaker: 12h
@@ -184,14 +228,7 @@ def main():
             log("WARN: tick completed but emitted no TICK-STATUS — prompt contract broken?")
         return 0
     finally:
-        # ownership-aware release: a stale/dead tick's finally must never
-        # delete the lock a NEWER tick created (verified race 2026-12-11 —
-        # two concurrent ticks because the killed wrapper's finally ran late)
-        try:
-            if LOCK.read_text().strip() == str(os.getpid()):
-                LOCK.unlink()
-        except OSError:
-            pass
+        release_lock()
 
 
 if __name__ == "__main__":
