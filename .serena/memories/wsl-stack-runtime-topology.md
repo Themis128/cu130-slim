@@ -9,6 +9,9 @@
 ## Engine placement (who runs what)
 - Containers + dockerd run in the `docker-desktop` WSL2 distro (utility VM), NOT inside Ubuntu-24.04. Ubuntu is the data plane (checkout + bind sources + devin-server + GH runners) and CLI view via dd-user-distro-proxy. DD on Win11 is the manager only. GPU reaches containers via WSL2 paravirtualized NVIDIA (/dev/dxg).
 
+## stack-ops sleep-manager — intentional exits, NOT crashes (verified 2026-12-11)
+- `stack-ops` container deliberately `docker stop`s idle services to keep RAM/VRAM headroom on the 12 GB VM: log lines `[stack-ops] slept <svc>` / `waking <svc> (was stopped)`. Observed slept: metabase, portainer, flower, airbyte-mcp-server, env-manager-backend, tiktok/linkedin-browser-sidecar (engagement lanes sleep outside their windows). It also WAKES stopped services on demand (woke comfyui 14:35). Fleet "up" count legitimately oscillates 55–59. Clean SIGTERM (exit 0/143). Do NOT "recover" slept containers en masse — check `docker logs stack-ops | grep slept` before treating any Exited as a casualty.
+
 ## GPU estate (RTX 3070, 8 GB) — what is actually bound
 - `social-media-comfyui-gpu`: ONLY live container with a `driver: nvidia` device reservation (standalone compose ~line 648). Hard host-bound.
 - `local-diffusers`: dormant compose profile in root docker-compose.yml (`runtime: nvidia`, LOAD_ON_STARTUP=false) — not running; when started, this host only.
@@ -24,10 +27,9 @@ Host 32 GB RAM / 20 logical cores. Every knob carries a reverted-experiment hist
 - EMPTY mount inside running container (social-metrics nginx.conf): restart does NOT heal; `compose up -d --force-recreate` does.
 - MISSING hash record after engine restart (comfyui, env-manager-backend): `docker start` fails `mount src=...bind-mounts/<distro>/<sha256>... no such file or directory` — same heal, force-recreate. Both documented in wsl-fsbridge-ops SKILL.md.
 
-## 2026-12-11 disk cleanup
-- Freed in-distro ~59 GB: stale `/c` copy 23 GB, runner `_work` ~25 GB, pnpm store 14 GB, caches/journal ~3 GB. Distro usage 165→106 GB.
-- `docker system prune -af` 15.6 GB; 22 anonymous dangling volumes pruned; named volumes kept.
-- `docker_data.vhdx` 135→110 GB (sparse auto-release). `ext4.vhdx` 198.7 GB physical — deferred to `Nightly-Vhdx-Compact` 03:45 (Devin respawn gate).
+## 2026-12-11 disk cleanup + PR state
+- Freed in-distro ~59 GB; `docker system prune -af` 15.6 GB; 22 anon volumes pruned. `docker_data.vhdx` 135→110 GB (sparse). `ext4.vhdx` 198.7 GB physical — `Nightly-Vhdx-Compact` 03:45 once Devin closed.
+- PR sweep done 2026-12-11: #3531-3535 ALL MERGED (order: #3534 GHA-checks fix first → rebase → checks pass). Open PRs: 0. Remote branches: master + 2 wip/auto-* recovery snapshots only.
 - `.devin-server` + devin cli (~14 GB) auto-reprovisioned — leave alone.
 
 ## Fleet ceiling re-verified
