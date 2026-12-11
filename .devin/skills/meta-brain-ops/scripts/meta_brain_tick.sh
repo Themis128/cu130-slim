@@ -64,10 +64,15 @@ fi
 
 cd "$HOME/cu130-slim" || exit 1
 
-echo "$(date -u +%FT%TZ) spawning meta-brain tick via $DEVIN_BIN (model ${META_BRAIN_MODEL:-swe-2-1-medium})"
+# swe-2-1-medium is the verified FREE tier (devin models, 2026-12-12).
+# NOTE: --model validation fetches the model list — if that endpoint is
+# unreachable the tick dies at arg parsing; treat rc=1 + "Unknown model"
+# as a network symptom, not a bad name.
+model="${META_BRAIN_MODEL:-swe-2-1-medium}"
+echo "$(date -u +%FT%TZ) spawning meta-brain tick via $DEVIN_BIN (model $model)"
 out="$STATE/last-tick-out.txt"
 timeout 1500 "$DEVIN_BIN" --print "$(cat "$PROMPT_FILE")" \
-  --model "${META_BRAIN_MODEL:-swe-2-1-medium}" \
+  --model "$model" \
   --respect-workspace-trust false >"$out" 2>&1
 rc=$?
 echo "$(date -u +%FT%TZ) tick done rc=$rc"

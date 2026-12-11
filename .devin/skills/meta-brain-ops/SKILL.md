@@ -85,7 +85,7 @@ item with `state: actionable` + a pointer to the relevant skill lane.
 
 ## Cost anatomy
 
-Each tick = one local headless Devin session on a FREE model (swe-2-1-medium).
+Each tick = one local headless Devin session on a FREE model (swe-2-1-medium, verified against devin models 2026-12-12).
 Subagents spawned inside inherit the free-model rule by prompt contract.
 ACU consumption is the binding constraint — hence the quota breaker and the
 2h cadence; do not tighten cadence without owner sign-off.
