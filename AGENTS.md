@@ -123,6 +123,7 @@ Run these for any feature that touches backend, frontend, compose, or n8n:
 - Expensive/infrequent containers (sidecars, browser-novnc, comfyui, warp-proxy, languagetool, metabase, jupyter, flower, portainer, env-manager, MCP servers, n8n-sandbox, instagram-private-api) auto-sleep when idle and wake on connect through the `stack-ops` proxy — **an `Exited` container is likely asleep, not broken**: check `python3 scripts/stackctl.py status` first.
 - Never add `depends_on` on a managed service (it force-starts them on `compose up`), and never probe a managed port for health checks (a probe is a wake) — use `GET 127.0.0.1:8787/status`.
 - Architecture, config schema, control API, and host-watchdog interplay: `docs/ops/stack-ops-idle-sleep.md`.
+- Fleet-brain (`fleet-brain-orchestrate` beat, */15): LLM policy layer proposing wake/sleep/keepawake through a whitelist sanitizer; `FLEET_BRAIN_MODE` ships `advise` — flip to `act` is an owner decision.
 
 ## Deploy lock & auto-healers (all agents — Devin, Grok, Cursor, humans)
 

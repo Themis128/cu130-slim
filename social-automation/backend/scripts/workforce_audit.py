@@ -363,6 +363,21 @@ WORKFORCE = [
         fallback="generation falls back to Cloudflare Workers AI",
     ),
     Worker(
+        "fleet-brain-orchestrate",
+        "app.worker.tasks.fleet_brain.run_fleet_brain_orchestrate",
+        "default",
+        900,
+        goal="Propose (and in act mode apply) bounded fleet policy over the stack-ops control plane",
+        guardrails=(
+            "actions limited to stack-ops wake/sleep/keepawake on managed services",
+            "never sleeps a service with active connections or a keepawake hold",
+            "per-service cooldown + per-cycle action budget — LLM proposals are sanitized, never trusted",
+            "advise mode (default) mutates nothing",
+        ),
+        autonomy="review",  # act mode is an owner-flipped FLEET_BRAIN_MODE env
+        fallback="deterministic mesh (stack-ops sleeper + autoheal) continues unchanged — advisory only",
+    ),
+    Worker(
         "messenger-poll",
         "app.worker.tasks.personal_messenger.poll_personal_messenger",
         "messenger",
