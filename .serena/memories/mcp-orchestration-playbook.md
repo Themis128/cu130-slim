@@ -214,3 +214,15 @@ CORRECTIONS to stale routes above:
 - fleet gateway (metamcp) is repo-level (.devin/mcp_config.json) — present
   in repo-cwd sessions like the meta-brain tick, absent from the desktop
   user-level config.
+
+
+## Human gate — devin.ai plugin uninstalls (do NOT burn cycles on this)
+
+The 4 permission-blocked paid plugins (perplexity/corridor/contentsquare/
+windsor-ai) are INERT — the deny rules fully neutralize them. Removing
+them entirely requires clicks in the devin.ai app plugins UI, which sits
+behind a Google->GitHub OAuth cascade. Verified dead lanes 2026-12-11:
+Devin Desktop browser has no session (Google sign-in wall), debug
+chrome :9229 down. If a lane ever opens (user logged into devin.ai in
+some browser), the cleanup is cosmetic-only — never treat it as urgent.
+Owner action if desired: devin.ai -> Plugins -> uninstall the four.
