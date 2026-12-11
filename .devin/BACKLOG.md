@@ -7410,3 +7410,11 @@ mounted in this session's server list.
   authenticator (skill meta-passkey-ops). Alternative owner decision:
   demote/remove cloudlessgr as second BM admin in People settings
   (may be 2859015-gated). Ledger item: `winhello-passkeys`.
+
+## 2026-12-12 — DM/comment auto-reply rollout (Devin, serena-lane)
+
+- [x] FB Page DM auto-reply — enabled on cloudless.gr page (`messenger_auto_reply`, CF Workers AI, brand prompt).
+- [x] LinkedIn DM auto-reply — enabled on both accounts (`linkedin_auto_reply`, 6h poll via sidecar).
+- [x] Threads DM auto-reply — enabled on threads cloudless.gr (`threads_auto_reply`, 3min poll, verified `accounts_checked=1 errors=0`).
+- [~] IG DM auto-reply — config enabled on unified-login row `4f8be548` (`instagram_auto_reply`), but BLOCKED: IG API returns "account owner has disabled access to Instagram Direct Messaging Outside of Instagram App". HUMAN GATE: in the phone IG app, Settings and privacy -> Messages -> turn ON "Allow access to messages". Poll self-heals once flipped.
+- [~] Comment auto-reply — canonical implementation is PR #3625 (`comment_autoreply` full-auto sweep for LinkedIn/FB/IG with analytics_events dedupe + quality/groundedness/style gates). PR #3623 (webhook lane) and PR #3622 (Meta human-gated community lane) were both closed unmerged because running overlapping reply lanes risks double public replies. Do not revive either unless it is rebuilt on the #3625 guardrail/dedupe contract.

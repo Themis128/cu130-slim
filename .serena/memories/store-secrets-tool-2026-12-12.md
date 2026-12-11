@@ -13,3 +13,14 @@ tests; 95/95 task tests pass on the branch). Sweep lesson: git status on
 master must be part of every watch pass — delegated subagents drop
 completed-but-uncommitted work into the checkout and the tick does not
 always harvest it.
+
+## Concurrent-live-session rule (learned 2026-12-12 ~01:15 EET)
+
+Two leftover-sweep agents can collide in the same checkout: one session
+recovered orphaned subagent work (PR #3594) while a SECOND live Devin
+session was actively building comment-auto-reply work — committing to
+local branches and dropping files mid-flight. Rule: before touching ANY
+uncommitted work in this checkout, check file mtimes — anything under
+~10min old belongs to a live agent; leave it, use a worktree, and get out
+of the way. Parallel work is the norm here; never assume the checkout is
+idle.
