@@ -62,6 +62,8 @@ def classify_suppression(reason: str | None) -> str:
         return "unverified-percent"
     if "unverified-money" in low or "unverified numeric" in low or "fabrication" in low:
         return "fabrication-claims"
+    if "identical media" in low or ("media" in low and "already published" in low and "30d" in low):
+        return "duplicate-media-30d"
     if "duplicate content" in low or "near-duplicate" in low:
         return "duplicate-30d"
     if "media" in low or "pdf" in low or "image" in low or "video" in low:

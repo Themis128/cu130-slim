@@ -68,6 +68,13 @@ class TestHelpers:
         ts = datetime.now(UTC) + timedelta(hours=1)
         assert mb._hours_old(ts) == 0.0
 
+    def test_classify_suppression_duplicate_media(self):
+        reason = "Skipped: identical media already published to this account within the last 30d"
+        assert mb.classify_suppression(reason) == "duplicate-media-30d"
+
+    def test_classify_suppression_duplicate_copy(self):
+        assert mb.classify_suppression("Duplicate content: matches published post abc from the last 30 days") == "duplicate-30d"
+
     def test_cooling_absent(self):
         assert mb._cooling(_snap(), "meta_requeue_sync", 3.0) is False
 
