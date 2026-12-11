@@ -232,11 +232,8 @@ APPROVED_CLAIMS = (
 
 _FAB_MONEY = re.compile(r"(?:€|eur\s?|\$)\s?[\d][\d,.]*", re.I)
 _FAB_PERCENT = re.compile(r"\b\d{1,2}(?:\.\d)?\s?%")
-_FAB_STATOF = re.compile(
-    r"\b\d{1,2}\s?%\s+of\s+(?:startups|businesses|companies|teams|smbs|founders|owners)", re.I)
-_FAB_ANON_CASE = re.compile(
-    r"\b(?:a|one)\s+(?:founder|client|startup|saas\s+company|small\s+\w+\s+team|business\s+owner)\b",
-    re.I)
+_FAB_STATOF = re.compile(r"\b\d{1,2}\s?%\s+of\s+(?:startups|businesses|companies|teams|smbs|founders|owners)", re.I)
+_FAB_ANON_CASE = re.compile(r"\b(?:a|one)\s+(?:founder|client|startup|saas\s+company|small\s+\w+\s+team|business\s+owner)\b", re.I)
 
 
 def fabrication_scan(text: str) -> list[str]:

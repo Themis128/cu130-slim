@@ -88,9 +88,7 @@ async def _segment_urn(r) -> tuple[str | None, bool]:
     mine = [
         e
         for e in existing.get("elements", [])
-        if e.get("name") == SEGMENT_NAME
-        and e.get("type") == "USER"
-        and (e.get("status") or (e.get("destinations") or [{}])[0].get("status")) != "ARCHIVED"
+        if e.get("name") == SEGMENT_NAME and e.get("type") == "USER" and (e.get("status") or (e.get("destinations") or [{}])[0].get("status")) != "ARCHIVED"
     ]
     if mine:
         seg = max(mine, key=lambda e: int(e.get("id") or 0))
