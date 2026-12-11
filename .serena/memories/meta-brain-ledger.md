@@ -131,18 +131,23 @@ STATE=pending-video`. The remaining GBP item is only the separate video human
 gate below.
 last_reported: 2026-12-11T20:44:00Z
 
-### gbp-video-verification — state: human-gate (staged at record, 2026-12-11 ~23:4xZ)
+### gbp-video-verification — state: human-gate (staged at record, re-staged 2026-12-12 ~00:4xZ)
 Agent drove the GBP verify flow on phone Chrome CDP (adb forward 19333)
 end-to-end to the camera step: mailing-address form filled with the
 registered business address (Thermopilon 15, Koropi 19441 — the on-file
 REGISTERED_BUSINESS_ADDRESS) + Name=Themistoklis Baltzakis + Org=Cloudless,
 Next accepted → progress 7%→20% (method select) → 27% (record briefing) →
-now parked on "Start recording" with tips (1 continuous take, 1-2 min,
-outside first: street signs/business name/equipment). OWNER ACTION is now
-minimal: on the phone, tap "Start recording" in that GBP tab and film the
-business per Google's rules. Do not upload pre-recorded video or automate
-the camera. Drive scripts: ~/scripts/gbp_fill.py, gbp_next.py, gbp_next2.py
-(phone-side WS needs suppress_origin=True).
+"Start recording" with tips (1 continuous take, 1-2 min, outside first:
+street signs/business name/equipment). IMPORTANT: wizard state is per-tab
+ephemeral — a fresh page load resets to 7% (observed 2026-12-12 ~00:30Z when
+the old tab's renderer wedged and was reopened). Re-staging takes ~30s via
+~/scripts/gbp_fill.py + gbp_next.py + gbp_next2.py (run in order; they pick
+the business.google.com/verify tab by URL). OWNER ACTION: on the phone,
+tap "Start recording" in the GBP tab and film the business per Google's
+rules — do it promptly, don't let the tab die. Do not upload pre-recorded
+video or automate the camera. Phone-side WS needs suppress_origin=True;
+wedged page renderers are revived by Target.closeTarget + Target.createTarget
+on the browser WS (ws://localhost:19333/devtools/browser).
 last_reported: -
 
 ### meta-id-scan-upload — state: done-pending-review (2026-12-11)
@@ -166,7 +171,11 @@ baltzakis.themis@gmail.com Meta Account (account_overview enumerated:
 FB Themistoklis, IG cloudless.gr + t_baltzakis, Threads cloudless.gr +
 t_baltzakis, Meta AI rows) and NOT in the phone FB app profile switcher
 (Themistoklis + cloudless.gr page + t_baltzakis only). It is a separate
-Meta Account; no creds stored anywhere in the estate. Two owner options:
+Meta Account; no creds stored anywhere in the estate. Surface audit
+2026-12-12 exhausted: phone FB app switcher (Themistoklis + cloudless.gr
+page + t_baltzakis only), Accounts Center 7-profile list, Edge Personal/
+PWA profile (shares Themistoklis session per win-meta-pwa-ops), headless
+debug chrome. Two owner options:
 (a) log cloudlessgr into any CDP surface once (~30s) → meta_passkey.py
 enrolls its passkey programmatically (skill meta-passkey-ops), or
 (b) owner decision: demote/remove cloudlessgr as second BM admin in
