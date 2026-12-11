@@ -244,6 +244,27 @@ Host-side detection is now also covered by
 `compose-mount-doctor/scripts/mount-doctor.sh` (EMPTY/MISSING source scan
 + healthcheck audit — complements the VM-side probes here).
 
+## Missing-hash variant (2026-12-11)
+
+Sibling casualty class: after an engine/VM restart, an Exited container's
+stored mount spec still references hashed dirs the proxy hasn't re-declared
+— `docker start` fails with `error mounting
+"/run/desktop/mnt/host/wsl/docker-desktop-bind-mounts/<distro>/<sha256>"
+to rootfs at "<dst>": no such file or directory` (hit by
+social-media-comfyui-gpu + env-manager-backend). Not an empty-mount — the
+hash record is GONE. Same heal: `docker compose up -d --force-recreate` on a
+healthy proxy redeclares fresh hashes. `docker start`/`restart` will NEVER
+work for these — the mount spec inside the container object is stale.
+
+## Stack-watchdog revives stopped compose containers (2026-12-11)
+
+`social-stack-watchdog.sh` auto-starts any Exited container carrying
+compose-project labels ("not sleep-managed → starting"). `docker stop` is
+therefore NOT a durable retire for compose-managed services — the container
+comes back within minutes. Durable retire = `docker rm` (no object →
+watchdog logs "not found", same as retired infisical). To keep the service
+definition but opt it out, gate it behind a compose profile.
+
 ## Related
 
 - `wsl-docker-doctor` — socket/interop/proxy-respawn classes, `.wslconfig` tuning
