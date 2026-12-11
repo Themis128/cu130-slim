@@ -7368,3 +7368,25 @@ mounted in this session's server list.
 - #3580 carried a real bugfix worth knowing: `backend_dead_heal.sh` was kill-looping Docker Desktop 8×/day — a raw `com.docker.backend` process count is ALWAYS ≥2 on Docker Desktop ≥4.4x (supervisor+child pair), so every cooldown pass read a false wedge and killed the whole engine. Fix counts only top-level backends (parent not itself a backend) + a 15-min grace while status=starting.
 - Empty-squash failure mode observed: docs PR #3578 merged as a ZERO-DIFF commit — a parallel lane's docs PR landed equivalent BACKLOG content between branch-push and auto-merge, collapsing the squash to nothing. Merge commit exists but touches no file; if a session note seems missing, `git show <merge-sha> | wc -l` ≈ 7 means the content was superseded, not lost. Re-check file truth, not PR state.
 - Shared-checkout churn: lanes switched ~/cu130-slim off master twice mid-sweep (wsl-memory-sync, viber-app-memory branches). Lane discipline held — no commits made in the shared checkout; all edits stayed in worktrees; live lane-written memory files left dirty and untouched.
+
+## 2026-12-12 — GBP profile polish deferred (Devin, serena-lane)
+
+- [ ] **GBP Edit-profile fields**: Description is minimal ("Information Technology") and Social profiles is empty on the Cloudless.gr GBP (lid 661195). Audit via business.google.com/n/6611952391138758862/searchprofile -> "Edit profile" iframe confirmed hours already correct (Mon-Fri 09:00-17:00) and service-area setup right. The per-field edit dialogs (aria-label "Edit Description" / "Edit Social profiles", role=button DIVs inside the editprofile iframe) did NOT open under synthetic MouseEvent dispatch OR trusted Input.dispatchMouseEvent via phone-CDP — needs either real touch input on the phone or a desktop-CDP pass. Do post-verification anyway: Google may gate edits until the profile is verified.
+
+## 2026-12-12 — GBP video verification (human gate, backlog-tracked)
+
+- [ ] `human:` **Record the GBP verification video on the phone** — Google
+  Business Profile for cloudless.gr requires video verification; the wizard
+  is pre-staged on the phone GBP Chrome tab at the "Start recording" step
+  (driven end-to-end via CDP: address/name/org filled, method select done).
+  OWNER ACTION: pick up the Galaxy S22+, tap "Start recording", film per
+  Google rules — 1 continuous take, 1-2 min, outside first (street signs /
+  business name / equipment). Do it promptly: wizard state is per-tab
+  ephemeral; if the tab dies, re-staging takes ~30s via
+  `~/scripts/gbp_fill.py` + `gbp_next.py` + `gbp_next2.py` (run in order).
+  Never upload pre-recorded video or automate the camera — detection lane
+  `gbp-verify-watch.sh` self-heals and reports STATE=pending-video until
+  the video lands. Ledger item: `gbp-video-verification`. Owner-directed
+  backlog placement 2026-12-12 — meta-brain should NOT re-digest this
+  every tick; escalate again only if still unfilmed after 7 days or the
+  watcher flips to a terminal state.
