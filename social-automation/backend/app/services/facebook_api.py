@@ -527,6 +527,64 @@ class FacebookAPIClient:
             return resp.json()
 
     # ------------------------------------------------------------------
+    # Post comments — inbound engagement surface (comment-autoreply lane)
+    # ------------------------------------------------------------------
+
+    async def list_page_posts(self, limit: int = 10) -> list[dict]:
+        """Recent posts on the Page feed.
+
+        ``GET /{page_id}/posts`` with id/message/created_time/permalink_url.
+        Requires ``pages_read_engagement``.
+        """
+        url = self._url(f"{self.page_id}/posts")
+        params = self._params(
+            {
+                "fields": "id,message,created_time,permalink_url",
+                "limit": str(min(max(limit, 1), 100)),
+            }
+        )
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
+            resp = await client.get(url, params=params)
+            self._raise_for_status(resp, url)
+            return (resp.json() or {}).get("data") or []
+
+    async def list_post_comments(self, post_id: str, limit: int = 50) -> list[dict]:
+        """Comments on one Page post.
+
+        ``GET /{post_id}/comments`` with id/from/message/created_time/parent.
+        Requires ``pages_read_engagement``. Returns flat list — callers skip
+        entries carrying ``parent`` when only top-level comments matter.
+        """
+        post_id = _validate_id(post_id, "post_id")
+        url = self._url(f"{post_id}/comments")
+        params = self._params(
+            {
+                "fields": "id,from,message,created_time,parent",
+                "limit": str(min(max(limit, 1), 100)),
+            }
+        )
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
+            resp = await client.get(url, params=params)
+            self._raise_for_status(resp, url)
+            return (resp.json() or {}).get("data") or []
+
+    async def reply_to_comment(self, comment_id: str, message: str) -> dict:
+        """Reply to a comment as the Page.
+
+        ``POST /{comment_id}/comments`` with ``message``. Requires
+        ``pages_manage_engagement`` (or legacy ``pages_manage_posts``).
+        Returns the Graph API response with the new comment ``id``.
+        """
+        comment_id = _validate_id(comment_id, "comment_id")
+        if not message or not message.strip():
+            raise ValueError("message is required")
+        url = self._url(f"{comment_id}/comments")
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
+            resp = await client.post(url, params=self._params(), data={"message": message[:2000]})
+            self._raise_for_status(resp, url)
+            return resp.json()
+
+    # ------------------------------------------------------------------
     # Page profile / metadata management
     # ------------------------------------------------------------------
 

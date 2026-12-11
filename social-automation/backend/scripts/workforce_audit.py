@@ -124,6 +124,33 @@ WORKFORCE = [
         ],
     ),
     Worker(
+        "comment-autoreply",
+        "app.worker.tasks.comment_autoreply.comment_autoreply_sweep",
+        "default",
+        60,
+        goal="Reply to every genuine inbound comment on our own posts, full-auto",
+        guardrails=(
+            "never reply to spam/abuse — silently ignore",
+            "never reply publicly to legal/refund/fraud — P2 escalate instead",
+            "never invent prices/metrics — pricing questions get the audit CTA",
+            "one reply per comment ever (analytics_events dedupe)",
+            "draft must pass quality+groundedness+style gates or no reply at all",
+            "master kill switch COMMENT_AUTOREPLY_ENABLED",
+        ),
+        fallback="draft failure → silent skip, recorded; post failure → recorded, next sweep dedupes",
+        evidence=[
+            ("last processed comment", "SELECT max(created_at) FROM analytics_events WHERE event_type='comment_autoreply'"),
+        ],
+        escalations=[
+            (
+                "sensitive comments awaiting owner",
+                "SELECT count(*) FROM analytics_events WHERE event_type='comment_autoreply' "
+                "AND meta_data->>'outcome'='alerted' AND created_at > now() - interval '48 hours'",
+                "legal/refund/fraud comment — no auto-reply by design; owner judgment needed",
+            ),
+        ],
+    ),
+    Worker(
         "scheduler",
         "app.worker.tasks.publishing.check_scheduled_posts",
         "publishing",
