@@ -14,7 +14,7 @@ import logging
 
 from sqlalchemy import select
 
-from app.models.user import Team
+from app.models.user import AuditLog, Team
 from app.services.meta_brain import run_for_team
 from app.worker._async import run_async, task_session
 from app.worker.celery_app import celery_app
@@ -38,5 +38,34 @@ async def _run() -> dict:
             except Exception as exc:  # noqa: BLE001 — one team must not kill the sweep
                 logger.warning("meta_brain failed for team %s: %s", team.id, str(exc)[:200])
                 results.append({"team_id": str(team.id), "status": "failed", "reason": str(exc)[:160]})
+        if teams:
+            # Workforce-audit artifact: even an all-ok sweep must leave a
+            # SQL-visible heartbeat — silence is otherwise indistinguishable
+            # from a missed beat.
+            worst_order = ("starved", "stalled", "error", "degraded", "ok")
+            seen = {str(r.get("worst", "failed" if r.get("status") == "failed" else "ok")) for r in results}
+            worst = next((w for w in worst_order if w in seen), "failed" if any(r.get("status") == "failed" for r in results) else "ok")
+            decision_count = sum(len(r.get("decisions") or []) for r in results)
+            db.add(
+                AuditLog(
+                    team_id=teams[0].id,
+                    action="meta-brain-sweep",
+                    resource_type="sweep",
+                    detail=f"teams={len(results)} worst={worst} decisions={decision_count}",
+                    meta={
+                        "teams": len(results),
+                        "worst": worst,
+                        "decisions": decision_count,
+                        "results": [
+                            {
+                                "team_id": r.get("team_id"),
+                                "worst": r.get("worst") or r.get("status"),
+                                "decisions": len(r.get("decisions") or []),
+                            }
+                            for r in results
+                        ],
+                    },
+                )
+            )
         await db.commit()
     return {"teams": len(results), "results": results}

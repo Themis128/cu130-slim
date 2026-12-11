@@ -84,7 +84,6 @@ celery_app = Celery(
         "app.worker.tasks.datalake_rewards",
         "app.worker.tasks.telegram_agent",
         "app.worker.tasks.dmr_health",
-        "app.worker.tasks.fleet_brain",
         "app.worker.tasks.auto_gates",
         "app.worker.tasks.consent_healers",
         "app.worker.tasks.linkedin_engagement_score",
@@ -101,6 +100,7 @@ celery_app = Celery(
         "app.worker.tasks.datalake_export",
         "app.worker.tasks.datalake_insights",
         "app.worker.tasks.devapps_sync",
+        "app.worker.tasks.trend_ingest",
         "app.worker.tasks.swetrix_sync",
         "app.worker.tasks.clarity_sync",
         "app.worker.tasks.devapp_channel_actions",
@@ -146,7 +146,6 @@ celery_app = Celery(
         "app.worker.tasks.newsletter_subs",
         "app.worker.tasks.newsletter_issues",
         "app.worker.tasks.ops_agent",
-        "app.worker.tasks.engineering_brain",
         "app.worker.tasks.telegram_incidents",
         "app.worker.tasks.notify_archive",
         "app.worker.tasks.workforce_audit",
@@ -440,11 +439,11 @@ celery_app.conf.update(
         "app.worker.tasks.skool_watch.watch_skool_vec": {"queue": "default"},
         "app.worker.tasks.datalake_export.export_datalake": {"queue": "default"},
         "app.worker.tasks.datalake_insights.datalake_insights_sweep": {"queue": "default"},
+        "app.worker.tasks.trend_ingest.ingest_trends": {"queue": "default"},
         "app.worker.tasks.devapp_channel_actions.run_channel_actions": {"queue": "default"},
         "app.worker.tasks.company_brain.write_company_brain_journal": {"queue": "default"},
         "app.worker.tasks.slack_ops_journal.slack_ops_journal_task": {"queue": "default"},
         "app.worker.tasks.ops_agent.ops_agent_sweep": {"queue": "default"},
-        "app.worker.tasks.engineering_brain.engineering_brain_sweep": {"queue": "default"},
         "app.worker.tasks.notify_archive.notify_archive_ingest": {"queue": "default"},
         "app.worker.tasks.workforce_audit.run_workforce_audit": {"queue": "default"},
         "app.worker.tasks.bluesky_credential.run_bluesky_credential_sweep": {"queue": "default"},
@@ -552,13 +551,6 @@ celery_app.conf.update(
         "meta-infra-retry": {
             "task": "app.worker.tasks.meta_infra_retry.run_meta_infra_retry",
             "schedule": crontab(hour=10, minute=0),
-        },
-        # Fleet-brain — LLM policy layer over the stack-ops control plane.
-        # Whitelist-sanitized wake/sleep/keepawake only; advise mode by
-        # default (FLEET_BRAIN_MODE), deterministic mesh stays authoritative.
-        "fleet-brain-orchestrate": {
-            "task": "app.worker.tasks.fleet_brain.run_fleet_brain_orchestrate",
-            "schedule": crontab(minute="*/15"),
         },
         # Platform-truth reconciliation — re-reads each connected account's
         # live status and flags drift (issue #986).
@@ -853,6 +845,17 @@ celery_app.conf.update(
                 minute=settings.COMPANY_BRAIN_MINUTE,
             ),
         },
+        # Trend ingest — persist Google/TikTok market signals before the
+        # central brain reads them. The task upserts by
+        # (source, query, geo, period_key), so manual/meta-brain requeues are
+        # idempotent. 05:50 Athens leaves a 40min fetch+persist margin.
+        "trend-ingest-daily": {
+            "task": "app.worker.tasks.trend_ingest.ingest_trends",
+            "schedule": crontab(hour=5, minute=50),
+            # A stale morning run is worse than none: the next day supersedes
+            # it and the meta-brain can requeue a fresh one inside 3h.
+            "options": {"expires": 3 * 3600},
+        },
         # Central brain — daily snapshot → decide → journal → dispatch.
         # 06:30 Athens, before the monetization report so its scheduled
         # posts are already on the calendar when briefs generate.
@@ -881,13 +884,6 @@ celery_app.conf.update(
         "ops-agent-sweep": {
             "task": "app.worker.tasks.ops_agent.ops_agent_sweep",
             "schedule": crontab(minute="*/5"),
-        },
-        # Engineering brain — delegates automation-exhausted incidents as
-        # agent-ready GitHub issues; reconciles issues whose incidents
-        # resolved. Read-only against the stack; interval via settings.
-        "engineering-brain-sweep": {
-            "task": "app.worker.tasks.engineering_brain.engineering_brain_sweep",
-            "schedule": timedelta(minutes=settings.ENG_BRAIN_INTERVAL_MINUTES),
         },
         # Telegram channel -> ops_incidents bridge — classifies new archived
         # #critical/#ops posts into incidents the ops-agent sweep triages.

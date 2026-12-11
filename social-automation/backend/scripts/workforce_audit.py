@@ -363,21 +363,6 @@ WORKFORCE = [
         fallback="generation falls back to Cloudflare Workers AI",
     ),
     Worker(
-        "fleet-brain-orchestrate",
-        "app.worker.tasks.fleet_brain.run_fleet_brain_orchestrate",
-        "default",
-        900,
-        goal="Propose (and in act mode apply) bounded fleet policy over the stack-ops control plane",
-        guardrails=(
-            "actions limited to stack-ops wake/sleep/keepawake on managed services",
-            "never sleeps a service with active connections or a keepawake hold",
-            "per-service cooldown + per-cycle action budget — LLM proposals are sanitized, never trusted",
-            "advise mode (default) mutates nothing",
-        ),
-        autonomy="review",  # act mode is an owner-flipped FLEET_BRAIN_MODE env
-        fallback="deterministic mesh (stack-ops sleeper + autoheal) continues unchanged — advisory only",
-    ),
-    Worker(
         "messenger-poll",
         "app.worker.tasks.personal_messenger.poll_personal_messenger",
         "messenger",
@@ -788,34 +773,55 @@ WORKFORCE = [
         ],
     ),
     Worker(
-        "engineering-brain",
-        "app.worker.tasks.engineering_brain.engineering_brain_sweep",
+        "trend-ingest",
+        "app.worker.tasks.trend_ingest.ingest_trends",
+        "default",
+        DAY,
+        goal="Persist fresh Google/TikTok trend signals before the central brain plans the day",
+        guardrails=(
+            "read-only on external trend sources — never posts or mutates platforms",
+            "upsert-only by (source, query, geo, period_key) — requeues never duplicate rows",
+            "feed failures degrade to partial/empty output, never fabricated trend signals",
+        ),
+        autonomy="auto",
+        fallback="failed fetches are logged per source; the next daily beat retries and meta-brain can requeue the idempotent sweep",
+        evidence=[("last trend signal", "SELECT max(captured_at) FROM trend_signals")],
+    ),
+    Worker(
+        "meta-brain",
+        "app.worker.tasks.meta_brain.run_meta_brain",
         "default",
         1800,
         goal=(
-            "Delegate engineering work the ops automation cannot fix — package "
-            "automation-exhausted incidents as agent-ready GitHub issues and "
-            "close the loop when they resolve"
+            "Supervise the funnel/channel brains and their input lanes, requeueing only "
+            "idempotent maintenance tasks and escalating human-shaped failures"
         ),
         guardrails=(
-            "delegation only — never restarts containers, reruns tasks, or mutates the stack",
-            "max 3 new delegations per sweep; incidents under 1h old stay with the ops-agent",
-            "dedupe authoritative in ops_incidents.detail — one open issue per incident fingerprint",
-            "LLM polish is advisory-only — labels, caps and lifecycle are deterministic",
+            "never raises lane paces, bypasses approvals, or publishes content",
+            "auto-actuation limited to idempotent requeues plus internal company_brain memory feedback",
+            "cooldowns derive only from successfully completed meta decisions — skipped/failed attempts never suppress retry",
+            "every sweep leaves an audit_logs heartbeat, even when all domains are ok",
         ),
         autonomy="auto",
-        fallback="github rail failure skips the delegation (logged, retried next pass) — incidents re-candidate, never lost",
-        demand_driven=True,
+        fallback="per-team sweep failures are isolated and journaled; unresolved starvation escalates to Telegram #ops",
         evidence=[
             (
-                "delegations written into incident detail",
-                "SELECT max(updated_at) FROM ops_incidents WHERE detail ? 'eng_delegation'",
+                "last meta-brain heartbeat",
+                "SELECT max(created_at) FROM audit_logs WHERE action='meta-brain-sweep' AND resource_type='sweep'",
+            )
+        ],
+        escalations=[
+            (
+                "suppressed publish targets 7d",
+                "SELECT count(*) FROM post_targets pt JOIN posts p ON p.id=pt.post_id WHERE p.status='suppressed' AND p.updated_at > now() - interval '7 days'",
+                "publish guardrails are rejecting generated work — the feedback memory should make generation adapt before more volume is produced",
+            ),
+            (
+                "stale trend signals",
+                "SELECT CASE WHEN max(captured_at) IS NULL OR max(captured_at) < now() - interval '30 hours' THEN 1 ELSE 0 END FROM trend_signals",
+                "the central brain is planning without fresh market signals; trend-ingest delivery needs inspection",
             ),
         ],
-        pending_sql=(
-            "SELECT count(*) FROM ops_incidents WHERE status IN ('open','triaged','actioned','escalated') "
-            "AND agent_attempts >= 3 AND NOT (detail ? 'eng_delegation')"
-        ),
     ),
     Worker(
         "strategy-brief",
@@ -939,27 +945,6 @@ WORKFORCE = [
             (
                 "last brain proof verdict",
                 "SELECT max(created_at) FROM audit_logs WHERE action='funnel-brain-proof-watch' AND resource_type='sweep'",
-            )
-        ],
-    ),
-    Worker(
-        "meta-brain",
-        "app.worker.tasks.meta_brain.run_meta_brain",
-        "default",
-        1800,  # every 30 min
-        goal="Keep the subordinate brains and funnel/publish lanes observable; self-heal only starvation caused by missed idempotent monitor runs",
-        guardrails=(
-            "auto-actuation is limited to idempotent requeues of funnel-sync/funnel-score",
-            "never raises lane paces, bypasses approval gates, publishes content, or mutates platform state",
-            "human-shaped faults escalate to Telegram ops instead of autonomous repair",
-            "every sweep writes an audit_logs artifact even when no decisions fire",
-        ),
-        autonomy="auto",
-        fallback="cooldown-bound Telegram ops escalation; failed requeue actuation is marked failed in funnel_decisions",
-        evidence=[
-            (
-                "last meta-brain sweep",
-                "SELECT max(created_at) FROM audit_logs WHERE action='meta-brain-sweep' AND resource_type='sweep'",
             )
         ],
     ),
