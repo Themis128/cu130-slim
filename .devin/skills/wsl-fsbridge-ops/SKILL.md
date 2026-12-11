@@ -229,6 +229,21 @@ done
 Only unmount hashes with zero container refs — an in-use empty mount is a
 casualty (fix via recreate/rebind above), not garbage.
 
+## social-metrics instance (2026-12-11)
+
+Third documented service casualty after promtail + cloudflared:
+`social-metrics` crash-looped `nginx: [emerg] no "events" section in
+configuration`. The nginx.conf on the Ubuntu fs was perfectly valid and a
+throwaway container mounting the same source read it fine — but the
+RUNNING container's mount namespace kept a poisoned (empty) view, so
+nginx parsed a header-only file. `docker compose restart` did NOT heal;
+`docker compose up -d --force-recreate` did (healthy, serving /metrics
+200). Confirms the stale-running model above: poison lives in the
+container's own mount namespace, recreate is the heal, never restart.
+Host-side detection is now also covered by
+`compose-mount-doctor/scripts/mount-doctor.sh` (EMPTY/MISSING source scan
++ healthcheck audit — complements the VM-side probes here).
+
 ## Related
 
 - `wsl-docker-doctor` — socket/interop/proxy-respawn classes, `.wslconfig` tuning
