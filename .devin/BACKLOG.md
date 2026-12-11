@@ -7348,3 +7348,10 @@ mounted in this session's server list.
 - [x] Out-of-stack cross-estate meta-brain tick merged as PR #3546 (`.devin/skills/meta-brain-ops`, cron/Devin lane).
 - [ ] Land the observability/governance follow-up: quiet-sweep `audit_logs` artifact, workforce registry entry, read-only `GET /api/v1/ops/meta-brain`, team-scoped publish-queue sensing, architecture docs. After merge deploy/restart workers and verify fresh `action=meta-brain-sweep` rows.
 - [ ] Brain-lane cleanup still open: PRs #3542/#3543/#3544 need semantic conflict + CI resolution. #3544 must not collide with the now-merged `app.worker.tasks.meta_brain` module; rename its infra control-plane worker before landing.
+## 2026-12-11 — fleet-brain orchestrator built (Devin)
+
+- **Fleet-brain (stack-ops orchestrator) is now real**: `app/worker/tasks/fleet_brain.py` + beat `fleet-brain-orchestrate` (*/15) on PR #3544. Named fleet_brain — `meta_brain.py` is the #3545 funnel-supervisor worker. LLM policy layer over the stack-ops idle-sleep control plane — DMR qwen3 proposes, a hard sanitizer disposes (whitelisted wake/sleep/keepawake only, per-service cooldown, TTL floor, action budget).
+- **Ships in advise mode** (`FLEET_BRAIN_MODE=advise` default): journals + TG intel advisory, mutates nothing. Flip to `act` only after watching the advisories prove sane. `off` disables.
+- Workforce roster entry carries autonomy=review — act mode is an owner decision, not an agent one.
+- 28 unit tests cover the sanitizer guardrails + failure paths; new-file coverage gate applies.
+- Unrelated eng-brain docker-compose env diff left uncommitted in the worktree — belongs to a different lane.

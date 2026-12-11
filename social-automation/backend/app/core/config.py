@@ -92,6 +92,15 @@ class Settings(BaseSettings):
     DMR_MEDIA_MODEL: str = ""
     # Chatbot model — needs strong instruction-following (pricing/recruiting/disclosure rules)
     DMR_CHATBOT_MODEL: str = "hf.co/unsloth/Qwen3-4B-Instruct-2507-GGUF:Q4_K_M"
+    # Fleet-brain — LLM policy layer over the stack-ops control plane
+    # (app/worker/tasks/fleet_brain.py). Modes: off | advise (default — journal
+    # only) | act (apply whitelisted wake/sleep/keepawake via stack-ops API).
+    FLEET_BRAIN_MODE: str = "advise"
+    FLEET_BRAIN_MODEL: str = ""  # optional DMR model override for policy calls
+    FLEET_BRAIN_MAX_ACTIONS: int = 3
+    FLEET_BRAIN_COOLDOWN_S: int = 1800  # min seconds between applied actions per service
+    FLEET_BRAIN_KEEPAWAKE_MAX_TTL: int = 7200
+    STACK_OPS_URL: str = "http://stack-ops:8787"
     # Experimental vLLM backend on the same GPU runner (safetensors models only).
     DMR_VLLM_URL: str = "http://host.docker.internal:12435/engines/vllm/v1"
     # Max concurrent DMR requests — protects the 8GB card from KV-cache contention.

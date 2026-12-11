@@ -84,6 +84,7 @@ celery_app = Celery(
         "app.worker.tasks.datalake_rewards",
         "app.worker.tasks.telegram_agent",
         "app.worker.tasks.dmr_health",
+        "app.worker.tasks.fleet_brain",
         "app.worker.tasks.auto_gates",
         "app.worker.tasks.consent_healers",
         "app.worker.tasks.linkedin_engagement_score",
@@ -549,6 +550,13 @@ celery_app.conf.update(
         "meta-infra-retry": {
             "task": "app.worker.tasks.meta_infra_retry.run_meta_infra_retry",
             "schedule": crontab(hour=10, minute=0),
+        },
+        # Fleet-brain — LLM policy layer over the stack-ops control plane.
+        # Whitelist-sanitized wake/sleep/keepawake only; advise mode by
+        # default (FLEET_BRAIN_MODE), deterministic mesh stays authoritative.
+        "fleet-brain-orchestrate": {
+            "task": "app.worker.tasks.fleet_brain.run_fleet_brain_orchestrate",
+            "schedule": crontab(minute="*/15"),
         },
         # Platform-truth reconciliation — re-reads each connected account's
         # live status and flags drift (issue #986).
