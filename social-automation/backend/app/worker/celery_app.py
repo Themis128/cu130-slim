@@ -36,6 +36,7 @@ celery_app = Celery(
         "app.worker.tasks.nextcloud_docs",
         "app.worker.tasks.company_brain",
         "app.worker.tasks.central_brain",
+        "app.worker.tasks.engineering_brain",
         "app.worker.tasks.slack_ops_journal",
         "app.worker.tasks.crm_hygiene",
         "app.worker.tasks.crm_lifecycle",
@@ -84,6 +85,7 @@ celery_app = Celery(
         "app.worker.tasks.datalake_rewards",
         "app.worker.tasks.telegram_agent",
         "app.worker.tasks.dmr_health",
+        "app.worker.tasks.meta_brain",
         "app.worker.tasks.auto_gates",
         "app.worker.tasks.consent_healers",
         "app.worker.tasks.linkedin_engagement_score",
@@ -445,6 +447,7 @@ celery_app.conf.update(
         "app.worker.tasks.workforce_audit.run_workforce_audit": {"queue": "default"},
         "app.worker.tasks.bluesky_credential.run_bluesky_credential_sweep": {"queue": "default"},
         "app.worker.tasks.central_brain.run_central_brain": {"queue": "default"},
+        "app.worker.tasks.engineering_brain.engineering_brain_sweep": {"queue": "default"},
         "app.worker.tasks.crm_hygiene.run_crm_hygiene": {"queue": "default"},
         "app.worker.tasks.linkedin_invites.send_linkedin_invites": {"queue": "default"},
         "app.worker.tasks.lead_emails.send_playbook_email": {"queue": "default"},
@@ -547,6 +550,13 @@ celery_app.conf.update(
         "meta-infra-retry": {
             "task": "app.worker.tasks.meta_infra_retry.run_meta_infra_retry",
             "schedule": crontab(hour=10, minute=0),
+        },
+        # Meta-brain — LLM policy layer over the stack-ops control plane.
+        # Whitelist-sanitized wake/sleep/keepawake only; advise mode by
+        # default (META_BRAIN_MODE), deterministic mesh stays authoritative.
+        "meta-brain-orchestrate": {
+            "task": "app.worker.tasks.meta_brain.run_meta_brain_orchestrate",
+            "schedule": crontab(minute="*/15"),
         },
         # Platform-truth reconciliation — re-reads each connected account's
         # live status and flags drift (issue #986).
@@ -842,6 +852,14 @@ celery_app.conf.update(
                 hour=settings.CENTRAL_BRAIN_HOUR,
                 minute=settings.CENTRAL_BRAIN_MINUTE,
             ),
+        },
+        # Engineering brain — the meta-orchestrator. Delegates incidents the
+        # ops-agent could not fix as agent-ready GitHub issues (the handoff
+        # from ops automation to engineering work) and closes the loop when
+        # they resolve. Interval-driven; read-only against the stack.
+        "engineering-brain-sweep": {
+            "task": "app.worker.tasks.engineering_brain.engineering_brain_sweep",
+            "schedule": crontab(minute=f"*/{settings.ENG_BRAIN_INTERVAL_MINUTES}"),
         },
         # Morning Slack ops journal — scans the SocialAuto workspace alert
         # channels (alerts, engagement-gate, publishing, approvals, leads,

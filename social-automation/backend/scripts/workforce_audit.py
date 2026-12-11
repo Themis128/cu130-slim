@@ -363,6 +363,21 @@ WORKFORCE = [
         fallback="generation falls back to Cloudflare Workers AI",
     ),
     Worker(
+        "meta-brain-orchestrate",
+        "app.worker.tasks.meta_brain.run_meta_brain_orchestrate",
+        "default",
+        900,
+        goal="Propose (and in act mode apply) bounded fleet policy over the stack-ops control plane",
+        guardrails=(
+            "actions limited to stack-ops wake/sleep/keepawake on managed services",
+            "never sleeps a service with active connections or a keepawake hold",
+            "per-service cooldown + per-cycle action budget — LLM proposals are sanitized, never trusted",
+            "advise mode (default) mutates nothing",
+        ),
+        autonomy="review",  # act mode is an owner-flipped META_BRAIN_MODE env
+        fallback="deterministic mesh (stack-ops sleeper + autoheal) continues unchanged — advisory only",
+    ),
+    Worker(
         "messenger-poll",
         "app.worker.tasks.personal_messenger.poll_personal_messenger",
         "messenger",
@@ -771,6 +786,36 @@ WORKFORCE = [
                 "a connected developer app is failing its health pull — needs token re-auth or scope repair before the channel can publish again",
             )
         ],
+    ),
+    Worker(
+        "engineering-brain",
+        "app.worker.tasks.engineering_brain.engineering_brain_sweep",
+        "default",
+        1800,
+        goal=(
+            "Delegate engineering work the ops automation cannot fix — package "
+            "automation-exhausted incidents as agent-ready GitHub issues and "
+            "close the loop when they resolve"
+        ),
+        guardrails=(
+            "delegation only — never restarts containers, reruns tasks, or mutates the stack",
+            "max 3 new delegations per sweep; incidents under 1h old stay with the ops-agent",
+            "dedupe authoritative in ops_incidents.detail — one open issue per incident fingerprint",
+            "LLM polish is advisory-only — labels, caps and lifecycle are deterministic",
+        ),
+        autonomy="auto",
+        fallback="github rail failure skips the delegation (logged, retried next pass) — incidents re-candidate, never lost",
+        demand_driven=True,
+        evidence=[
+            (
+                "delegations written into incident detail",
+                "SELECT max(updated_at) FROM ops_incidents WHERE detail ? 'eng_delegation'",
+            ),
+        ],
+        pending_sql=(
+            "SELECT count(*) FROM ops_incidents WHERE status IN ('open','triaged','actioned','escalated') "
+            "AND agent_attempts >= 3 AND NOT (detail ? 'eng_delegation')"
+        ),
     ),
     Worker(
         "strategy-brief",
