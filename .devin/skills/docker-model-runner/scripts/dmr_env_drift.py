@@ -17,6 +17,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
+from docker_container import resolve_container  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[4]  # <repo>/.devin|cursor/skills/<skill>/scripts/
 ENV_FILE = REPO / ".env"
 CONFIG_PY = REPO / "social-automation" / "backend" / "app" / "core" / "config.py"
@@ -71,7 +74,7 @@ def parse_env(path: Path) -> dict[str, str]:
 
 
 def container_env() -> dict[str, str]:
-    raw = sh(["docker", "exec", CONTAINER, "env"])
+    raw = sh(["docker", "exec", resolve_container(CONTAINER) or CONTAINER, "env"])
     out = {}
     for line in raw.splitlines():
         if "=" in line:

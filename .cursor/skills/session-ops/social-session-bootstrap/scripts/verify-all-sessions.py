@@ -9,7 +9,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "_lib"))
+from docker_container import resolve_container  # noqa: E402
 from skill_http import request, social_api  # noqa: E402
 
 api, token = social_api()
@@ -31,8 +32,9 @@ print()
 print("── Container Health ──")
 for c in ("social-api", "social-worker-messenger", "social-worker-publishing",
           "social-worker-media", "social-worker-default", "celery-beat"):
+    live = resolve_container(c) or c
     r = subprocess.run(
-        ["docker", "inspect", "--format={{.State.Health.Status}}", c],
+        ["docker", "inspect", "--format={{.State.Health.Status}}", live],
         capture_output=True, text=True)
     print(f"  {c}: {r.stdout.strip() if r.returncode == 0 else 'missing'}")
 print()

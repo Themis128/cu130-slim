@@ -42,16 +42,26 @@ import subprocess
 import sys
 import time
 from datetime import UTC, datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_lib"))
+from docker_container import resolve_container  # noqa: E402
 
 PSQL = [
     "docker", "exec", "social-postgres",
     "psql", "-U", "social_user", "-d", "social_automation", "-tA",
 ]
-CELERY_DISPATCH = [
-    "docker", "exec", "social-worker-publishing",
-    "celery", "-A", "app.worker.celery_app:celery_app", "call",
-    "app.worker.tasks.newsletter_issues.dispatch_newsletter_issues",
-]
+
+
+def celery_dispatch_cmd() -> list[str]:
+    worker = (resolve_container("social-worker-publishing", "social-api",
+                                "social-worker-default")
+              or "social-worker-publishing")
+    return [
+        "docker", "exec", worker,
+        "celery", "-A", "app.worker.celery_app:celery_app", "call",
+        "app.worker.tasks.newsletter_issues.dispatch_newsletter_issues",
+    ]
 CIRCUIT_RE = re.compile(r"circuit open until (\S+)")
 
 
@@ -208,7 +218,7 @@ def main() -> int:
     print(f"requeued: {out}")
 
     # ── 5. dispatch ───────────────────────────────────────────────────────
-    d = sh(CELERY_DISPATCH, timeout=120)
+    d = sh(celery_dispatch_cmd(), timeout=120)
     print(f"dispatch fired: {d.splitlines()[-1] if d else '?'}")
 
     # ── 6. optional watch ─────────────────────────────────────────────────
