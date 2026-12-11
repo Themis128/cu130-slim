@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.models.user import AuditLog
 from app.services import meta_brain as mb
 from app.services.meta_brain import (
     DomainState,
@@ -78,6 +79,15 @@ class TestHelpers:
     def test_cooling_naive_ts(self):
         snap = _snap(recent_meta={"meta_requeue_sync": datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=30)})
         assert mb._cooling(snap, "meta_requeue_sync", 3.0) is True
+
+    def test_worst_status_ranking(self):
+        domains = [
+            DomainState("accounts", "degraded", "x"),
+            DomainState("publish_pipeline", "stalled", "x"),
+            DomainState("watchers", "error", "x"),
+        ]
+        assert mb.worst_status(domains) == "stalled"
+        assert mb.worst_status([DomainState("accounts", "ok", "x")]) == "ok"
 
 
 # ---------------------------------------------------------------------------
@@ -449,7 +459,13 @@ class TestRunForTeam:
             out = await run_for_team(db, team)
         assert out["worst"] == "ok"
         assert out["decisions"] == []
-        assert db.add.call_count == 0
+        assert db.add.call_count == 1  # quiet sweeps still leave the workforce artifact
+        artifact = db.add.call_args.args[0]
+        assert isinstance(artifact, AuditLog)
+        assert artifact.action == "meta-brain-sweep"
+        assert artifact.resource_type == "sweep"
+        assert artifact.meta["worst"] == "ok"
+        assert artifact.meta["metrics"]["lead_new"] == 90
 
     @pytest.mark.asyncio
     async def test_sweep_starved_auto_requeue_done(self):
@@ -466,7 +482,8 @@ class TestRunForTeam:
         status = next(d["status"] for d in out["decisions"] if d["kind"] == "meta_requeue_sync")
         assert status == "done"
         assert mock_app.send_task.call_count == 2
-        assert db.add.call_count == len(out["decisions"])
+        assert db.add.call_count == len(out["decisions"]) + 1  # decision rows + sweep artifact
+        assert db.add.call_args_list[-1].args[0].action == "meta-brain-sweep"
 
     @pytest.mark.asyncio
     async def test_sweep_starved_requeue_fails(self):

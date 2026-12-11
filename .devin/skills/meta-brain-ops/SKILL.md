@@ -12,18 +12,19 @@ orchestration continues when no interactive session is open.
 
 ## Position vs the in-stack brains (read before triaging)
 
-Three other "brains" exist INSIDE the docker stack (memory
-`stack-control-plane-mesh`): central-brain (content decisions), ops-agent
-(incident first-hour), engineering-brain PR #3542 (incident exhaustion →
-GitHub issues), and the infra-scoped celery `meta_brain` PR #3544
-(advise-mode wake/sleep proposals). Those are celery workers — they die with
-the stack and own incidents/infra/content only. THIS meta-brain runs outside
-the stack (WSL cron + devin CLI), survives stack outages, and owns the
-cross-estate outstanding-items ledger: human gates, waiting items, watcher
-liveness (including the celery brains' heartbeats), business/platform work.
-Name collision with the celery `meta_brain` task is historical — the celery
-one is infra-scoped and subordinate; the treaty section in the tick prompt
-keeps them non-intersecting.
+Other "brains" exist INSIDE the docker stack: central-brain (content
+decisions), ops-agent (incident first-hour), engineering-brain PR #3542
+(incident exhaustion → GitHub issues), and the celery `meta_brain` merged in
+PR #3545 (funnel projection/lane/watcher/publish-pipeline supervisor). PR
+#3544 proposes a separate infra control-plane policy worker; before landing
+it must keep a distinct task/module name because #3545 owns the
+`app.worker.tasks.meta_brain` module. Those are celery workers — they die
+with the stack and own incidents/infra/content only. THIS meta-brain runs
+outside the stack (WSL cron + devin CLI), survives stack outages, and owns
+the cross-estate outstanding-items ledger: human gates, waiting items,
+watcher liveness (including the celery brains' heartbeats), and
+business/platform work. The treaty section in the tick prompt keeps these
+lanes non-intersecting.
 
 ## Architecture
 

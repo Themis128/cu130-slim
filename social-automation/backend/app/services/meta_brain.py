@@ -29,10 +29,12 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from app.models.content import Post
 from app.models.funnel_state import FunnelDecision, FunnelDecisionStatus, FunnelPerson
 from app.models.ops_watcher import OpsWatcher, WatcherExecutor
 from app.models.queue import PublishQueue
 from app.models.social_account import SocialAccount
+from app.models.user import AuditLog
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +174,10 @@ async def collect(db: Any, team_id: Any) -> MetaSnapshot:
 
     pub = (
         await db.execute(
-            select(func.count(PublishQueue.id), func.min(PublishQueue.scheduled_at)).where(
+            select(func.count(PublishQueue.id), func.min(PublishQueue.scheduled_at))
+            .join(PublishQueue.post)
+            .where(
+                Post.team_id == team_id,
                 PublishQueue.status == "pending",
             )
         )
@@ -437,6 +442,14 @@ async def _execute_escalation(decision: MetaDecision, domains: list[DomainState]
 # ---------------------------------------------------------------------------
 
 
+def worst_status(domains: list[DomainState]) -> str:
+    """Ranked worst domain state for compact reporting."""
+    for rank in ("starved", "stalled", "error", "degraded"):
+        if any(d.status == rank for d in domains):
+            return rank
+    return "ok"
+
+
 def _summary_text(snap: MetaSnapshot, domains: list[DomainState], decisions: list[MetaDecision]) -> str:
     lines = [f"meta-brain sweep {_now().strftime('%Y-%m-%d %H:%M')}Z"]
     for d in domains:
@@ -495,6 +508,43 @@ async def run_for_team(db: Any, team: Any) -> dict[str, Any]:
         db.add(row)
         results.append({"kind": decision.kind, "status": getattr(row.status, "value", str(row.status)), "auto": decision.auto})
 
+    worst = worst_status(domains)
+    domain_map = {d.domain: d.status for d in domains}
+
+    # Workforce-observable artifact: even a quiet sweep must prove it ran.
+    # The company_brain journal is memory/recall; this row is the liveness
+    # evidence scripts/workforce_audit.py can query without depending on
+    # external Chroma/Nextcloud availability.
+    db.add(
+        AuditLog(
+            team_id=team.id,
+            action="meta-brain-sweep",
+            resource_type="sweep",
+            detail=(
+                f"worst={worst} decisions={len(results)} "
+                f"lead_new={snap.lead_new} publish_pending={snap.publish_pending} "
+                f"accounts_unhealthy={snap.accounts_unhealthy}"
+            ),
+            meta={
+                "worst": worst,
+                "domains": domain_map,
+                "decisions": results,
+                "metrics": {
+                    "projection_age_min": round(snap.projection_age_min, 1) if snap.projection_age_min is not None else None,
+                    "persons_total": snap.persons_total,
+                    "lead_new": snap.lead_new,
+                    "lead_new_no_email": snap.lead_new_no_email,
+                    "nurture_backlog": snap.nurture_backlog,
+                    "invites_7d": snap.invites_7d,
+                    "decisions_today": snap.decisions_today,
+                    "watchers_failing": snap.watchers_failing,
+                    "publish_pending": snap.publish_pending,
+                    "publish_oldest_age_h": round(snap.publish_oldest_age_h, 2) if snap.publish_oldest_age_h is not None else None,
+                    "accounts_unhealthy": snap.accounts_unhealthy,
+                },
+            },
+        )
+    )
     await db.flush()
 
     summary = _summary_text(snap, domains, decisions)
@@ -510,14 +560,9 @@ async def run_for_team(db: Any, team: Any) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 — journaling must never break a sweep
         logger.warning("meta_brain journal failed: %s", str(exc)[:120])
 
-    worst = "ok"
-    for rank in ("starved", "stalled", "error", "degraded"):
-        if any(d.status == rank for d in domains):
-            worst = rank
-            break
     return {
         "team_id": str(team.id),
         "worst": worst,
-        "domains": {d.domain: d.status for d in domains},
+        "domains": domain_map,
         "decisions": results,
     }

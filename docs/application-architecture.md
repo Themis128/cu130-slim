@@ -617,6 +617,10 @@ app/services/
 │   │                           (source="central-brain"). Unhealthy or
 │   │                           majority-failure channels emit health
 │   │                           decisions only — never posts.
+│   ├── meta_brain.py         — 30min funnel/publish supervisor: projection
+│   │                           freshness, lane stalls, watcher failures,
+│   │                           queue drain + account health → bounded
+│   │                           idempotent requeue or Telegram ops escalation
 │   ├── cf_analytics.py       — Cloudflare analytics client
 │   ├── web_analytics.py      — Web analytics aggregation
 │   ├── support_report.py     — Support report builder
@@ -753,6 +757,11 @@ app/worker/tasks/
 │                             snapshot all signals → score channels vs market
 │                             trends → journal plan → dispatch post actions
 │                             via schedule_report_actions (full-auto)
+├── meta_brain.py           — run_meta_brain: 30min supervisor sweep —
+│                             watches whether the brain/funnel/publish loops
+│                             themselves are starved; auto action limited to
+│                             idempotent funnel monitor requeues, everything
+│                             human-shaped escalates to ops
 ├── lead_emails.py          — send_playbook_email (lead-magnet drip)
 ├── crm_hygiene.py          — run_crm_hygiene: weekly dedupe/quarantine —
 │                             duplicate losers marked Dead + audit note on the
@@ -949,6 +958,9 @@ Beat Schedule:
 │                          │  (snapshot→decide→journal→       │ 06:30    │
 │                          │   dispatch; before monetization │          │
 │                          │   report + strategy brief)       │          │
+│ meta-brain-sweep         │ meta_brain.run_meta_brain       │ 30min    │
+│                          │  (supervisor: projection/lanes/ │ :07/:37  │
+│                          │   watchers/publish pipeline)    │          │
 │ company-brain-journal    │ company_brain.write_company_    │ daily    │
 │                          │  brain_journal                  │ 23:45    │
 │ daily-promo-scan         │ promo_scan.run_promo_scan       │ daily    │
@@ -1311,6 +1323,22 @@ quality → media → compliance → scheduled/draft chain every report lane
 uses, capped at 5 posts/team/day and idempotent per day. Governed in
 `workforce_audit.py` (autonomy=auto) with an escalation on `ok=false`
 devapp snapshots.
+
+**Meta-brain — the supervisor loop** — `meta-brain-sweep` (`:07/:37`,
+default queue) watches the health of the loops themselves rather than
+individual leads or posts. `services/meta_brain.py` senses funnel-projection
+freshness, LinkedIn invite-lane movement, Celery watcher failures,
+team-scoped publish-queue drain, and account token health; pure deterministic
+classification produces `meta_*` decisions. The only automatic actuation is a
+bounded, cooldowned requeue of the idempotent `run_funnel_sync` and
+`run_funnel_score` monitors. Starvation after requeue, stalled lanes, failing
+watchers, and stuck publishing escalate to Telegram ops. Every sweep writes
+an `audit_logs` row (`action=meta-brain-sweep`) for workforce liveness, any
+fired decisions to `funnel_decisions`, and a compact `company_brain` memory;
+`GET /api/v1/ops/meta-brain` exposes a read-only live preview plus the latest
+artifact. The cross-estate out-of-stack meta-brain remains the
+`meta-brain-ops` cron lane — this Celery worker is the in-stack subordinate
+supervisor. See `docs/meta-brain-supervisor.md`.
 
 **Growth initiatives & ad-campaign analytics** — off-platform growth
 pushes (e.g. LinkedIn's monthly Page invitation credits) are recorded as
