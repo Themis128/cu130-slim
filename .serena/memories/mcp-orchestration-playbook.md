@@ -232,3 +232,12 @@ stay as defense in depth. Route any plugin/connector cleanup task here.
 Gotchas: `--yes` is mandatory in automation (interactive prompt aborts
 in pipes); already-open sessions keep removed servers' handles until
 restart — don't misread as failure.
+
+- 2026-12-11 correction: Meta App Review verdict routing post-submit must use
+  `meta_review_status.py` (DOM transition) + `meta_review_graph_status.py`
+  (permission flip), NOT `app_review_watch.py`; the latter is only a
+  pre-submission test-counter probe and its post-submit `ready` output is not
+  a verdict. `meta_review_status.py` cron requires
+  `~/.local/state/meta-review-status/` to pre-exist or its redirect kills the
+  job before Python starts.
+
