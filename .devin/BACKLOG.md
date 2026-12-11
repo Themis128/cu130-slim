@@ -7342,10 +7342,10 @@ mounted in this session's server list.
 - **trend_signals table is empty** — the trendwatch lane writes rows only when run; consider wiring it to a beat if trend-driven content becomes the standing pattern.
 - MCP gateway 8013 died mid-session; recovered via `mcp-full-recovery.ps1` (Windows path — the WSL wrapper passes a `/mnt/c` path PowerShell can't read, use winrun with `C:\Users\...`). `/health` curl is NOT a valid liveness probe — the gateway only serves `/mcp`; verify with a real MCP call instead.
 
-## 2026-12-11 — meta-brain orchestrator built (Devin)
+## 2026-12-11 — fleet-brain orchestrator built (Devin)
 
-- **Meta-brain is now real**: `app/worker/tasks/meta_brain.py` + beat `meta-brain-orchestrate` (*/15) on PR #3544. LLM policy layer over the stack-ops idle-sleep control plane — DMR qwen3 proposes, a hard sanitizer disposes (whitelisted wake/sleep/keepawake only, per-service cooldown, TTL floor, action budget).
-- **Ships in advise mode** (`META_BRAIN_MODE=advise` default): journals + TG intel advisory, mutates nothing. Flip to `act` only after watching the advisories prove sane. `off` disables.
+- **Fleet-brain (stack-ops orchestrator) is now real**: `app/worker/tasks/fleet_brain.py` + beat `fleet-brain-orchestrate` (*/15) on PR #3544. Named fleet_brain — `meta_brain.py` is the #3545 funnel-supervisor worker. LLM policy layer over the stack-ops idle-sleep control plane — DMR qwen3 proposes, a hard sanitizer disposes (whitelisted wake/sleep/keepawake only, per-service cooldown, TTL floor, action budget).
+- **Ships in advise mode** (`FLEET_BRAIN_MODE=advise` default): journals + TG intel advisory, mutates nothing. Flip to `act` only after watching the advisories prove sane. `off` disables.
 - Workforce roster entry carries autonomy=review — act mode is an owner decision, not an agent one.
 - 28 unit tests cover the sanitizer guardrails + failure paths; new-file coverage gate applies.
 - Unrelated eng-brain docker-compose env diff left uncommitted in the worktree — belongs to a different lane.

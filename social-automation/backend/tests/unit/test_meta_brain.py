@@ -1,341 +1,621 @@
-"""Meta-brain worker: policy sanitize + orchestrate cycle tests."""
+"""Unit tests for meta_brain — the supervisor brain.
+
+analyze() and decide() are pure and pinned exhaustively here; collect()
+and run_for_team() are covered with mocked async SQLAlchemy sessions.
+"""
 
 from __future__ import annotations
 
-import json
+import uuid
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import app.worker.tasks.meta_brain as MB
+from app.services import meta_brain as mb
+from app.services.meta_brain import (
+    DomainState,
+    MetaDecision,
+    MetaSnapshot,
+    analyze,
+    decide,
+    run_for_team,
+)
 
 
-@pytest.fixture
-def status():
-    return {
-        "comfyui": {"state": "running", "last_active_ago_s": 5000, "active_conns": 0, "keepawake_s": 0},
-        "metabase": {"state": "exited", "last_active_ago_s": 9000, "active_conns": 0, "keepawake_s": 0},
-        "linkedin-browser-sidecar": {"state": "running", "last_active_ago_s": 10, "active_conns": 2, "keepawake_s": 0},
-        "portainer": {"state": "running", "last_active_ago_s": 600, "active_conns": 0, "keepawake_s": 300},
-    }
-
-
-# ── _sanitize ──────────────────────────────────────────────────────────
-
-
-class TestSanitize:
-    kw = dict(now=1000.0, max_actions=3, cooldown_s=1800, max_ttl=7200)
-
-    def test_unknown_service_rejected(self, status):
-        acts, rej = MB._sanitize({"actions": [{"service": "postgres", "action": "sleep"}]}, status, {}, **self.kw)
-        assert acts == [] and "not a managed service" in rej[0]
-
-    def test_disallowed_action_rejected(self, status):
-        acts, rej = MB._sanitize({"actions": [{"service": "comfyui", "action": "rm"}]}, status, {}, **self.kw)
-        assert acts == [] and "not allowed" in rej[0]
-
-    def test_sleep_busy_service_rejected(self, status):
-        acts, rej = MB._sanitize({"actions": [{"service": "linkedin-browser-sidecar", "action": "sleep"}]}, status, {}, **self.kw)
-        assert acts == [] and "active connections" in rej[0]
-
-    def test_sleep_during_keepawake_rejected(self, status):
-        acts, rej = MB._sanitize({"actions": [{"service": "portainer", "action": "sleep"}]}, status, {}, **self.kw)
-        assert acts == [] and "keepawake" in rej[0]
-
-    def test_wake_running_rejected(self, status):
-        acts, rej = MB._sanitize({"actions": [{"service": "comfyui", "action": "wake"}]}, status, {}, **self.kw)
-        assert acts == [] and "already running" in rej[0]
-
-    def test_sleep_already_down_rejected(self, status):
-        acts, rej = MB._sanitize({"actions": [{"service": "metabase", "action": "sleep"}]}, status, {}, **self.kw)
-        assert acts == [] and "already down" in rej[0]
-
-    def test_cooldown_blocks_repeat(self, status):
-        acts, rej = MB._sanitize(
-            {"actions": [{"service": "metabase", "action": "wake"}]},
-            status,
-            {"metabase": 950.0},
-            **self.kw,
-        )
-        assert acts == [] and "cooldown" in rej[0]
-
-    def test_budget_caps_actions(self, status):
-        raw = {"actions": [
-            {"service": "metabase", "action": "wake"},
-            {"service": "comfyui", "action": "sleep"},
-            {"service": "portainer", "action": "keepawake", "ttl": 99999},
-            {"service": "metabase", "action": "wake"},
-        ]}
-        acts, rej = MB._sanitize(raw, status, {}, now=1000.0, max_actions=3, cooldown_s=0, max_ttl=7200)
-        assert len(acts) == 3 and "budget" in rej[-1]
-        # keepawake ttl clamped to max_ttl
-        assert acts[2]["ttl"] == 7200
-
-    def test_keepawake_ttl_floor(self, status):
-        acts, _ = MB._sanitize(
-            {"actions": [{"service": "portainer", "action": "keepawake", "ttl": 5}]},
-            status, {}, **self.kw,
-        )
-        assert acts[0]["ttl"] == 60
-
-    def test_missing_actions_list(self, status):
-        acts, rej = MB._sanitize({"note": "hi"}, status, {}, **self.kw)
-        assert acts == [] and rej
-
-    def test_valid_actions_pass_through(self, status):
-        acts, rej = MB._sanitize(
-            {"actions": [
-                {"service": "metabase", "action": "wake", "reason": "dashboard hour"},
-                {"service": "comfyui", "action": "sleep", "reason": "idle 5k s"},
-            ]},
-            status, {}, **self.kw,
-        )
-        assert [a["service"] for a in acts] == ["metabase", "comfyui"] and rej == []
-
-
-# ── _apply_action URL mapping ─────────────────────────────────────────
-
-
-class TestApplyAction:
-    @pytest.mark.asyncio
-    async def test_verb_mapping(self):
-        calls = []
-
-        class _C:
-            async def post(self, url, params=None, timeout=None):
-                calls.append((url, params))
-                return SimpleNamespace(status_code=200, text="ok")
-
-        c = _C()
-        assert (await MB._apply_action(c, "http://x", {"service": "s", "action": "wake", "ttl": None}))["ok"]
-        assert (await MB._apply_action(c, "http://x", {"service": "s", "action": "sleep", "ttl": None}))["ok"]
-        assert (await MB._apply_action(c, "http://x", {"service": "s", "action": "keepawake", "ttl": 300}))["ok"]
-        assert calls[0][0] == "http://x/wake/s"
-        assert calls[1][0] == "http://x/sleep/s"
-        assert calls[2] == ("http://x/keepawake/s", {"ttl": 300})
-
-
-# ── _orchestrate cycle ────────────────────────────────────────────────
-
-
-def _settings(**kw):
-    d = dict(
-        META_BRAIN_MODE="advise",
-        META_BRAIN_MODEL="",
-        META_BRAIN_MAX_ACTIONS=3,
-        META_BRAIN_COOLDOWN_S=0,
-        META_BRAIN_KEEPAWAKE_MAX_TTL=7200,
-        STACK_OPS_URL="http://stack-ops:8787",
-        REDIS_URL="redis://r/0",
+def _snap(**kw) -> MetaSnapshot:
+    base = dict(
+        projection_age_min=30.0,
+        persons_total=100,
+        lead_new=10,
+        lead_new_no_email=8,
+        nurture_backlog=5,
+        invites_7d=3,
+        decisions_today=1,
+        watchers_failing=[],
+        publish_pending=2,
+        publish_oldest_age_h=1.0,
+        accounts_unhealthy=0,
+        recent_meta={},
     )
-    d.update(kw)
-    return SimpleNamespace(**d)
+    base.update(kw)
+    return MetaSnapshot(**base)
 
 
-@pytest.fixture
-def patched(monkeypatch, status):
-    published = []
-    applied = []
-    alerts = []
-
-    monkeypatch.setattr("app.core.config.get_settings", lambda: _settings())
-    monkeypatch.setattr(MB, "_load_journal", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr(MB, "_publish", AsyncMock(side_effect=lambda *a, **k: published.append(a)))
-    monkeypatch.setattr(MB, "_alert", AsyncMock(side_effect=lambda *a: alerts.append(a)))
-    monkeypatch.setattr(MB, "_apply_action", AsyncMock(side_effect=lambda c, b, a: applied.append(a) or {"ok": True, "status": 200, "body": "ok"}))
-    monkeypatch.setattr(MB, "_fetch_status", AsyncMock(return_value=status))
-    return SimpleNamespace(published=published, applied=applied, alerts=alerts)
+# ---------------------------------------------------------------------------
+# small helpers
+# ---------------------------------------------------------------------------
 
 
-class TestOrchestrate:
-    @pytest.mark.asyncio
-    async def test_off_mode_noop(self, monkeypatch, patched):
-        monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(META_BRAIN_MODE="off"))
-        out = await MB._orchestrate()
-        assert out == {"mode": "off", "actions": []}
-        assert not patched.published
+class TestHelpers:
+    def test_hours_old_none(self):
+        assert mb._hours_old(None) is None
 
-    @pytest.mark.asyncio
-    async def test_advise_applies_nothing(self, monkeypatch, patched):
-        import app.services.dmr as dmr
+    def test_hours_old_naive(self):
+        ts = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=2)
+        assert 1.9 < mb._hours_old(ts) < 2.1
 
-        monkeypatch.setattr(
-            dmr, "call_dmr_chat",
-            AsyncMock(return_value={"json": {"actions": [{"service": "metabase", "action": "wake", "reason": "r"}], "note": "n"}}),
+    def test_hours_old_aware(self):
+        ts = datetime.now(UTC) - timedelta(hours=4)
+        assert 3.9 < mb._hours_old(ts) < 4.1
+
+    def test_hours_old_future_clamps_zero(self):
+        ts = datetime.now(UTC) + timedelta(hours=1)
+        assert mb._hours_old(ts) == 0.0
+
+    def test_cooling_absent(self):
+        assert mb._cooling(_snap(), "meta_requeue_sync", 3.0) is False
+
+    def test_cooling_inside_window(self):
+        snap = _snap(recent_meta={"meta_requeue_sync": datetime.now(UTC) - timedelta(minutes=30)})
+        assert mb._cooling(snap, "meta_requeue_sync", 3.0) is True
+
+    def test_cooling_outside_window(self):
+        snap = _snap(recent_meta={"meta_requeue_sync": datetime.now(UTC) - timedelta(hours=5)})
+        assert mb._cooling(snap, "meta_requeue_sync", 3.0) is False
+
+    def test_cooling_naive_ts(self):
+        snap = _snap(recent_meta={"meta_requeue_sync": datetime.now(UTC).replace(tzinfo=None) - timedelta(minutes=30)})
+        assert mb._cooling(snap, "meta_requeue_sync", 3.0) is True
+
+
+# ---------------------------------------------------------------------------
+# analyze — pure classification
+# ---------------------------------------------------------------------------
+
+
+class TestAnalyze:
+    def test_no_projection_rows_is_starved(self):
+        domains = analyze(_snap(projection_age_min=None))
+        assert {d.domain: d.status for d in domains}["funnel_projection"] == "starved"
+
+    def test_starved_projection(self):
+        domains = analyze(_snap(projection_age_min=200.0))
+        d = next(x for x in domains if x.domain == "funnel_projection")
+        assert d.status == "starved" and "200min" in d.reason
+
+    def test_degraded_projection(self):
+        domains = analyze(_snap(projection_age_min=100.0))
+        d = next(x for x in domains if x.domain == "funnel_projection")
+        assert d.status == "degraded"
+
+    def test_ok_projection(self):
+        domains = analyze(_snap(projection_age_min=10.0))
+        d = next(x for x in domains if x.domain == "funnel_projection")
+        assert d.status == "ok"
+
+    def test_lane_stalled(self):
+        domains = analyze(_snap(lead_new=500, invites_7d=0))
+        d = next(x for x in domains if x.domain == "linkedin_lane")
+        assert d.status == "stalled" and "500" in d.reason
+
+    def test_lane_ok_when_mass_small(self):
+        domains = analyze(_snap(lead_new=10, invites_7d=0))
+        d = next(x for x in domains if x.domain == "linkedin_lane")
+        assert d.status == "ok"
+
+    def test_lane_ok_when_stamps_present(self):
+        domains = analyze(_snap(lead_new=500, invites_7d=5))
+        d = next(x for x in domains if x.domain == "linkedin_lane")
+        assert d.status == "ok"
+
+    def test_watchers_error(self):
+        domains = analyze(_snap(watchers_failing=["a", "b"]))
+        d = next(x for x in domains if x.domain == "watchers")
+        assert d.status == "error" and "a, b" in d.reason
+
+    def test_watchers_ok(self):
+        domains = analyze(_snap())
+        d = next(x for x in domains if x.domain == "watchers")
+        assert d.status == "ok"
+
+    def test_publish_stalled(self):
+        domains = analyze(_snap(publish_pending=5, publish_oldest_age_h=8.0))
+        d = next(x for x in domains if x.domain == "publish_pipeline")
+        assert d.status == "stalled"
+
+    def test_publish_ok_when_empty(self):
+        domains = analyze(_snap(publish_pending=0, publish_oldest_age_h=None))
+        d = next(x for x in domains if x.domain == "publish_pipeline")
+        assert d.status == "ok"
+
+    def test_publish_ok_when_young(self):
+        domains = analyze(_snap(publish_pending=5, publish_oldest_age_h=2.0))
+        d = next(x for x in domains if x.domain == "publish_pipeline")
+        assert d.status == "ok"
+
+    def test_accounts_degraded(self):
+        domains = analyze(_snap(accounts_unhealthy=3))
+        d = next(x for x in domains if x.domain == "accounts")
+        assert d.status == "degraded"
+
+    def test_accounts_ok(self):
+        domains = analyze(_snap(accounts_unhealthy=0))
+        d = next(x for x in domains if x.domain == "accounts")
+        assert d.status == "ok"
+
+    def test_publish_age_none_with_pending(self):
+        # defensive: pending rows but unknown age never stalls
+        domains = analyze(_snap(publish_pending=3, publish_oldest_age_h=None))
+        d = next(x for x in domains if x.domain == "publish_pipeline")
+        assert d.status == "ok"
+
+
+# ---------------------------------------------------------------------------
+# decide — pure decision rules
+# ---------------------------------------------------------------------------
+
+
+def _domains(snap: MetaSnapshot) -> list[DomainState]:
+    return analyze(snap)
+
+
+class TestDecide:
+    def test_healthy_system_no_decisions(self):
+        snap = _snap()
+        assert decide(snap, _domains(snap)) == []
+
+    def test_starved_first_time_auto_requeue(self):
+        snap = _snap(projection_age_min=200.0)
+        out = decide(snap, _domains(snap))
+        assert len(out) == 1
+        assert out[0].kind == "meta_requeue_sync" and out[0].auto is True
+        assert out[0].priority >= 90
+
+    def test_starved_inside_requeue_cooldown_escalates(self):
+        snap = _snap(
+            projection_age_min=200.0,
+            recent_meta={"meta_requeue_sync": datetime.now(UTC) - timedelta(hours=1)},
         )
-        out = await MB._orchestrate()
-        assert out["mode"] == "advise" and len(out["actions"]) == 1 and out["applied"] == []
-        assert not patched.applied  # advise never touches stack-ops
-        assert patched.published  # journaled
-        assert patched.alerts and patched.alerts[0][0] == "intel"
+        out = decide(snap, _domains(snap))
+        assert len(out) == 1
+        assert out[0].kind == "meta_starvation" and out[0].auto is False
+        assert "infrastructure" in out[0].instruction
 
-    @pytest.mark.asyncio
-    async def test_act_applies_whitelisted(self, monkeypatch, patched):
-        import app.services.dmr as dmr
-
-        monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(META_BRAIN_MODE="act"))
-        monkeypatch.setattr(
-            dmr, "call_dmr_chat",
-            AsyncMock(return_value={"json": {"actions": [
-                {"service": "metabase", "action": "wake"},
-                {"service": "postgres", "action": "sleep"},  # not managed → rejected
-            ]}}),
+    def test_starved_both_cooling_no_decision(self):
+        snap = _snap(
+            projection_age_min=200.0,
+            recent_meta={
+                "meta_requeue_sync": datetime.now(UTC) - timedelta(hours=1),
+                "meta_starvation": datetime.now(UTC) - timedelta(hours=2),
+            },
         )
-        out = await MB._orchestrate()
-        assert [a["service"] for a in patched.applied] == ["metabase"]
-        assert any("not a managed" in r for r in out["rejected"])
-        # cooldown timestamp recorded for the applied service
-        assert patched.published[-1][2] == {"metabase": out["ts"]}
-        assert patched.alerts and patched.alerts[0][0] == "ops"
+        assert decide(snap, _domains(snap)) == []
 
-    @pytest.mark.asyncio
-    async def test_dmr_failure_no_actions(self, monkeypatch, patched):
-        import app.services.dmr as dmr
+    def test_degraded_projection_no_decision(self):
+        snap = _snap(projection_age_min=100.0)
+        assert decide(snap, _domains(snap)) == []
 
-        monkeypatch.setattr(dmr, "call_dmr_chat", AsyncMock(side_effect=ConnectionError("dmr down")))
-        out = await MB._orchestrate()
-        assert "DMR policy call failed" in out["error"] and out["actions"] == []
+    def test_lane_stalled_escalates(self):
+        snap = _snap(lead_new=500, invites_7d=0)
+        out = decide(snap, _domains(snap))
+        kinds = [d.kind for d in out]
+        assert "meta_lane_stalled" in kinds
+        lane = next(d for d in out if d.kind == "meta_lane_stalled")
+        assert lane.auto is False and "lane" in lane.instruction.lower()
 
-    @pytest.mark.asyncio
-    async def test_malformed_policy_no_actions(self, monkeypatch, patched):
-        import app.services.dmr as dmr
-
-        monkeypatch.setattr(dmr, "call_dmr_chat", AsyncMock(return_value={"text": "not json"}))
-        out = await MB._orchestrate()
-        assert "not valid JSON" in out["error"] and not patched.applied
-
-    @pytest.mark.asyncio
-    async def test_stack_ops_unreachable(self, monkeypatch, patched):
-        monkeypatch.setattr(MB, "_fetch_status", AsyncMock(side_effect=Exception("conn refused")))
-        out = await MB._orchestrate()
-        assert "stack-ops status unreachable" in out["error"]
-        assert not patched.applied
-
-
-# ── prompt builder ────────────────────────────────────────────────────
-
-
-def test_build_prompt_lists_fleet(status):
-    p = MB._build_prompt(status, [{"ts": 1, "actions": []}])
-    assert "comfyui" in p and "metabase" in p and "keepawake_s" in p
-    assert "Recent meta-brain decisions" in p
-
-
-# ── infra helpers ─────────────────────────────────────────────────────
-
-
-class _FakeRedis:
-    """Minimal async Redis double for journal helpers."""
-
-    def __init__(self):
-        self.lists: dict[str, list[str]] = {}
-        self.hashes: dict[str, dict[str, str]] = {}
-        self.strings: dict[str, str] = {}
-        self.trim_calls: list[tuple] = []
-
-    async def lrange(self, key, start, stop):
-        return self.lists.get(key, [])[start : stop + 1]
-
-    async def hgetall(self, key):
-        return self.hashes.get(key, {})
-
-    async def lpush(self, key, val):
-        self.lists.setdefault(key, []).insert(0, val)
-
-    async def ltrim(self, key, start, stop):
-        self.trim_calls.append((key, start, stop))
-        self.lists[key] = self.lists.get(key, [])[start : stop + 1]
-
-    async def setex(self, key, ttl, val):
-        self.strings[key] = val
-
-    async def hset(self, key, mapping=None, **_):
-        self.hashes.setdefault(key, {}).update(mapping or {})
-
-    async def aclose(self):
-        pass
-
-
-class TestJournalHelpers:
-    @pytest.mark.asyncio
-    async def test_load_journal_roundtrip(self, monkeypatch):
-        import redis.asyncio as aioredis
-
-        fr = _FakeRedis()
-        fr.lists[MB._JOURNAL_KEY] = [json.dumps({"ts": 2}), json.dumps({"ts": 1})]
-        fr.hashes[MB._LAST_ACTION_KEY] = {"metabase": "123.5"}
-        monkeypatch.setattr(aioredis, "from_url", lambda *a, **k: fr)
-        journal, last = await MB._load_journal("redis://x")
-        assert [j["ts"] for j in journal] == [2, 1]
-        assert last == {"metabase": 123.5}
-
-    @pytest.mark.asyncio
-    async def test_load_journal_fail_open(self, monkeypatch):
-        import redis.asyncio as aioredis
-
-        monkeypatch.setattr(aioredis, "from_url", Mock(side_effect=Exception("no redis")))
-        journal, last = await MB._load_journal("redis://x")
-        assert journal == [] and last == {}
-
-    @pytest.mark.asyncio
-    async def test_publish_writes_journal_status_and_timestamps(self, monkeypatch):
-        import redis.asyncio as aioredis
-
-        fr = _FakeRedis()
-        monkeypatch.setattr(aioredis, "from_url", lambda *a, **k: fr)
-        entry = {"ts": 1, "mode": "act", "actions": []}
-        await MB._publish("redis://x", entry, {"metabase": 99.0})
-        assert json.loads(fr.lists[MB._JOURNAL_KEY][0]) == entry
-        assert json.loads(fr.strings[MB._STATUS_KEY]) == entry
-        assert fr.hashes[MB._LAST_ACTION_KEY] == {"metabase": "99.0"}
-
-    @pytest.mark.asyncio
-    async def test_publish_fail_open(self, monkeypatch):
-        import redis.asyncio as aioredis
-
-        monkeypatch.setattr(aioredis, "from_url", Mock(side_effect=Exception("no redis")))
-        await MB._publish("redis://x", {"ts": 1}, {})  # must not raise
-
-
-class TestFetchStatus:
-    @pytest.mark.asyncio
-    async def test_parses_status_map(self):
-        payload = {"svc": {"state": "running"}}
-        client = SimpleNamespace(
-            get=AsyncMock(return_value=SimpleNamespace(json=lambda: payload, raise_for_status=lambda: None))
+    def test_lane_stalled_cooling(self):
+        snap = _snap(
+            lead_new=500,
+            invites_7d=0,
+            recent_meta={"meta_lane_stalled": datetime.now(UTC) - timedelta(hours=1)},
         )
-        assert await MB._fetch_status(client, "http://x") == payload
-        client.get.assert_awaited_once_with("http://x/status", timeout=15.0)
+        assert not [d for d in decide(snap, _domains(snap)) if d.kind == "meta_lane_stalled"]
 
-    @pytest.mark.asyncio
-    async def test_non_dict_payload_empty(self):
-        client = SimpleNamespace(
-            get=AsyncMock(return_value=SimpleNamespace(json=lambda: [1], raise_for_status=lambda: None))
+    def test_watcher_fail_escalates(self):
+        snap = _snap(watchers_failing=["w1", "w2"])
+        out = decide(snap, _domains(snap))
+        w = next(d for d in out if d.kind == "meta_watcher_fail")
+        assert "w1, w2" in w.instruction and w.auto is False
+
+    def test_watcher_fail_cooling(self):
+        snap = _snap(
+            watchers_failing=["w1"],
+            recent_meta={"meta_watcher_fail": datetime.now(UTC) - timedelta(hours=1)},
         )
-        assert await MB._fetch_status(client, "http://x") == {}
+        assert not [d for d in decide(snap, _domains(snap)) if d.kind == "meta_watcher_fail"]
+
+    def test_publish_stuck_escalates(self):
+        snap = _snap(publish_pending=9, publish_oldest_age_h=10.0)
+        out = decide(snap, _domains(snap))
+        p = next(d for d in out if d.kind == "meta_publish_stuck")
+        assert p.auto is False
+
+    def test_publish_stuck_cooling(self):
+        snap = _snap(
+            publish_pending=9,
+            publish_oldest_age_h=10.0,
+            recent_meta={"meta_publish_stuck": datetime.now(UTC) - timedelta(hours=1)},
+        )
+        assert not [d for d in decide(snap, _domains(snap)) if d.kind == "meta_publish_stuck"]
+
+    def test_multiple_domains_multiple_decisions(self):
+        snap = _snap(projection_age_min=200.0, lead_new=500, invites_7d=0, watchers_failing=["x"])
+        out = decide(snap, _domains(snap))
+        kinds = {d.kind for d in out}
+        assert {"meta_requeue_sync", "meta_lane_stalled", "meta_watcher_fail"} <= kinds
 
 
-class TestAlert:
+# ---------------------------------------------------------------------------
+# execute helpers
+# ---------------------------------------------------------------------------
+
+
+class TestExecute:
     @pytest.mark.asyncio
-    async def test_sends_truncated_text(self, monkeypatch):
-        import app.services.slack_notifications as sn
-
-        send = AsyncMock()
-        monkeypatch.setattr(sn, "send_telegram_alert", send)
-        await MB._alert("intel", "x" * 4000)
-        send.assert_awaited_once()
-        assert len(send.await_args.args[1]) == 3500
+    async def test_requeue_sync_success(self):
+        with patch("app.worker.celery_app.celery_app") as mock_app:
+            out = await mb._execute_requeue_sync()
+        assert out["mode"] == "dispatch"
+        assert set(out["queued"]) == {"run_funnel_sync", "run_funnel_score"}
+        assert "error" not in out
+        assert mock_app.send_task.call_count == 2
 
     @pytest.mark.asyncio
-    async def test_alert_failure_fail_open(self, monkeypatch):
-        import app.services.slack_notifications as sn
+    async def test_requeue_sync_broker_down(self):
+        with patch("app.worker.celery_app.celery_app") as mock_app:
+            mock_app.send_task.side_effect = RuntimeError("broker down")
+            out = await mb._execute_requeue_sync()
+        assert out.get("error") and out["queued"] == []
 
-        monkeypatch.setattr(sn, "send_telegram_alert", AsyncMock(side_effect=Exception("tg down")))
-        await MB._alert("intel", "boom")  # must not raise
+    @pytest.mark.asyncio
+    async def test_escalation_sends_telegram(self):
+        dec = MetaDecision(kind="meta_starvation", instruction="check infra", reason="x", auto=False)
+        domains = [DomainState("funnel_projection", "starved", "stale"), DomainState("watchers", "ok", "fine")]
+        with patch("app.services.slack_notifications.send_telegram_alert", new=AsyncMock(return_value=True)) as tg:
+            out = await mb._execute_escalation(dec, domains)
+        assert out == {"mode": "escalated", "telegram_sent": True}
+        text = tg.await_args.args[1]
+        assert "meta_starvation" in text and "funnel_projection=starved" in text
+
+    @pytest.mark.asyncio
+    async def test_escalation_telegram_failure(self):
+        dec = MetaDecision(kind="meta_lane_stalled", instruction="x", reason="y", auto=False)
+        with patch("app.services.slack_notifications.send_telegram_alert", new=AsyncMock(return_value=False)):
+            out = await mb._execute_escalation(dec, [])
+        assert out["telegram_sent"] is False
 
 
-def test_task_wrapper(monkeypatch):
-    monkeypatch.setattr(MB, "_orchestrate", AsyncMock(return_value={"mode": "off"}))
-    monkeypatch.setattr(MB, "run_async", lambda c: (c.close(), "ran")[1])
-    assert MB.run_meta_brain_orchestrate() == "ran"
+# ---------------------------------------------------------------------------
+# summary text
+# ---------------------------------------------------------------------------
+
+
+class TestSummary:
+    def test_summary_with_decisions(self):
+        snap = _snap(projection_age_min=200.0)
+        domains = analyze(snap)
+        decs = decide(snap, domains)
+        text = mb._summary_text(snap, domains, decs)
+        assert "meta-brain sweep" in text
+        assert "meta_requeue_sync" in text
+        assert "lead_new" in text
+
+    def test_summary_no_decisions(self):
+        snap = _snap()
+        text = mb._summary_text(snap, analyze(snap), [])
+        assert "within tolerance" in text
+
+
+# ---------------------------------------------------------------------------
+# collect — mocked db
+# ---------------------------------------------------------------------------
+
+
+def _execute_result(*, one=None, scalar=None, scalars=None, all_=None):
+    res = MagicMock()
+    res.one.return_value = one
+    res.scalar.return_value = scalar
+    if scalars is not None:
+        res.scalars.return_value.all.return_value = scalars
+    res.all.return_value = all_ or []
+    return res
+
+
+class TestCollect:
+    @pytest.mark.asyncio
+    async def test_collect_happy_path(self):
+        now = datetime.now(UTC)
+        db = AsyncMock()
+        db.execute.side_effect = [
+            # persons aggregate
+            _execute_result(one=(789, now - timedelta(minutes=30), 755, 699, 40, 15)),
+            # invites 7d scalar
+            _execute_result(scalar=15),
+            # decisions today scalar
+            _execute_result(scalar=2),
+            # watcher names
+            _execute_result(scalars=["w1"]),
+            # publish queue aggregate
+            _execute_result(one=(4, now - timedelta(hours=1))),
+            # accounts unhealthy
+            _execute_result(scalar=2),
+            # recent meta rows
+            _execute_result(all_=[("meta_requeue_sync", now - timedelta(hours=1))]),
+        ]
+        snap = await mb.collect(db, uuid.uuid4())
+        assert snap.persons_total == 789
+        assert snap.lead_new == 755
+        assert 29 < snap.projection_age_min < 31
+        assert snap.invites_7d == 15
+        assert snap.decisions_today == 2
+        assert snap.watchers_failing == ["w1"]
+        assert snap.publish_pending == 4
+        assert 0.9 < snap.publish_oldest_age_h < 1.1
+        assert snap.accounts_unhealthy == 2
+        assert "meta_requeue_sync" in snap.recent_meta
+
+    @pytest.mark.asyncio
+    async def test_collect_empty_projection(self):
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _execute_result(one=(0, None, 0, 0, 0, 0)),
+            _execute_result(scalar=0),
+            _execute_result(scalar=0),
+            _execute_result(scalars=[]),
+            _execute_result(one=(0, None)),
+            _execute_result(scalar=0),
+            _execute_result(all_=[]),
+        ]
+        snap = await mb.collect(db, uuid.uuid4())
+        assert snap.projection_age_min is None
+        assert snap.publish_oldest_age_h is None
+        assert snap.recent_meta == {}
+
+    @pytest.mark.asyncio
+    async def test_collect_naive_timestamp(self):
+        now = datetime.now(UTC).replace(tzinfo=None)
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _execute_result(one=(10, now - timedelta(minutes=45), 5, 4, 1, 1)),
+            _execute_result(scalar=0),
+            _execute_result(scalar=0),
+            _execute_result(scalars=[]),
+            _execute_result(one=(0, None)),
+            _execute_result(scalar=0),
+            _execute_result(all_=[]),
+        ]
+        snap = await mb.collect(db, uuid.uuid4())
+        assert 44 < snap.projection_age_min < 46
+
+    @pytest.mark.asyncio
+    async def test_collect_none_scalars(self):
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _execute_result(one=(None, None, None, None, None, None)),
+            _execute_result(scalar=None),
+            _execute_result(scalar=None),
+            _execute_result(scalars=[]),
+            _execute_result(one=(None, None)),
+            _execute_result(scalar=None),
+            _execute_result(all_=[]),
+        ]
+        snap = await mb.collect(db, uuid.uuid4())
+        assert snap.persons_total == 0
+        assert snap.lead_new == 0
+        assert snap.invites_7d == 0
+        assert snap.accounts_unhealthy == 0
+
+
+# ---------------------------------------------------------------------------
+# run_for_team — orchestration
+# ---------------------------------------------------------------------------
+
+
+class TestRunForTeam:
+    def _mock_db(self, *, starved: bool):
+        now = datetime.now(UTC)
+        age = now - timedelta(minutes=200 if starved else 10)
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _execute_result(one=(100, age, 90, 80, 5, 1)),
+            _execute_result(scalar=3),
+            _execute_result(scalar=1),
+            _execute_result(scalars=[]),
+            _execute_result(one=(0, None)),
+            _execute_result(scalar=0),
+            _execute_result(all_=[]),
+        ]
+        db.flush = AsyncMock()
+        db.add = MagicMock()
+        return db
+
+    @pytest.mark.asyncio
+    async def test_sweep_healthy_no_decisions(self):
+        db = self._mock_db(starved=False)
+        team = SimpleNamespace(id=uuid.uuid4())
+        with patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)):
+            out = await run_for_team(db, team)
+        assert out["worst"] == "ok"
+        assert out["decisions"] == []
+        assert db.add.call_count == 0
+
+    @pytest.mark.asyncio
+    async def test_sweep_starved_auto_requeue_done(self):
+        db = self._mock_db(starved=True)
+        team = SimpleNamespace(id=uuid.uuid4())
+        with (
+            patch("app.worker.celery_app.celery_app") as mock_app,
+            patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)),
+        ):
+            out = await run_for_team(db, team)
+        assert out["worst"] == "starved"
+        kinds = [d["kind"] for d in out["decisions"]]
+        assert "meta_requeue_sync" in kinds
+        status = next(d["status"] for d in out["decisions"] if d["kind"] == "meta_requeue_sync")
+        assert status == "done"
+        assert mock_app.send_task.call_count == 2
+        assert db.add.call_count == len(out["decisions"])
+
+    @pytest.mark.asyncio
+    async def test_sweep_starved_requeue_fails(self):
+        db = self._mock_db(starved=True)
+        team = SimpleNamespace(id=uuid.uuid4())
+        with (
+            patch("app.worker.celery_app.celery_app") as mock_app,
+            patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)),
+        ):
+            mock_app.send_task.side_effect = RuntimeError("broker down")
+            out = await run_for_team(db, team)
+        status = next(d["status"] for d in out["decisions"] if d["kind"] == "meta_requeue_sync")
+        assert status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_sweep_escalation_path(self):
+        # lane stalled + watchers failing — two escalations
+        now = datetime.now(UTC)
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _execute_result(one=(500, now - timedelta(minutes=5), 480, 470, 5, 1)),
+            _execute_result(scalar=0),  # zero invites — lane stalled
+            _execute_result(scalar=1),
+            _execute_result(scalars=["w1", "w2"]),
+            _execute_result(one=(0, None)),
+            _execute_result(scalar=0),
+            _execute_result(all_=[]),
+        ]
+        db.flush = AsyncMock()
+        db.add = MagicMock()
+        team = SimpleNamespace(id=uuid.uuid4())
+        with (
+            patch("app.services.slack_notifications.send_telegram_alert", new=AsyncMock(return_value=True)) as tg,
+            patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)),
+        ):
+            out = await run_for_team(db, team)
+        kinds = {d["kind"] for d in out["decisions"]}
+        assert "meta_lane_stalled" in kinds and "meta_watcher_fail" in kinds
+        assert tg.await_count == 2
+        assert all(d["status"] == "done" for d in out["decisions"])
+
+    @pytest.mark.asyncio
+    async def test_journal_failure_never_breaks_sweep(self):
+        db = self._mock_db(starved=False)
+        team = SimpleNamespace(id=uuid.uuid4())
+        with patch("app.services.company_brain.remember", new=AsyncMock(side_effect=RuntimeError("chroma down"))):
+            out = await run_for_team(db, team)
+        assert out["worst"] == "ok"
+
+    @pytest.mark.asyncio
+    async def test_worst_rank_order(self):
+        db = self._mock_db(starved=True)
+        team = SimpleNamespace(id=uuid.uuid4())
+        with (
+            patch("app.worker.celery_app.celery_app"),
+            patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)),
+        ):
+            out = await run_for_team(db, team)
+        assert out["domains"]["funnel_projection"] == "starved"
+        assert out["worst"] == "starved"
+
+
+# ---------------------------------------------------------------------------
+# worker task wrapper
+# ---------------------------------------------------------------------------
+
+
+class TestWorkerTask:
+    def test_run_meta_brain_iterates_teams(self):
+        from app.worker.tasks.meta_brain import _run
+
+        team = SimpleNamespace(id=uuid.uuid4())
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = [team]
+        db.execute = AsyncMock(return_value=result)
+        db.add = MagicMock()
+        db.commit = AsyncMock()
+
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=db)
+        cm.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch("app.worker.tasks.meta_brain.task_session", return_value=cm),
+            patch("app.worker.tasks.meta_brain.run_for_team", new=AsyncMock(return_value={"worst": "ok"})) as rft,
+        ):
+            import asyncio
+
+            out = asyncio.run(_run())
+        assert out["teams"] == 1
+        assert out["results"][0]["worst"] == "ok"
+        rft.assert_awaited_once()
+
+    def test_run_meta_brain_team_failure_isolated(self):
+        from app.worker.tasks.meta_brain import _run
+
+        team = SimpleNamespace(id=uuid.uuid4())
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = [team]
+        db.execute = AsyncMock(return_value=result)
+        db.add = MagicMock()
+        db.commit = AsyncMock()
+
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=db)
+        cm.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch("app.worker.tasks.meta_brain.task_session", return_value=cm),
+            patch("app.worker.tasks.meta_brain.run_for_team", new=AsyncMock(side_effect=RuntimeError("boom"))),
+        ):
+            import asyncio
+
+            out = asyncio.run(_run())
+        assert out["results"][0]["status"] == "failed"
+        assert "boom" in out["results"][0]["reason"]
+
+
+class TestAutoBudget:
+    @pytest.mark.asyncio
+    async def test_auto_budget_exhaustion_marks_proposed(self):
+        """Lines 486-487 — when more auto decisions fire than the per-sweep
+        budget allows, the overflow is parked proposed/skipped, never acted on."""
+        now = datetime.now(UTC)
+        db = AsyncMock()
+        db.execute.side_effect = [
+            _execute_result(one=(100, now - timedelta(minutes=200), 90, 80, 5, 1)),
+            _execute_result(scalar=0),
+            _execute_result(scalar=0),
+            _execute_result(scalars=[]),
+            _execute_result(one=(0, None)),
+            _execute_result(scalar=0),
+            _execute_result(all_=[]),
+        ]
+        db.flush = AsyncMock()
+        db.add = MagicMock()
+        team = SimpleNamespace(id=uuid.uuid4())
+        three_autos = [
+            MetaDecision(kind="meta_requeue_sync", instruction="x", reason="r", auto=True),
+            MetaDecision(kind="meta_requeue_sync", instruction="x", reason="r", auto=True),
+            MetaDecision(kind="meta_requeue_sync", instruction="x", reason="r", auto=True),
+        ]
+        with (
+            patch.object(mb, "decide", return_value=three_autos),
+            patch("app.worker.celery_app.celery_app"),
+            patch("app.services.company_brain.remember", new=AsyncMock(return_value=True)),
+        ):
+            out = await run_for_team(db, team)
+        statuses = [d["status"] for d in out["decisions"]]
+        assert statuses == ["done", "done", "proposed"]

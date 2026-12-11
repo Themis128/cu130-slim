@@ -15,8 +15,11 @@ No single meta-brain. Deterministic mesh — right design for a 12GB VM (no sing
 - `docker stop` on an ops-managed container gets revived → durable retire = `docker rm` (ollama lesson).
 - Exited containers: check `docker logs stack-ops | grep slept` BEFORE treating as casualty.
 
-## Meta-brain — BUILT 2026-12-11 (PR #3544)
-- app/worker/tasks/meta_brain.py — celery beat 'meta-brain-orchestrate' */15.
-- Reads stack-ops /status + Redis journal (mb:journal / mb:last_action / mb:status keys), calls DMR chat (META_BRAIN_MODEL override, qwen3 default, CF fallback), applies only through _sanitize: whitelist services + wake/sleep/keepawake verbs, META_BRAIN_COOLDOWN_S per-service, keepawake TTL floor 60s, META_BRAIN_MAX_ACTIONS budget.
-- META_BRAIN_MODE: off | advise (default — journals + TG intel advisory, mutates nothing) | act. Deterministic mesh stays authoritative; LLM proposals never trusted.
-- Env: META_BRAIN_* + STACK_OPS_URL in app/core/config.py; roster entry in scripts/workforce_audit.py (autonomy=review).
+## Fleet-brain — BUILT 2026-12-11 (PR #3544)
+- app/worker/tasks/fleet_brain.py — celery beat 'fleet-brain-orchestrate' */15. (Named fleet_brain — meta_brain.py is the #3545 funnel-supervisor worker.)
+- Reads stack-ops /status + Redis journal (mb:journal / mb:last_action / mb:status keys), calls DMR chat (FLEET_BRAIN_MODEL override, qwen3 default, CF fallback), applies only through _sanitize: whitelist services + wake/sleep/keepawake verbs, FLEET_BRAIN_COOLDOWN_S per-service, keepawake TTL floor 60s, FLEET_BRAIN_MAX_ACTIONS budget.
+- FLEET_BRAIN_MODE: off | advise (default — journals + TG intel advisory, mutates nothing) | act. Deterministic mesh stays authoritative; LLM proposals never trusted.
+- FLEET_BRAIN_MODE: off | advise (default — journals + TG intel advisory, mutates nothing) | act. Deterministic mesh stays authoritative; LLM proposals never trusted.
+- Env: FLEET_BRAIN_* + STACK_OPS_URL in app/core/config.py; roster entry in scripts/workforce_audit.py (autonomy=review).
+- Do NOT build a second policy container — a duplicate `stack-brain` compose service was built + removed same-day; extend #3544's sanitizer instead.
+- PREREQ FIXED 2026-12-11: DMR llama.cpp backend was stuck `Error` — `com.docker.nv-gpu-info.exe` missing from `~/.docker/bin/inference/` (copy from `DockerDesktop/resources/model-runner/bin`, then `docker model reinstall-runner`). Symptom: `/models` 200 but every `/chat/completions` 404 — meta_brain/n8n/all DMR consumers dead-on-arrival. Now `llama.cpp v1.0.0-cuda` Running. NOTE: reinstall-runner pulls `docker/model-runner:latest-cuda` and can wedge/bounce the DD engine (docker-desktop distro Stopped, fleet down ~15min) — plan it as maintenance; `wsl --shutdown` is policy-blocked, use `schtasks /run /tn WslRestartRecover` + DD restart.
