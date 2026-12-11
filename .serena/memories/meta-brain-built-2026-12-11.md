@@ -65,3 +65,29 @@ direct ledger edits.
   C:\Users\tbaltzakis\logs\meta-brain-tick.log +
   .local\state\meta-brain\last-tick-out.txt. (status tool port to Windows =
   open follow-up)
+
+## Validation closeout (2026-12-11 17:45 UTC, second build session)
+
+First real end-to-end tick VERIFIED working: node-direct lane spawns,
+brain reads the WSL ledger, narrates triage (found four actionable items),
+executes wsl/bash tools live. permission-mode must be DANGEROUS headless —
+smart-mode confirmation gates can never be answered non-interactively, the
+brain otherwise runs neutered (observed: rejected-tool warnings, orphan
+probe tick did nothing useful in 10min).
+
+Failure modes fixed in the rewrite (live in ~/scripts + master):
+cmd-shim 8191-char ceiling, pipe-inheritance EOF hang, conhost flash,
+tree-kill timeout. NOTE: --model validation FETCHES the model list —
+network-unreachable control plane presents as 'Unknown model'/rc=1, which
+is why the WSL lane can never work (server.codeium.com blackholed).
+
+OPEN BUG: duplicate concurrent ticks observed (17:31/17:34/17:36/17:38) —
+task XML is correct (PT2H, IgnoreNew, direct pythonw action) so the extra
+fires were manual test fires (mine + probably the fleet session working
+PRs #3554/#3555 on the same lane). The lockfile did NOT prevent overlap —
+investigate whether lock check has a hole when instances fire seconds
+apart. Low stakes: a duplicated triage pass is read-mostly.
+
+Deployment: schtasks MetaBrainTick (PT2H, PT40M exec limit), wrapper
+C:\Users\tbaltzakis\scripts\meta_brain_tick_win.py, state+output under
+~/.local/state/meta-brain/, log ~/logs/meta-brain-tick.log.

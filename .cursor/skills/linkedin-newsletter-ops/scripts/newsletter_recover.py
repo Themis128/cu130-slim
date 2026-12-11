@@ -91,7 +91,7 @@ def http(method: str, url: str, timeout: int = 20, body: dict | None = None) -> 
         out = subprocess.run(cmd, capture_output=True, text=True,
                              timeout=timeout + 15)
         raw = out.stdout.strip()
-        status_text, _, payload = raw.rpartition("\n")
+        payload, _, status_text = raw.rpartition("\n")
         code = int(status_text.strip() or 0)
         return {"ok": 200 <= code < 300, "status": code,
                 "json": _try_json(payload.encode())}

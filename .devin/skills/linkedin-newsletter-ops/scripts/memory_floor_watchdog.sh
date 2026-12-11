@@ -54,4 +54,5 @@ elif [ "$FREE" -lt "$TIER1_MB" ]; then
   for lane in $TIER1_LANES; do pause_lane "$lane"; done
   echo "$(date -Is) TIER1 breach free=${FREE}MB"
 fi
+echo "$(date -Is) ok free=${FREE}MB"
 exit 0
