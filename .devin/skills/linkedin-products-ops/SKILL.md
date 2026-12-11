@@ -2,7 +2,7 @@
 name: linkedin-products-ops
 description: >
   Canonical LinkedIn developer-app product/scope process: which product grants
-  which scopes, app topology (227354605 org/CM/ads vs 265077368 member),
+  which scopes, app topology (264925843 PRIMARY OAuth client; 227354605 ads lane; 265077368 member),
   live grantability probing (unauthorized_scope_error pre-consent), tier
   upgrade requirements, and the correct token re-auth path. Use for any
   LinkedIn scope/product/tier work — verified against live probes 2026-11-05.
@@ -19,9 +19,9 @@ OAuth request that hasn't been probe-verified on that client_id first.
 
 | App | client_id | Products granted | Grantable scopes |
 |---|---|---|---|
-| `227354605` "Cloudless API App" (PRIMARY — org/CM/ads) | `77tf4oysp8u3fz` | Sign In OIDC, Share, **Community Management Standard Tier** (11-04), Advertising | openid, profile, email, w_member_social, w_organization_social, r_organization_admin, **rw_organization_admin**, r_organization_social, **r_1st_connections_size**, r_ads, **rw_ads**, r_ads_reporting, r_basicprofile, r_events, rw_events |
+| `227354605` "Cloudless API App" (ads/marketing lane — creds in env `LINKEDIN_API_APP_CLIENT_*`, no live token or code consumer since OAuth consolidated onto 264925843) | `77tf4oysp8u3fz` | Sign In OIDC, Share, **Community Management Standard Tier** (11-04), Advertising | openid, profile, email, w_member_social, w_organization_social, r_organization_admin, **rw_organization_admin**, r_organization_social, **r_1st_connections_size**, r_ads, **rw_ads**, r_ads_reporting, r_basicprofile, r_events, rw_events |
 | `265077368` "cloudless-gr-member" (member surfaces) | `77fd3pui3m2jwm` | Sign In OIDC (Standard Tier, 11-05), **Share on LinkedIn (Default Tier, 11-05)**, **LinkedIn Ad Library (Default Tier, CRM:015285039154048, 2026-11-06)**, Page verified 11-05 | openid, profile, email, w_member_social |
-| `264925843` "Cloudless Analytics App" (CM-dedicated) | `77j8kzfi1a6jn8` | **Community Management Standard Tier** (11-04), **Events Management Standard Tier** (11-05), **LinkedIn Ad Library (Default Tier, CRM:015285039153886, 2026-11-07)**, **Advertising API — Development Tier** (approved 2026-11-17; `rw_ads` re-consented 11-16), Share, Sign In OIDC | **FULL union grantable** — every probed scope incl. *_social_feed, r_member_profileAnalytics, r_member_postAnalytics, r_organization_followers, r_ads(+_reporting), r_events, rw_events, r_dma_portability_self_serve |
+| `264925843` "Cloudless Analytics App" (PRIMARY — live OAuth client `.env` LINKEDIN_CLIENT_ID; both social_accounts tokens introspectToken-verified active 2026-12-11) | `77j8kzfi1a6jn8` | **Community Management Standard Tier** (11-04), **Events Management Standard Tier** (11-05), **LinkedIn Ad Library (Default Tier, CRM:015285039153886, 2026-11-07)**, **Advertising API — Development Tier** (approved 2026-11-17; `rw_ads` re-consented 11-16), Share, Sign In OIDC | **FULL union grantable** — every probed scope incl. *_social_feed, r_member_profileAnalytics, r_member_postAnalytics, r_organization_followers, r_ads(+_reporting), r_events, rw_events, r_dma_portability_self_serve |
 
 Rejected on `227354605` + `265077368` but **grantable on `264925843`**:
 `*_social_feed` (3 scopes), `r_member_profileAnalytics`,
