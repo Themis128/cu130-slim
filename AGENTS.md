@@ -178,6 +178,16 @@ grounded in `services/ops_runbooks.py` → whitelisted reruns
 (`ALLOWED_RERUN_TASKS`, read-only) or Telegram escalation. Skills:
 `incident-resolution-ops`, `ntfy-ops`, `telegram-archive-ops`.
 
+Brain-escalation layer (2026-12-12, `notify-brain-ops`): a WSL cron `*/30`
+runs `notify_ingest.py`, which re-reads everything above plus the surfaces
+the archive chain can't see — `ops_incidents` escalated/stale-open rows,
+open ntfy clusters via `ntfy_triage` ROUTES, and watcher-liveness state
+files (gmail-watch estate, domain-mail, report-delivery). New findings
+are fingerprint-deduped (7d TTL) and staged as `### notify-*` items in
+the serena `meta-brain-ledger`; MetaBrainTick (2h) triages and delegates
+them. Verified end-to-end 2026-12-12 — see `docs/ops/` memory
+`meta-brain-architecture-2026-12-12` for the four-plane map.
+
 ## Container restart rules
 
 - `social-api` — restart after any `app/api/*.py`, `app/services/*.py`, `app/models/*.py`, or Alembic change. Files are bind-mounted — pull/checkout then restart; no cp needed.

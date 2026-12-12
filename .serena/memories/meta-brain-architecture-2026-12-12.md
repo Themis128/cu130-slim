@@ -20,7 +20,10 @@ covers the OUT-OF-STACK agent plane that grew around it on 2026-12-11/12.
    report-delivery watcher), fingerprint-deduped, routed via the
    ntfy-triage ROUTES table, NEW actionable items staged into the serena
    `meta-brain-ledger` for the brain to triage. `notify_ingest.py` +
-   `notify_brain_status.py`.
+   `notify_brain_status.py`. End-to-end verified 2026-12-12: live
+   ntfy probe → digest cluster → ledger stage → MetaBrainTick triage→
+   close + TG digest. Portability fixes from the same battle test
+   (explicit utf-8 IO + stdout reconfigure for cp1252 hosts): PR #3643.
 4. **The hands** — skill lanes the brain delegates to. Current roster:
    - `report-orchestration-ops` (#3629): owns the standing ledger item
      `reporting-estate-orchestration`; `report_estate_check.py` verifies

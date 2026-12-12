@@ -85,3 +85,17 @@ so a silent log = cron dead, not "nothing found".
 - Dedup is on fingerprint of (surface, id, title). If you rename an item's
   title it re-stages once — acceptable; do not "fix" by deleting seen.json
   (you lose all dedup, not just the one).
+- Encoding is explicit everywhere (PR #3643): every `read_text`/
+  `write_text`/`open` passes `encoding="utf-8"` and `main()` reconfigures
+  stdout to utf-8 — Windows Python defaults to cp1252 and dies on the
+  non-ASCII ledger and on emoji in alert titles. Keep it that way if you
+  add file or print calls; the script must survive running under either
+  interpreter.
+- Staging is throttled, not instant: at most `MAX_STAGE_PER_RUN` (8) new
+  items per run, so a fresh signature can sit `[found]` for a few runs
+  while older findings drain. That's the trickle working — don't "fix"
+  it by raising the cap; floods drown the tick's delegation budget.
+- Staged `### notify-*` blocks are transient: the brain closes/rewrites
+  them during triage, so a vanished block means consumed, not lost.
+  Check the ledger's `state:` flip or the tick log before concluding the
+  ingest dropped something.

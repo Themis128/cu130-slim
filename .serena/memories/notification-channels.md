@@ -18,4 +18,6 @@ heartbeat is itself a finding.
 open ntfy clusters, and watcher liveness (gmail estate, domain mail, report
 delivery), dedupes (7d TTL) and stages `### notify-*` actionable items into
 `meta-brain-ledger` for the MetaBrainTick to delegate. Status:
-`notify_brain_status.py` (ARMED/STALE/DEAD).
+`notify_brain_status.py` (ARMED/STALE/DEAD). Battle-tested live the same
+day: synthetic ntfy alert reached the brain's 00:23 tick and was triaged
+closed; chain is publish → digest → stage → delegate → TG digest.

@@ -19,7 +19,8 @@ lane (`report-orchestration-ops`), and the engagement lanes
 (comment-autoreply, inbox intent-triage, phone engagement). Those are skill
 lanes, not Celery workers — they are out of scope for this document but
 compose with it: this supervisor watches the data plane; they run the agent
-plane.
+plane. The notify-brain chain (surface → digest → ledger → tick → delegate)
+was verified end-to-end with a live injected alert on 2026-12-12.
 
 ## Why it exists
 
