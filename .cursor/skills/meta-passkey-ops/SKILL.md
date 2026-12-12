@@ -58,6 +58,20 @@ ephemerally only. Blob fields: credentialId, privateKey, rpId, userHandle,
 signCount. Re-injection: `WebAuthn.addCredential` with
 `isResidentCredential: true`.
 
+## cloudlessgr resolution research (2026-12-12, web-verified)
+
+- Meta docs: passkey creation requires the person logging in on their OWN
+  profile — no admin-side enrollment exists.
+- Prior probe: `cloudlessgr` returns "No account found" in FB
+  identify-profile → likely a professional-mode profile that can NEVER hold
+  its own passkey.
+- Durable fix = REMOVE cloudlessgr as second BM admin: business.facebook.com
+  → Settings → People → cloudlessgr → Remove → confirm. Needs only the
+  acting admin's (Themistoklis, Full access) session — no target passkey.
+  Possibly 2859015-gated until Meta's review clears. OWNER DECISION.
+- Fallback if Meta later proves it a real login: any CDP surface session →
+  `meta_passkey.py enroll` (virtual authenticator, no biometrics).
+
 ## Relationship to the 2859015 restriction
 
 Enrollment satisfied the portfolio passkey requirement for the primary admin

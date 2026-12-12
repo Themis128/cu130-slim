@@ -952,9 +952,16 @@ Beat Schedule:
 │ poll-linkedin-messenger  │ linkedin_messenger.poll        │ 6h       │
 │                          │  (LinkedIn rate-limits browser  │          │
 │                          │   DM polling hard)              │          │
-│ inbox-snapshot           │ inbox_snapshot.run_inbox_       │ 6h :15   │
-│                          │  snapshot (unread-DM semantic   │          │
-│                          │   triage → InboxSnapshot.intent)│          │
+│ comment-autoreply-       │ comment_autoreply.             │ 30m      │
+│  sweep                   │  comment_autoreply_sweep       │          │
+│                          │  (full-auto comment replies on  │          │
+│                          │   LI org / FB Page / IG;        │          │
+│                          │   COMMENT_AUTOREPLY_ENABLED     │          │
+│                          │   kill-switch; analytics_events │          │
+│                          │   dedupe + human-gate queue     │          │
+│                          │   ownership — see               │          │
+│                          │   .devin/skills/                │          │
+│                          │   comment-autoreply-ops)        │          │
 │ fleet-brain-orchestrate  │ fleet_brain.run_fleet_brain_    │ */15m    │
 │                          │  orchestrate                    │          │
 │ meta-ops-orchestrator    │ meta_ops_orchestrator.          │ */15m    │

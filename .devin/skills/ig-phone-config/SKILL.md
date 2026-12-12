@@ -38,6 +38,18 @@ API/Graph can't write (all profile + messaging config is mobile-app-only).
 | Broadcast channel | DM inbox (paper-plane) → + → Create channel |
 | Monetization | ☰ → Professional dashboard → Monetization tools |
 | Account check | ☰ → Settings → Account privacy (must be Public) |
+| Allow access to messages (DM API gate) | profile page → ☰ (Options, top-right) → scroll to bottom section → Settings and activity → scroll → "How others can interact with you" → Messages and story replies → Message requests → Connected tools → "Allow access to messages" toggle row (checkable View; tap right side ~x=980 of the row; `checked` attr in uiautomator reflects state). Mobile-app-only — no API, not on instagram.com. Verified 2026-12-12. |
+
+## Profile switching gotcha (2026-12-12)
+
+- The phone IG app holds **t_baltzakis** as the live session. Meta Account →
+  "N profiles and more" lists cloudless.gr (Instagram) but tapping it opens a
+  profile-DETAIL screen (Username/Name fields), not a session switch.
+- Settings toggles apply to the ACTIVE profile only — verify via profile tab
+  (`t_baltzakis` vs `cloudless.gr` username text) before flipping anything.
+- Getting cloudless.gr active needs ☰ → bottom "Add profile" (login flow —
+  credentials/Meta-Account SSO + possible 2FA; Meta Account under review,
+  new checkpoints are risky — owner-assisted).
 
 ## Script
 
