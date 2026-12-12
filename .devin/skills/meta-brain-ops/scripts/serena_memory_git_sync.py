@@ -109,12 +109,13 @@ def fetch(repo: Path, dry_run: bool = False) -> None:
 
 def commit_memory_buffer(repo: Path, dry_run: bool = False) -> bool:
     dirty_all = pathspec_diff(repo)
-    if not dirty_all:
+    memory_dirty = [p for p in dirty_all if is_memory_path(p)]
+    if not memory_dirty:
         return False
     nonmemory = [p for p in dirty_all if not is_memory_path(p)]
     if nonmemory:
-        raise SyncError(
-            "shared checkout has non-memory dirty paths; refusing to mix lanes: "
+        log(
+            "non-memory dirty paths present; leaving them untouched: "
             + ", ".join(nonmemory[:8])
         )
     deletions = memory_deletions(repo)
@@ -125,7 +126,7 @@ def commit_memory_buffer(repo: Path, dry_run: bool = False) -> bool:
         )
     scan_memory_secrets(repo)
     if dry_run:
-        log(f"dry-run: would commit {len(dirty_all)} memory path(s) as a local buffer")
+        log(f"dry-run: would commit {len(memory_dirty)} memory path(s) as a local buffer")
         return True
     add = git(repo, "add", "--", MEM_ROOT)
     if add.returncode != 0:

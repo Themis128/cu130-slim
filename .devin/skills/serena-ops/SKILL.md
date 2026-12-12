@@ -154,9 +154,11 @@ deployed `~/scripts/serena_memory_git_sync.py` copy) commits
 memory-only buffers, propagates the memory tree through a fresh detached
 worktree PR, reuses one open
 `serena/memory-git-sync*` PR while it exists, verifies pushes with
-`git ls-remote`, and arms squash auto-merge. Memory deletions, non-memory
-dirty paths, and plaintext-secret scanner findings are hard stops. After the
-PR merges, `--reconcile` is the only approved local-master reconciliation:
+`git ls-remote`, and arms squash auto-merge. Memory deletions and
+plaintext-secret scanner findings are hard stops. Non-memory dirty paths are
+logged and left untouched by propagation, but reconciliation still requires a
+clean tree. After the PR merges, `--reconcile` is the only approved
+local-master reconciliation:
 ff-only when possible, otherwise the guarded empty-range rebase with backup
 branch and repeated clean-tree verification. The Windows↔WSL file-parity
 script (`serena_mem_sync.py`) remains a separate lane; it is not git sync.
