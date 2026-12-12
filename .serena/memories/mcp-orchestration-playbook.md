@@ -248,3 +248,8 @@ restart — don't misread as failure.
   result: postiz.cloudless.gr has zero live breakage; n8n-sandbox Access is
   not orphaned because the hostname still routes and Access is enforced.
 
+
+- 2026-12-12 correction: `report-orchestration-ops` verification must run the platform-aware `report_estate_check.py` from master post-PR-#3659; the pre-fix checker hardcoded Windows UNC paths and produced false UNVERIFIED rows in WSL. Home-ops `report-watch.py` is complementary, not obsolete: if missing from cron it is a real dead watcher and should be restored, not retired.
+- 2026-12-12 correction: gmail-devinwatch restart/repair routes to the `gmail-telegram-watch` Windows-side runner lane, not generic gmail-ops reads; evidence of death is watches.log ending in Ctrl-C plus no DevinGmailWatch/thread-watch runner process.
+
+- 2026-12-12 correction: cu130-slim PR sweep routing must treat live master protection as loose (`strict=false`) with required checks `validate`, `secret-scan`, `ruff`, `test`, `integration-test`; older strict-mode/two-check guidance was stale and has been corrected in both pr-sweep-ops mirrors. `pr_watch.py` already implements the loose-mode behavior correctly.
