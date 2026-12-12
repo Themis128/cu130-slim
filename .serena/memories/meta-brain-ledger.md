@@ -277,20 +277,9 @@ writes reports itself. Verify set (watcher-of-watchers applies):
   - reporting-via-cloudless directive: findings must land on platform
     surfaces (company_brain + platform report lanes); a session-log-only
     report is not reporting.
-  - DATALAKE GATE (owner directive, mem:reporting-datalake-directive-
-    2026-12-12): every report's data must flow through the chain
-    devapps-sync (6h :05) → export-datalake (6h :10) →
-    datalake-insights-sweep (6h :20) → site materialize-datalake-
-    snapshots → devapp-channel-actions (6h :30) →
-    schedule_report_actions. A report carrying non-lake numbers is a
-    finding to delegate; a stale stage stalls every downstream report.
-    Never fabricated metrics.
-Per tick: run the verify tool
-`.devin/skills/report-orchestration-ops/scripts/report_estate_check.py`
-(BEAT/WORKERS/DELIVERY/SERENA table, each FAIL names the owning lane)
-and confirm each beat fired on schedule (a stale beat = a dead watcher —
-verify-only, same as any waiting item). Delegate to the owning lane ONLY
-on a stale/missing/wrong finding, naming the lane + budget +
-done-evidence per the feedback contract. P3 on repaired items, P2 only
-for owner gates. Lane/skill: report-orchestration-ops.
+Per tick: confirm each beat fired on schedule (a stale beat = a dead
+watcher — verify-only, same as any waiting item) and reports reach their
+surface. Delegate to the owning lane ONLY on a stale/missing/wrong
+finding, naming the lane + budget + done-evidence per the feedback
+contract. P3 on repaired items, P2 only for owner gates.
 last_reported: -

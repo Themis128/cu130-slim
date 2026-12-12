@@ -115,6 +115,7 @@ celery_app = Celery(
         "app.worker.tasks.linkedin_engagement",
         "app.worker.tasks.linkedin_conversion_ensure",
         "app.worker.tasks.linkedin_community",
+        "app.worker.tasks.social_community",
         "app.worker.tasks.linkedin_offline_conversions",
         "app.worker.tasks.linkedin_ads_guard",
         "app.worker.tasks.notebook_reports",
@@ -468,6 +469,7 @@ celery_app.conf.update(
         "app.worker.tasks.linkedin_engagement.engage_linkedin_watchlist": {"queue": "default"},
         "app.worker.tasks.linkedin_conversion_ensure.ensure_linkedin_conversion_rules": {"queue": "default"},
         "app.worker.tasks.linkedin_community.moderate_linkedin_community": {"queue": "default"},
+        "app.worker.tasks.social_community.moderate_social_community": {"queue": "default"},
         "app.worker.tasks.linkedin_offline_conversions.sync_linkedin_offline_conversions": {"queue": "default"},
         "app.worker.tasks.linkedin_ads_guard.guard_linkedin_ads": {"queue": "default"},
         "app.worker.tasks.tiktok_inbox_reconcile.reconcile_tiktok_inbox": {"queue": "default"},
@@ -707,6 +709,18 @@ celery_app.conf.update(
                 2,
                 7,
                 salt="linkedin-community-moderation",
+                app=celery_app,
+            ),
+        },
+        # Every 2h (staggered lattice): IG + FB Page comment moderation —
+        # spam hide (IG_COMMENT_HIDE / FB_COMMENT_HIDE gated), lead/question
+        # → gated reply draft → Graph reply, dedup ledger.
+        "social-community-moderation": {
+            "task": "app.worker.tasks.social_community.moderate_social_community",
+            "schedule": RotatingPhaseSchedule(
+                2,
+                37,
+                salt="social-community-moderation",
                 app=celery_app,
             ),
         },

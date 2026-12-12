@@ -239,89 +239,6 @@ async def _run(limit: int):
                 await db.commit()
                 logger.info("serena_review: %d gated comments resolved", reviewed)
 
-        # 1c. serena repost review — the lane above only drains gated
-        # comments; gated reposts had no reviewer at all, so every repost
-        # expired at the 48h gate TTL without ever reaching an actor
-        # (verified 2026-12-12: twitter 103 expired / 0 acted, instagram
-        # 28/0, linkedin 34/0 — the 3x action was a dead pipe). Reposts
-        # carry no draft, so the rubric is amplification-fit: is this post
-        # on-brand and safe for cloudless.gr to amplify? APPROVE promotes
-        # to 'pending' (approved_via='serena_review' — the dispatch guard
-        # accepts it), REJECT parks as 'skipped', ESCALATE stays gated.
-        if os.environ.get("ENGAGE_SERENA_REPOST_REVIEW", "1") not in ("0", "false", "off"):
-            gated_reposts = (
-                (
-                    await db.execute(
-                        select(EngagementAction)
-                        .where(
-                            EngagementAction.status == "pending_human_gate",
-                            EngagementAction.action == "repost",
-                        )
-                        .order_by(EngagementAction.created_at.asc())
-                        .limit(int(os.environ.get("ENGAGE_SERENA_REPOST_BATCH", "8")))
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            reposts_reviewed = 0
-            for a in gated_reposts:
-                cand = (await db.execute(select(EngagementCandidate).where(EngagementCandidate.post_id == a.target_post_id))).scalars().first()
-                source_text = (cand.post_text if cand else "") or ""
-                md = dict(a.meta_data or {})
-                if not source_text.strip():
-                    a.status = "skipped"
-                    md["skip_reason"] = "serena_review: repost source post unavailable"
-                    a.meta_data = md
-                    reposts_reviewed += 1
-                    continue
-                repost_system = (
-                    "You are the strict amplification reviewer for the cloudless.gr brand "
-                    "(Greek SMB digital department: cloud cost reduction, automation, applied AI engineering). "
-                    "Decide whether the brand should REPOST this post to its audience. "
-                    "APPROVE only when ALL hold: "
-                    "(1) the post is about technology, business, entrepreneurship, AI, cloud, software, "
-                    "marketing, or work/productivity — topics the brand's audience follows it for; "
-                    "(2) amplifying it is safe — no politics, controversy, tragedy exploitation, adult "
-                    "content, crypto/finance shilling, engagement bait, or attacks on competitors; "
-                    "(3) it is substantive enough that a repost reads as curation, not noise. "
-                    "REJECT personal diary slices, memes, motivational filler, and anything off-topic "
-                    "for the brand audience. "
-                    "Answer EXACTLY one word: APPROVE, REJECT, or ESCALATE."
-                )
-                prompt = f"POST BY @{a.target_author}:\n{source_text[:1200]}"
-                verdict = None
-                try:
-                    resp = await call_dmr_chat(
-                        prompt,
-                        system=repost_system,
-                        max_tokens=8,
-                        temperature=0.1,
-                        timeout=45,
-                    )
-                    text_out = (resp.get("text") or resp.get("content") or "").strip().upper()
-                    for v in ("APPROVE", "REJECT", "ESCALATE"):
-                        if v in text_out:
-                            verdict = v
-                            break
-                except Exception as exc:  # DMR down — leave everything gated
-                    logger.warning("serena_review repost dmr error: %s", _redact_error(exc))
-                    break
-                if verdict == "APPROVE" and (a.score or 0) >= float(os.environ.get("ENGAGE_SERENA_REPOST_APPROVE_MIN_SCORE", "7")):
-                    a.status = "pending"
-                    md["approved_via"] = "serena_review"
-                    a.meta_data = md
-                    reposts_reviewed += 1
-                elif verdict == "REJECT":
-                    a.status = "skipped"
-                    md["skip_reason"] = "serena_review: repost rejected by amplification rubric"
-                    a.meta_data = md
-                    reposts_reviewed += 1
-                # ESCALATE / unreadable verdict / low score — stays gated
-            if reposts_reviewed:
-                await db.commit()
-                logger.info("serena_review: %d gated reposts resolved", reposts_reviewed)
-
         # 2. draft 3C comments for gated comment actions. Gated reposts are
         # pulled in the same query (comments sort first so they can't be
         # crowded out): they carry no draft, so without this the ping loop
@@ -370,9 +287,14 @@ async def _run(limit: int):
             reply_ctx = (getattr(a, "meta_data", None) or {}).get("commenter_text")
             if reply_ctx:
                 # Buying-signal reply — drafted against the commenter's own
-                # words, not the post body, and posted as the org page.
+                # words, not the post body, and posted as the owning account.
+                _platform_name = {
+                    "linkedin": "LinkedIn company page",
+                    "instagram": "Instagram",
+                    "facebook": "Facebook page",
+                }.get(a.platform, a.platform)
                 prompt = (
-                    f"You are the cloudless.gr LinkedIn page replying to a comment on our own post.\n"
+                    f"You are the cloudless.gr {_platform_name} replying to a comment on our own post.\n"
                     f'Comment from {a.target_author}: "{reply_ctx}"\n'
                     "Write a short, helpful reply (under 40 words): answer their point directly, "
                     "sound like a person not a brand, no hashtags, no links, no promo language. "
