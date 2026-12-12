@@ -56,7 +56,10 @@ DISTRO = "Ubuntu-24.04"
 STATE_DIR = Path.home() / ".local/state/fsbridge-rebind"
 STATE = STATE_DIR / "state.json"
 LOG = Path.home() / "logs/fsbridge-rebind.log"
-TG = "/home/tbaltzakis/cu130-slim/scripts/tg_alert.py"
+TG_CANDIDATES = (
+    "/home/tbaltzakis/cu130-slim/.devin/skills/telegram-alert-ops/scripts/tg_alert.py",
+    "/home/tbaltzakis/scripts/tg_alert.py",
+)
 MIN_INTERVAL = 600  # seconds between rebind attempts
 VM_PREFIX = "/mnt/host/wsl/docker-desktop-bind-mounts/Ubuntu-24.04"
 
@@ -85,8 +88,12 @@ def alert(key: str, msg: str) -> None:
     if now - alerts.get(key, 0) < 1800:
         return
     try:
+        tg = next((x for x in TG_CANDIDATES if Path(x).exists()), None)
+        if not tg:
+            log("alert skipped: tg_alert.py not found")
+            return
         subprocess.run(
-            ["python3", TG, "P2", msg],
+            ["python3", tg, "P2", msg],
             capture_output=True, timeout=30,
         )
         alerts[key] = now

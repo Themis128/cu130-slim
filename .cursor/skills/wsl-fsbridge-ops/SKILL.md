@@ -333,3 +333,59 @@ hashes, and rebound a real poisoned mount end-to-end with zero Windows
 interop. File-content writes through the Ubuntu-side 9p view DO propagate
 into containers (probe-tested) — but mounts do NOT; only the VM-side
 rebind fixes dir mounts.
+
+## mounts.data restore-entry healer (2026-12-12)
+
+Docker Desktop persists restore/automount entries in
+`%USERPROFILE%\AppData\Roaming\Docker\mounts.data`. Upstream reports show
+stale entries (especially ephemeral runtime paths such as
+`/mnt/wslg/runtime-dir/wayland-0`) can make restore/automount fail after
+backend restarts. `scripts/mounts_data_heal.py` is the bounded lane:
+
+- it acts only when the proxy log has a restoreMounts/automount failure
+  signature;
+- candidates must be stale/missing or known-ephemeral, never arbitrary live
+  project mounts;
+- it backs up `mounts.data`, removes only selected entries, restarts
+  `dd-user-distro-proxy`, and alerts;
+- it is installed at `~/scripts/mounts_data_heal.py` and runs every 10 min
+  behind a lock; live no-op is the expected healthy state.
+
+This is a conservative workaround, not an upstream fix. If the signature
+recurs after healing, capture diagnostics and use the recovery ladder rather
+than broad deletion of persisted mounts.
+
+## Upstream root cause — VMBus offer/rescind deadlock (researched 2026-12-12)
+
+The vsock wedge that starts every fsbridge incident is a KNOWN Microsoft
+kernel bug, not local misconfiguration: guest VMBus offer/rescind deadlock
+(`hv_pri_chan` workqueues deadlocked, device offers queue, new hvsocket
+channels never open) — microsoft/WSL#41777 (root-caused with sysrq output),
+#42029/#42006 (WSAETIMEDOUT, sessions-alive-but-new-exec-dead — our exact
+signature), #41286 (`wsl --terminate`-induced and standby-resume channel death).
+Upstream repros emphasize Modern Standby, but OFFICE is an **S3** host
+(`powercfg /a`: S0 Low Power Idle unsupported), so treat standby/resume as a
+trigger class rather than proof of the same power model.
+
+Facts that change practice:
+
+- **WSL 3.0.5 (installed) has only a PARTIAL fix** (#42099, init-lock race);
+  upstream issues remain open — recurrence on 3.0.5 is expected.
+- **WSL 3.1.0 pre-release (2026-12-11)** ships the heavier batch —
+  `wsl.exe --update --pre-release`; takes effect only on next VM launch, so
+  pair it with the sanctioned `wsl --shutdown` window (one disruption).
+- **`wsl --terminate` can itself INDUCE the deadlock** (microsoft/WSL#41286,
+  deterministic repro from a healthy baseline). Never terminate a distro as
+  a "lighter heal" while sessions still answer — terminate only what is
+  already dead. This amends `dd_upgrade.py heal` usage guidance.
+- **Diagnostics before shutdown**: run
+  `collect-wsl-logs.ps1 -LogProfile hvsocket` (ships with the WSL GitHub
+  repo) while wedged, THEN `wsl --shutdown` — attach logs to #42029.
+- **Modern Standby mitigation only**: upstream recommends disabling
+  "Networking connectivity in standby" on S0 hosts. OFFICE does not support S0,
+  so that powercfg mitigation is not applicable here; keep resume probing and
+  the bounded recovery ladder as the local mitigation.
+- wslkit (wslkit.github.io/wslkit) is a third-party guard encoding the same
+  error table — reference only; the estate's own watchers cover it.
+
+Memory: `wsl-vmbus-deadlock-online-research-2026-12-12` (serena).

@@ -15,8 +15,10 @@ the cause — the vsock/fsbridge layer is.
 
 ## Version ladder (check in this order)
 
-1. **WSL** — `wsl.exe --version`. Already latest ⇒ nothing to do; `wsl --update`
-   said "already installed" on 2026-11-15 at 3.0.5.0 / kernel 6.18.58.1.
+1. **WSL** — `wsl.exe --version`. 2026-12-12: 3.0.5.0 carries only the partial
+   VMBus fix (#42099); WSL 3.1.0 pre-release (2026-12-11) ships the heavy
+   batch — `wsl.exe --update --pre-release`. See wsl-fsbridge-ops
+   "Upstream root cause" section.
 2. **Docker Desktop** — per-user install at
    `C:\Users\<user>\AppData\Local\Programs\DockerDesktop\frontend\Docker Desktop.exe`.
    `winget upgrade` does NOT see per-user installs; use the versioned
@@ -46,10 +48,34 @@ python3 .devin/skills/docker-desktop-upgrade-ops/scripts/dd_upgrade.py heal     
 5. After engine returns: `docker compose up -d --force-recreate` the
    crash-loopers so bind mounts rematerialize, then verify `/health`.
 
+## Stable-update automation (2026-12-12)
+
+Official unattended lanes now exist; do not improvise installer downloads for
+routine patching:
+
+- Docker Desktop stable: `docker desktop update --check-only` reports
+  `Docker Desktop <ver> is available`; `docker desktop update --quiet` applies
+  it. `~/scripts/upstream_update_auto.py auto` runs this only in the 02:50
+  maintenance window, behind fresh-deploy-lock and GitHub-Actions guards, and
+  shares `/tmp/docker-backend-maintenance.lock` with the 03:20 backend restart
+  so the two cannot collide. It verifies the engine afterward and alerts on
+  failure; it does not force a WSL shutdown.
+- WSL stable: the same script compares `wsl.exe --version` with the latest
+  stable microsoft/WSL GitHub release and runs the documented
+  `wsl.exe --update --web-download` only when stable is ahead. It deliberately
+  does not downgrade a newer pre-release (currently 3.1.x while stable is
+  3.0.x). Kernel activation happens on the next VM launch, normally the
+  existing Sunday `WSL-Weekly-Bounce`.
+- Docker's `AutoDownloadUpdates` only downloads in the background; it is not
+  an apply/restart mechanism and is not relied on.
+
 ## Lighter heal before a full upgrade
 
 `dd_upgrade.py heal` = `wsl.exe --terminate docker-desktop` — restarts ONLY
-the docker-desktop distro; Ubuntu-24.04 (this session) survives. DD backend
+the docker-desktop distro; Ubuntu-24.04 (this session) survives.
+WARNING (2026-12-12, microsoft/WSL#41286): `wsl --terminate` can itself
+INDUCE the VMBus new-session deadlock from a healthy baseline — use heal
+only when the channel is already degraded, never as a casual first step. DD backend
 restarts automatically. If `wsl.exe` itself times out (vsock fully wedged),
 the durable heal is `wsl --shutdown` + Docker Desktop restart — kills all
 WSL sessions including the agent; watchdogs (`compose-watchdog`,
