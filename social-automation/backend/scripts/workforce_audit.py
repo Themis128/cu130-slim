@@ -193,7 +193,13 @@ WORKFORCE = [
         escalations=[
             (
                 "posts exhausted media-heal attempts",
-                "SELECT count(*) FROM posts WHERE meta_data->>'media_heal_alerted' = 'true'",
+                # Only posts still parked in a terminal-publish state count —
+                # media_heal_alerted is never cleared, so without the status
+                # filter, posts later archived or published by a human keep
+                # the escalation count (and the 30-min ntfy/Slack re-alert)
+                # alive forever after the decision was already made.
+                "SELECT count(*) FROM posts WHERE meta_data->>'media_heal_alerted' = 'true'"
+                " AND status IN ('failed','suppressed')",
                 "branded media still fails QA — copy/media mismatch needs a human rewrite",
             )
         ],
