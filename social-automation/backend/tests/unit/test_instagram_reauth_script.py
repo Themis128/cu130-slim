@@ -37,3 +37,20 @@ def test_invoke_callback_uses_facebook_callback_path(monkeypatch):
     monkeypatch.setattr(module, "_get", fake_get)
     assert module._invoke_callback("http://localhost:8083/api/v1/auth/oauth/facebook/callback?code=c&state=s")
     assert calls == [f"{module.API}{module.CALLBACK_PATH}?code=c&state=s"]
+
+
+def test_graph_probe_base_routes_login_types(monkeypatch):
+    module = _load(monkeypatch)
+    assert module._graph_probe_base("tok", "unified_login") == "https://graph.facebook.com/v26.0"
+    assert module._graph_probe_base("tok", "fb_onboarding") == "https://graph.facebook.com/v26.0"
+    assert module._graph_probe_base("tok", "business_login") == "https://graph.instagram.com/v26.0"
+    assert module._graph_probe_base("EAA-token", None) == "https://graph.facebook.com/v26.0"
+    assert module._graph_probe_base("IG-token", None) == "https://graph.instagram.com/v26.0"
+
+
+def test_meta_dict_accepts_dict_and_json_text(monkeypatch):
+    module = _load(monkeypatch)
+    assert module._meta_dict({"login_type": "unified_login"})["login_type"] == "unified_login"
+    assert module._meta_dict('{"login_type":"business_login"}')["login_type"] == "business_login"
+    assert module._meta_dict("not-json") == {}
+    assert module._meta_dict(None) == {}

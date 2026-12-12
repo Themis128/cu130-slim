@@ -235,19 +235,51 @@ def _pg_fetchall(sql: str, *args):
     return asyncio.run(_go())
 
 
-def _graph_token_alive(enc) -> bool:
-    """True when the stored Graph token still authenticates against
-    graph.instagram.com/v26.0/me. Meta invalidates tokens server-side
-    (OAuthException 190) while token_expires_at stays far in the future,
-    so DB state alone can never detect this — probe once per run.
-    Undecryptable tokens return True (detection falls back to DB state)."""
+def _meta_dict(raw) -> dict:
+    """Normalize asyncpg/jsonb metadata (dict in most runs, JSON text in some)."""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            val = json.loads(raw)
+            return val if isinstance(val, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def _graph_probe_base(token: str, login_type: str | None = None) -> str:
+    """Return the Graph host that can parse this Instagram-lane token.
+
+    Unified Login and Facebook-login onboarding tokens are Meta/EAA credentials
+    and are only valid on graph.facebook.com; graph.instagram.com rejects them
+    with OAuthException 190 ("Cannot parse access token"), which previously
+    made healthy unified_login rows look expired. Business-login tokens are
+    the lane that belongs on graph.instagram.com.
+    """
+    if login_type in {"unified_login", "fb_onboarding", "facebook_login"}:
+        return "https://graph.facebook.com/v26.0"
+    if login_type == "business_login":
+        return "https://graph.instagram.com/v26.0"
+    if token.startswith("EAA"):
+        return "https://graph.facebook.com/v26.0"
+    return "https://graph.instagram.com/v26.0"
+
+
+def _graph_token_alive(enc, login_type: str | None = None) -> bool:
+    """True when the stored Graph token still authenticates on its correct
+    host. Meta invalidates tokens server-side (OAuthException 190) while
+    token_expires_at stays far in the future, so DB state alone can never
+    detect this — probe once per run. Undecryptable tokens return True
+    (detection falls back to DB state)."""
     try:
         from app.core.security import decrypt_token
 
         tok = decrypt_token(bytes(enc))
     except Exception:
         return True
-    url = f"https://graph.instagram.com/v26.0/me?fields=id&access_token={urllib.parse.quote(tok)}"
+    base = _graph_probe_base(tok, login_type)
+    url = f"{base}/me?fields=id&access_token={urllib.parse.quote(tok)}"
     try:
         req = urllib.request.Request(url)
         with urllib.request.urlopen(req, timeout=15) as f:
@@ -282,14 +314,14 @@ def _targets():
     # Server-side invalidation (OAuthException 190) leaves status='active'
     # and token_expires_at far in the future — probe Graph /me once per run.
     for r in _pg_fetchall(
-        """SELECT id, account_id, username, access_token_enc
+        """SELECT id, account_id, username, access_token_enc, meta_data
            FROM social_accounts
            WHERE platform='instagram' AND status='active'"""
     ):
         rid = str(r["id"])
         if rid in flagged:
             continue
-        if not _graph_token_alive(r["access_token_enc"]):
+        if not _graph_token_alive(r["access_token_enc"], _meta_dict(r["meta_data"]).get("login_type")):
             out.append(
                 {
                     "id": rid,
@@ -661,7 +693,7 @@ def _targets_refreshed(targets: list) -> tuple[bool, str]:
     if not ids:
         return True, "no-account-id"
     rows = _pg_fetchall(
-        """SELECT account_id, username, status, access_token_enc,
+        """SELECT account_id, username, status, access_token_enc, meta_data,
                   COALESCE(token_expires_at > now() + interval '1 hour', false) AS fresh
            FROM social_accounts
            WHERE platform='instagram' AND account_id = ANY($1::text[])""",
@@ -676,7 +708,7 @@ def _targets_refreshed(targets: list) -> tuple[bool, str]:
             missing.append(i)
         elif r["status"] != "active" or not r["fresh"]:
             bad.append((r["username"] or i, r["status"]))
-        elif not _graph_token_alive(r["access_token_enc"]):
+        elif not _graph_token_alive(r["access_token_enc"], _meta_dict(r["meta_data"]).get("login_type")):
             bad.append((r["username"] or i, "graph-token-dead"))
     if not bad and not missing:
         return True, "all targets refreshed"

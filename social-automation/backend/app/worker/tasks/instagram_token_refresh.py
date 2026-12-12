@@ -57,12 +57,33 @@ def _is_oauth_expired_error(resp: httpx.Response) -> bool:
 
     Expired sessions return 401 on some endpoints but 400 on others
     (e.g. /media). Parse the error body instead of trusting the status.
+    Do NOT treat every OAuthException as expiry: deprecated/invalid fields
+    are OAuthExceptions too (notably code 12 for the removed Facebook
+    ``username`` field) and were false-positiveing healthy accounts into
+    reconnect_required.
     """
     try:
         err = resp.json().get("error") or {}
     except Exception:
         return False
-    return err.get("code") == 190 or err.get("type") == "OAuthException"
+    return err.get("code") == 190
+
+
+def _uses_facebook_graph(token: str, meta: dict) -> bool:
+    """Choose the Graph host that can parse this credential.
+
+    Instagram Unified Login and Facebook-login onboarding rows mint Meta/EAA
+    tokens; those are valid on graph.facebook.com and are rejected as
+    unparseable on graph.instagram.com. Instagram Business Login tokens are
+    the only rows that belong on graph.instagram.com. Token-prefix fallback
+    keeps legacy rows without login_type on the historical behaviour.
+    """
+    login_type = (meta or {}).get("login_type")
+    if login_type in {"unified_login", "fb_onboarding", "facebook_login"}:
+        return True
+    if login_type == "business_login":
+        return False
+    return _is_facebook_token(token)
 
 
 async def _mark_reconnect_required(db: AsyncSession, account: SocialAccount, meta: dict, error: str) -> None:
@@ -185,13 +206,17 @@ async def _refresh_instagram_tokens_async() -> dict:
                 continue
 
             # 1. Validate token by calling /me
-            is_fb_token = _is_facebook_token(token)
+            is_fb_token = _uses_facebook_graph(token, meta)
             graph_base = GRAPH_FB_URL if is_fb_token else GRAPH_IG_URL
             try:
                 async with httpx.AsyncClient(timeout=30.0) as client:
                     resp = await client.get(
                         f"{graph_base}/me",
-                        params={"fields": "id,username,name" if is_fb_token else "id,username", "access_token": token},
+                        # ``id`` is sufficient for an authentication probe.
+                        # Do not request ``username``: it is removed on the
+                        # Facebook User object and Meta returns OAuthException
+                        # code 12 for otherwise healthy tokens.
+                        params={"fields": "id", "access_token": token},
                     )
 
                     if resp.status_code == 200:
@@ -201,7 +226,7 @@ async def _refresh_instagram_tokens_async() -> dict:
                             account.id,
                             user_data.get("username", "?"),
                         )
-                    elif resp.status_code in (401, 403) or _is_oauth_expired_error(resp):
+                    elif resp.status_code == 401 or _is_oauth_expired_error(resp):
                         stats["tokens_invalid"] += 1
                         logger.warning(
                             "Instagram token invalid for account %s: %d %s",
@@ -260,6 +285,8 @@ async def _refresh_instagram_tokens_async() -> dict:
                         meta["instagram_token_status"] = "valid"
                         meta["token_never_expires"] = True
                         meta["instagram_token_checked_at"] = datetime.now(UTC).isoformat()
+                        meta.pop("reconnect_required", None)
+                        meta.pop("instagram_token_error", None)
                         account.meta_data = meta
                         flag_modified(account, "meta_data")
                         await db.commit()
