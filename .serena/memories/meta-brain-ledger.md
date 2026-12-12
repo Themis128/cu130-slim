@@ -19,6 +19,7 @@ Verification/delegation evidence this tick:
 - Automation coverage audit passes `ok` after restoring hidden `docker.exe`; required Windows recovery/watchdog tasks are Ready. mounts healer cron is live and no-op healthy. Current versions: WSL 3.1.0.0/kernel 6.18.64.2-1, Docker Desktop 4.102.0.247973, engine 29.10.1.
 - cu130-slim PR #3737 merged the mounts healer, fsbridge alert fix, and operational docs. PR #3743 merged the prerelease-lane documentation correction. home-ops divergence was rebased safely so its standing autocommit lane can push again; no force-push/reset was used.
 - Residual caution: after the 15:23 EET WSL VM restart, `wsl-vsock-autoheal` logged intermittent proxy-dead/fresh-exec timeout diagnoses at 15:40 and 15:50 while manual probes often succeeded. This is either startup/load noise or a remaining upstream recurrence class. The correct response is the existing bounded autoheal ladder, not manual `wsl --terminate`.
+- Home-ops autocommit push convergence was hardened after repeated non-fast-forward failures: fetch every pass, rebase only clean committed state, push existing ahead commits, and cover the lane in the automation audit. The first push may wait one quiescence cycle by design.
 
 ## Tick delta 2026-12-12T12:30Z (Windows schtasks lane)
 
@@ -1129,3 +1130,7 @@ last_reported: -
 ## Harvest 2026-12-12T15:30Z — DevOptimizer selftest hang FIXED
 
 - DevOptimizer --selftest hang: root cause was NOT tasks/UAC — `Host.CreateDefaultBuilder()` in App.xaml.cs probes the caller's cwd while setting content root, and a WSL-interop launch carries a Linux/UNC/9p cwd context where that probe wedged before host construction. Fixed in devoptimizer commit 8e48a3f: bare HostBuilder with deterministic UseContentRoot(AppContext.BaseDirectory), truly headless selftest (no window.Show), bounded phases (10s registry/15s checks/30s hard watchdog). Verified rc0 SELFTEST PASS in ~2s from the original failing WSL lane; 107/107 filtered tests pass. Deployed live to D:\DevOptimizer. Latent launch-context bug class journaled: any WPF/dotnet generic-host app launched from WSL interop can wedge on cwd probing.
+
+## Threads forced-refresh correction 2026-12-12T14:12Z — done
+
+Follow-up web research corrected the hard-reload chord: Edge documents `Ctrl+F5`/`Ctrl+Shift+R` as hard refresh, and Chromium/Workbox service-worker guidance identifies `Ctrl+Shift+R` as the Windows forced refresh that bypasses HTTP cache plus the active service worker for that navigation. `uiautomation` upstream examples confirm `{Ctrl}{Shift}r` chord syntax. PR #3751 merged and the deployed Windows copy now matches sha256 `6547472dc6b7efb4a34d4a6e8cc16bb61deba73c384657aa35736473ff28a279`; post-deploy dry pass succeeded in 12s with correct `cloudless.gr` identity and no blank-renderer events.
