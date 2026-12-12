@@ -407,6 +407,56 @@ async def test_run_report_builds_and_sends(monkeypatch):
     assert out == {"report": "lead_pulse", "emailed": True, "email_error": None, "sections": 1}
 
 
+@pytest.mark.asyncio
+async def test_run_report_journals_each_team_brain(monkeypatch):
+    """send=True feeds the report back into every team's company_brain."""
+    import app.db.session as dbs
+    import app.services.company_brain as cb
+    import app.services.funnel_reports as svc
+
+    report = FR.FunnelReport(key="exec_digest", title="T", subject="s", preheader="p")
+    report.line("S", "x")
+    monkeypatch.setattr(svc, "BUILDERS", {"exec_digest": AsyncMock(return_value=report)})
+    monkeypatch.setattr(svc, "_send", AsyncMock(side_effect=lambda r: r))
+    remember = AsyncMock(return_value=True)
+    monkeypatch.setattr(cb, "company_brain_enabled", lambda: True)
+    monkeypatch.setattr(cb, "remember", remember)
+
+    tid = uuid.uuid4()
+    monkeypatch.setattr(_TeamResult, "all", lambda self: [tid])
+
+    class _AM:
+        async def __aenter__(self):
+            return _FakeDB([_TeamResult()])
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(dbs, "async_session_maker", lambda: _AM())
+    out = await FT._run_report("exec_digest", send=True)
+    assert out["report"] == "exec_digest"
+    assert remember.await_count == 1
+    args, kwargs = remember.await_args
+    assert args[0] == tid
+    assert args[1].startswith("funnel-report-exec_digest-")
+    assert "T" in args[2]
+    assert args[3]["kind"] == "funnel_report" and args[3]["report"] == "exec_digest"
+
+
+@pytest.mark.asyncio
+async def test_run_report_journal_failure_does_not_break_send(monkeypatch):
+    import app.db.session as dbs
+    import app.services.funnel_reports as svc
+
+    report = FR.FunnelReport(key="lead_pulse", title="T", subject="s", preheader="p")
+    report.line("S", "x")
+    monkeypatch.setattr(svc, "BUILDERS", {"lead_pulse": AsyncMock(return_value=report)})
+    monkeypatch.setattr(svc, "_send", AsyncMock(side_effect=lambda r: r))
+    monkeypatch.setattr(dbs, "async_session_maker", lambda: (_ for _ in ()).throw(RuntimeError("no db")))
+    out = await FT._run_report("lead_pulse", send=True)
+    assert out["report"] == "lead_pulse"
+
+
 class _TeamResult:
     def scalars(self):
         return self
