@@ -22,7 +22,7 @@ delegation prompt. Exit 0 clean / 1 degraded / 2 unverifiable.
 | `BEAT` | celery-beat up, canonically named, dispatching due tasks | celery-beat-ops / wsl-docker-doctor |
 | `WORKERS` | social-worker-reports + social-worker-default healthy | social-stack-ops |
 | `DELIVERY` | `report_delivery_watch` last pass <26h and rc=0 | report-delivery-ops |
-| `SERENA` | `.serena/memories` parity between the Windows and WSL stores | meta-brain-ops |
+| `SERENA` | `.serena/memories` Windows/WSL parity plus guarded git propagation | meta-brain-ops |
 
 ## Verify set
 
@@ -63,6 +63,30 @@ directories, not one file. `serena_mem_sync.py`
 `SerenaMemSync`: union-sync, newest-mtime-wins conflicts, no deletions.
 Drift persisting across two sync passes is a finding on the
 meta-brain-ops lane.
+
+File parity is not git synchronization. The WSL store is also the canonical
+operational git store, so a second lane,
+`.devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py`, runs from
+WSL cron at `9,39 * * * *` with `--reconcile`. It buffers memory-only dirt
+in the shared checkout, propagates the memory tree through a fresh detached worktree branch
+(`serena/memory-git-sync-*`), reuses one open batched PR, verifies pushes with
+`git ls-remote`, and arms squash auto-merge. It hard-stops on non-memory dirty
+paths, memory deletions, and plaintext-secret scanner findings; it never
+pushes master and never deletes memories.
+
+Health commands:
+
+```bash
+python3 .devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py --status
+python3 .devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py --dry-run
+tail -20 ~/logs/serena-memory-git-sync.log
+```
+
+After a memory PR merges, local master reconciliation is only the script's
+guarded `--reconcile` path: ff-only when possible, otherwise the documented
+empty-range rebase with a backup branch and repeated clean-tree verification.
+Manual `git pull`, `git reset --hard`, or branch reuse after squash merge is
+not the lane.
 
 ## Delegation contract
 

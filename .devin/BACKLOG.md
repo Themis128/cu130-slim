@@ -7432,3 +7432,17 @@ mounted in this session's server list.
 
 - [x] PR #3672 (`feat(community)`) + PR #3711 (`fix(publish)`): both landed on master by adding REAL unit tests to clear the 99.0% line / 95.3% branch coverage ratchet (`scripts/check_coverage_gates.py`, enforced on `coverage.json` — NOT `--cov-fail-under`, which only sees the blended number). #3672 needed ~250 covered lines of margin: `test_social_community_cov.py` (37 tests covering the PR-touched regions: fb_actor `_api_comment_reply`, ig_actor comment dispatch, facebook_api `list_published_posts`/`list_comments`/`hide_comment`, social_community service+task) plus appended margin tests in `test_linkedin_ads_control.py`, `test_swetrix_sync.py`, `test_notify_archive.py`, `test_engagement_tasks.py`. #3711 was ~5 lines short (raw 98.999% prints as "99.00%" — always diff raw floats, never trust the rounded printout): diff-cover named its own uncovered lines in `app/services/quality_pipeline.py` (70-74, 193, 241, 260, 359 — all `_PipelineBudgetTimeout` paths), covered by appended tests in `test_quality_pipeline.py` → module at 100%.
 - [x] Gotchas worth keeping: `facebook_api._validate_id` requires NUMERIC ids (`^[0-9]{1,64}(_[0-9]{1,64})?$` — `"123_456"` not `"p1"`); `linkedin_reauth.run_reauth` shows a CI-only coverage-attribution quirk (missed in CI, 100% locally) — don't chase it; the mid-session upstream rebuild of #3672 already carried 616 lines of coverage tests, so always `git fetch` + inspect before assuming your fix is still needed.
+
+## 2026-12-12 — Serena memory git sync lane (Devin)
+
+- Implemented `serena_memory_git_sync.py` as the permanent guarded lane for
+  `.serena/memories` git propagation: memory-only dirty gate, deletion and
+  plaintext-secret hard stops, fresh detached worktree PRs, open-PR reuse,
+  `git ls-remote` push verification, squash auto-merge arming, and guarded
+  post-merge reconciliation.
+- Restored the missing repo source copy of `serena_mem_sync.py`; that lane is
+  Windows↔WSL file parity only, not git sync.
+- Verified end-to-end in a temporary local git remote with a mocked `gh`: a
+  dirty memory write became a local memory-only buffer commit + verified sync
+  branch push, then a simulated squash merge reconciled master via the guarded
+  empty-range rebase to exactly `origin/master` with a backup branch preserved.

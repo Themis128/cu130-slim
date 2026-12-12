@@ -136,6 +136,30 @@ Proven end-to-end in PR #3152 (leads CRM reconciliation) and PR #3156
 (this section's first version): all navigation and primary edits via
 Serena, zero residue in the shared checkout.
 
+## Memory-write git propagation (2026-12-12)
+
+Operational memory writes are different from code edits: agents must be able
+to append to `.serena/memories` in the live checkout even while another lane
+is active. Those writes may remain dirty transiently. Do not `git pull`,
+rebase, reset, or hand-commit around them in the shared checkout. The
+permanent lane is:
+
+```bash
+python3 .devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py --status
+python3 .devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py --dry-run
+```
+
+The cron lane (`9,39 * * * *`, invoked with `--reconcile`) commits
+memory-only buffers, propagates the memory tree through a fresh detached
+worktree PR, reuses one open
+`serena/memory-git-sync*` PR while it exists, verifies pushes with
+`git ls-remote`, and arms squash auto-merge. Memory deletions, non-memory
+dirty paths, and plaintext-secret scanner findings are hard stops. After the
+PR merges, `--reconcile` is the only approved local-master reconciliation:
+ff-only when possible, otherwise the guarded empty-range rebase with backup
+branch and repeated clean-tree verification. The Windows↔WSL file-parity
+script (`serena_mem_sync.py`) remains a separate lane; it is not git sync.
+
 ## Enforcement-lane hazard + the sessions.db forensic method (2026-12-07)
 
 **Long-running context-compacted lanes are hazardous enforcers.** Proven

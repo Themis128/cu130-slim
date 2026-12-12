@@ -99,6 +99,18 @@ item with `state: actionable` + a pointer to the relevant skill lane.
   `.serena/memories` stores (Windows vs WSL — serena `write_memory` lands in
   EITHER); newest-mtime-wins conflicts, no deletions. Drift across two sync
   passes = a finding. See `docs/ops/reporting-orchestration.md` § parity.
+- `scripts/serena_memory_git_sync.py` — the WSL git-propagation lane for
+  the canonical memory store. Cron: `9,39 * * * *` with `--reconcile`,
+  after the Windows↔WSL file-parity pass. Serialized by flock; verifies the shared checkout has only
+  `.serena/memories` dirt, refuses memory deletions/non-memory dirt, runs the
+  plaintext memory-secret gate, buffers memory-only commits locally, propagates
+  the current memory tree through a fresh detached worktree branch
+  (`serena/memory-git-sync-*`; reuses an open sync PR), verifies pushes with
+  `git ls-remote`, opens/updates one batched PR, and arms squash auto-merge.
+  `--status` is read-only; `--dry-run` is non-writing; `--reconcile` performs
+  only the guarded post-merge ff-only/empty-range-rebase path with a backup
+  branch plus double clean-tree verification. Never deletes memories and never
+  pushes master. Log: `~/logs/serena-memory-git-sync.log`.
 - Sister lane `report-orchestration-ops` — the standing
   `reporting-estate-orchestration` item's verify tool
   (`report_estate_check.py`), datalake gate, and lane-routing table.
