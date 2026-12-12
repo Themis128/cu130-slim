@@ -44,3 +44,6 @@ Full removal executed same day, local + cloud.
 - Bank dispute already open: NBG case ref 742805 on the $238.08 charge.
 - Dec 12: escalation follow-up SENT (msg 1a26b57f20b88020) reusing the draft text. $225.30 usage-invoice write-off request SENT same day as its own thread (msg 1a26b5950a150561); leftover duplicate draft 1a26b58132165593 still in Drafts — safe to delete.
 - Next action if no reply by ~Dec 15-16: final-warning follow-up in thread, then NBG chargeback + ECC complaint.
+## Google Cloud billing 01C705-5AD25B-2EF81F (verified 2026-12-12)
+- "My Maps Billing Account" is ALREADY CLOSED — console shows "This billing account is closed. Reopen it to continue using linked projects." Zero projects linked, cannot charge Visa ••1007. No action needed; earlier "auto-charges monthly" note was stale.
+- Visa ••1007 remains in Google Wallet as a payment method but no open GCP billing account can debit it.
