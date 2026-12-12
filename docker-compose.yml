@@ -564,7 +564,7 @@ services:
   # target for <host-lan-ip>:9392 in the Prometheus config.
   n8n-metrics:
     profiles: ["dev"]
-    image: nginx:1.27-alpine
+    image: nginx:stable-alpine
     pull_policy: if_not_present
     container_name: dev-n8n-metrics
     networks:
@@ -1316,7 +1316,7 @@ services:
   # /metrics to a LAN port. Everything else 404s — no API surface exposed.
   social-metrics:
     profiles: ["dev"]
-    image: nginx:1.27-alpine
+    image: nginx:stable-alpine
     pull_policy: if_not_present
     container_name: dev-social-metrics
     labels:
@@ -1342,7 +1342,7 @@ services:
   # Deploy scripts start the inactive slot, health-check it, rewrite
   # deploy/nginx/upstream/active.conf, and `nginx -s reload` — hitless swap.
   api-gateway:
-    image: nginx:1.27-alpine
+    image: nginx:stable-alpine
     pull_policy: if_not_present
     container_name: dev-social-api-gateway
     labels:
