@@ -7471,3 +7471,13 @@ mounted in this session's server list.
   `--match-head-commit` flag pins auto-merge to the exact verified push.
   Shared-checkout research also reconfirmed the existing design: no autostash,
   ff-only or guarded reconciliation only, and fresh worktrees for PR surgery.
+
+## 2026-12-12 — media-heal terminal auto-quarantine
+
+- [x] Copy/media mismatch is no longer a standing human rewrite gate. The
+  media-heal sweep now gets one bounded rewrite, rejects prompt echoes and
+  unverified numeric/client-outcome claims through the fabrication gate,
+  and auto-archives never-published terminal posts as quarantine with the
+  original copy preserved in `meta_data`. Legacy `media_heal_alerted` rows
+  self-backfill through the same terminal path; ntfy routes
+  `media-heal: auto-archived` as audit-only rather than owner action.
