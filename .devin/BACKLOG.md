@@ -7446,6 +7446,14 @@ mounted in this session's server list.
   only reconciliation still requires a fully clean checkout. This matters
   because the operational checkout is often legitimately dirty with another
   lane's in-flight work.
+- Three-way correctness fix: propagation must not copy the whole local memory
+  tree over upstream. The lane now compares merge-base/local/upstream blobs,
+  keeps upstream-only or upstream-changed files, copies only local-only or
+  upstream-unchanged files, uses official `git merge-file` three-way semantics
+  for overlapping file edits, and hard-stops on real conflicts or deletion
+  conflicts. Verified in temp remotes: separate-line edits merged cleanly;
+  upstream modifications/additions survived a local unrelated memory add;
+  adjacent conflicting edits hard-stopped instead of clobbering.
 - Restored the missing repo source copy of `serena_mem_sync.py`; that lane is
   Windows↔WSL file parity only, not git sync.
 - Verified end-to-end in a temporary local git remote with a mocked `gh`: a

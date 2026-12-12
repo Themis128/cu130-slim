@@ -151,11 +151,12 @@ python3 .devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py --dry-run
 
 The cron lane (`9,39 * * * *`, invoked with `--reconcile` against the
 deployed `~/scripts/serena_memory_git_sync.py` copy) commits
-memory-only buffers, propagates the memory tree through a fresh detached
-worktree PR, reuses one open
+memory-only buffers, three-way-merges the local memory state into a fresh
+upstream worktree PR without clobbering upstream memory changes, reuses one open
 `serena/memory-git-sync*` PR while it exists, verifies pushes with
 `git ls-remote`, and arms squash auto-merge. Memory deletions and
-plaintext-secret scanner findings are hard stops. Non-memory dirty paths are
+plaintext-secret scanner findings, and conflicting simultaneous edits of
+the same memory region are hard stops. Non-memory dirty paths are
 logged and left untouched by propagation, but reconciliation still requires a
 clean tree. After the PR merges, `--reconcile` is the only approved
 local-master reconciliation:

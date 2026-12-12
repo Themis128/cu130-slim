@@ -4,8 +4,9 @@
 The operational Serena memory store is the live shared checkout. That store
 must stay immediately readable by agents, while git history lands only through
 short-lived PR branches because master is protected. This script serializes
-memory-only commits, propagates the current memory tree through a fresh
-worktree PR, and can perform a strictly guarded post-merge reconciliation.
+memory-only commits, three-way-merges the local memory state into a fresh
+upstream worktree PR without clobbering upstream memory changes, and can
+perform a strictly guarded post-merge reconciliation.
 
 It deliberately does not delete memories, does not push master, and does not
 run a destructive reset. Reconciliation uses the empty-range rebase documented
@@ -19,7 +20,6 @@ import argparse
 import fcntl
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -179,17 +179,136 @@ def open_sync_prs(repo: Path) -> list[dict]:
     return sorted(rows, key=lambda r: int(r.get("number", 0)))
 
 
-def copy_memory_tree(src_root: Path, dst_root: Path) -> int:
-    count = 0
-    if not src_root.is_dir():
-        return 0
-    for src in sorted(src_root.rglob("*.md")):
-        rel = src.relative_to(src_root)
-        dst = dst_root / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, dst)
-        count += 1
-    return count
+def tree_blobs(repo: Path, rev: str) -> dict[str, str]:
+    """Return `{path: blob_oid}` for tracked files below MEM_ROOT at rev."""
+    proc = git(repo, "ls-tree", "-r", "-z", rev, "--", MEM_ROOT)
+    if proc.returncode != 0:
+        raise SyncError(f"git ls-tree {rev} failed: {proc.stderr.strip()[:300]}")
+    entries: dict[str, str] = {}
+    for record in proc.stdout.split("\0"):
+        if not record:
+            continue
+        meta, path = record.split("\t", 1)
+        parts = meta.split()
+        if len(parts) >= 3 and parts[1] == "blob":
+            entries[path] = parts[2]
+    return entries
+
+
+def blob_text(repo: Path, oid: str) -> str:
+    proc = git(repo, "cat-file", "blob", oid)
+    if proc.returncode != 0:
+        raise SyncError(f"git cat-file {oid[:12]} failed: {proc.stderr.strip()[:300]}")
+    return proc.stdout
+
+
+def memory_destination(tree_root: Path, path: str) -> Path:
+    if not is_memory_path(path):
+        raise SyncError(f"refusing non-memory tree path: {path}")
+    rel = Path(path).relative_to(MEM_ROOT)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise SyncError(f"unsafe memory tree path: {path}")
+    return tree_root / MEM_ROOT / rel
+
+
+def write_memory_blob(repo: Path, tree_root: Path, path: str, oid: str) -> None:
+    dest = memory_destination(tree_root, path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(blob_text(repo, oid), encoding="utf-8")
+
+
+def merge_file_text(base: str, local: str, upstream: str, path: str) -> str:
+    """Three-way-merge one memory file, returning only a conflict-free result."""
+    with tempfile.TemporaryDirectory(prefix="memory-merge-") as tmp:
+        tmpdir = Path(tmp)
+        base_path = tmpdir / "base.md"
+        local_path = tmpdir / "local.md"
+        upstream_path = tmpdir / "upstream.md"
+        base_path.write_text(base, encoding="utf-8")
+        local_path.write_text(local, encoding="utf-8")
+        upstream_path.write_text(upstream, encoding="utf-8")
+        proc = run(
+            [
+                "git",
+                "merge-file",
+                "-p",
+                "-L",
+                "local",
+                "-L",
+                "base",
+                "-L",
+                "upstream",
+                str(local_path),
+                str(base_path),
+                str(upstream_path),
+            ],
+            tmpdir,
+            timeout=30,
+        )
+    if proc.returncode != 0:
+        raise SyncError(f"three-way memory merge conflict in {path}; manual review required")
+    return proc.stdout
+
+
+def merge_memory_trees(repo: Path, worktree: Path) -> dict[str, int]:
+    """Merge local memory state into an upstream worktree without clobbering upstream.
+
+    `HEAD` is the local side after any memory buffer commit. `origin/master` is
+    already checked out in the worktree, so unchanged upstream files need no
+    write. Local-only or locally changed files are copied only when upstream is
+    unchanged from the merge base. If both sides changed the same file, use
+    git's three-way file merge and hard-stop on conflicts. Deletion directions
+    are never replayed by this automation.
+    """
+    merge_base_proc = git(repo, "merge-base", "origin/master", "HEAD")
+    base_rev = merge_base_proc.stdout.strip() if merge_base_proc.returncode == 0 else ""
+    base = tree_blobs(repo, base_rev) if base_rev else {}
+    local = tree_blobs(repo, "HEAD")
+    upstream = tree_blobs(repo, "origin/master")
+    stats = {"taken_local": 0, "merged": 0, "kept_upstream": 0, "unchanged": 0}
+    conflicts: list[str] = []
+    for path in sorted(set(base) | set(local) | set(upstream)):
+        base_oid = base.get(path)
+        local_oid = local.get(path)
+        upstream_oid = upstream.get(path)
+        if local_oid == upstream_oid:
+            stats["unchanged"] += 1
+            continue
+        if local_oid is None:
+            if base_oid is not None:
+                conflicts.append(f"{path}: local deletion")
+            else:
+                stats["kept_upstream"] += 1
+            continue
+        if upstream_oid is None:
+            if base_oid is None:
+                write_memory_blob(repo, worktree, path, local_oid)
+                stats["taken_local"] += 1
+            elif local_oid == base_oid:
+                stats["kept_upstream"] += 1
+            else:
+                conflicts.append(f"{path}: upstream deletion vs local modification")
+            continue
+        if local_oid == base_oid:
+            stats["kept_upstream"] += 1
+            continue
+        if upstream_oid == base_oid:
+            write_memory_blob(repo, worktree, path, local_oid)
+            stats["taken_local"] += 1
+            continue
+        merged = merge_file_text(
+            blob_text(repo, base_oid) if base_oid else "",
+            blob_text(repo, local_oid),
+            blob_text(repo, upstream_oid),
+            path,
+        )
+        dest = memory_destination(worktree, path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(merged, encoding="utf-8")
+        stats["merged"] += 1
+    if conflicts:
+        raise SyncError("memory tree merge requires manual review: " + "; ".join(conflicts[:8]))
+    return stats
 
 
 def scan_memory_secrets(tree_root: Path) -> None:
@@ -287,11 +406,11 @@ def propagate(repo: Path, dry_run: bool = False, assume_diff: bool = False) -> d
         add = git(repo, "worktree", "add", "--detach", str(worktree), base, timeout=90)
         if add.returncode != 0:
             raise SyncError(f"temp worktree add failed: {add.stderr.strip()[:300]}")
-        copied = copy_memory_tree(repo / MEM_ROOT, worktree / MEM_ROOT)
+        merge_stats = merge_memory_trees(repo, worktree)
         scan_memory_secrets(worktree)
         status = pathspec_diff(worktree, MEM_ROOT)
         if not status:
-            return {"propagated": False, "reason": "worktree memory content unchanged", "copied": copied}
+            return {"propagated": False, "reason": "worktree memory content unchanged", "merge_stats": merge_stats}
         add = git(worktree, "add", "--", MEM_ROOT)
         if add.returncode != 0:
             raise SyncError(f"worktree git add failed: {add.stderr.strip()[:300]}")
@@ -352,6 +471,7 @@ def propagate(repo: Path, dry_run: bool = False, assume_diff: bool = False) -> d
             "reused_pr": bool(existing),
             "head": head,
             "files_changed": len(cached_names),
+            "merge_stats": merge_stats,
             "auto_merge_armed": armed,
             "auto_merge_detail": (merge.stderr or merge.stdout).strip()[:200],
         }
