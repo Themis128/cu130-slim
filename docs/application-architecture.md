@@ -924,6 +924,11 @@ Beat Schedule:
 │  sync                    │                                 │ 09:30    │
 │ linkedin-community-      │ linkedin_community.             │ every 2h │
 │  moderation              │  moderate_linkedin_community    │ :07      │
+│ social-community-        │ social_community.               │ every 2h │
+│  moderation              │  moderate_social_community      │ rotating │
+│                          │  (Meta FB/IG comment classify,  │ lattice  │
+│                          │   spam-hide gates + ops alerts; │          │
+│                          │   replies defer to autoreply)   │          │
 │ linkedin-ad-library-     │ linkedin_intel.                 │ Mon 09:00│
 │  watch                   │  run_linkedin_ad_library_watch   │          │
 │ linkedin-engage          │ linkedin_engagement.            │ */45m    │
@@ -2695,9 +2700,11 @@ contract (exactly one public reply per comment, ever):
   official API, human-paced. Escalate bucket (legal/refund/fraud) pages the
   owner on P2 Telegram instead of replying. Kill switch
   `COMMENT_AUTOREPLY_ENABLED` + caps env-driven.
-- `social_community` / `linkedin_community` — gated moderation lanes: spam-hide
-  (alert-only by default) + seed `pending_human_gate` reply actions that the
-  full-auto lane respects as ownership markers.
+- `social_community` / `linkedin_community` — moderation lanes: spam-hide
+  (alert-only by default) + lead/question ops alerts. Public replies defer to
+  the full-auto lane by default; legacy `pending_human_gate` seeding is opt-in
+  (`SOCIAL_COMMUNITY_SEED_REPLIES=1`) and is reverse-deduped so it can never
+  race `comment_autoreply`.
 - DM auto-reply — private-message surface, separate from public comments.
 
 The webhook instant-reply lane (`comment_reply.py`) is CLOSED (superseded) —

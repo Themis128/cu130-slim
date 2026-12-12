@@ -61,3 +61,8 @@ the stack answers FULL-AUTO. Implemented as a new worker lane.
 - The parallel `social_community` PRs (#3622/#3640/#3642) were CLOSED unmerged during the stale-snapshot sweep; earlier notes claiming that lane had shipped were false. The durable rebuild lands scan/classify/spam-hide + ops alerts, but public replies remain owned by `comment_autoreply`.
 - `SOCIAL_COMMUNITY_SEED_REPLIES` defaults off. If ever enabled, reverse dedupe checks `comment_autoreply` analytics rows before seeding a human-gated reply, closing the double-reply race documented in BACKLOG.
 - IG comment automation is hard-allowlisted to business `cloudless.gr`; personal `t_baltzakis` is excluded even if `COMMENT_AUTOREPLY_IG_USERNAMES` accidentally names it. Business-login rows use graph.instagram.com via `use_business_login_api`.
+
+## 2026-12-12 documentation + coverage closeout
+
+- Canonical docs are synchronized with the ownership contract: `docs/comment-reply-automation-architecture.md`, `docs/application-architecture.md`, `docs/CODEMAP.md`, and `docs/ops/loop-contract.md` now state that Meta moderation is scan/classify/spam-hide + ops alerts by default, while public replies belong to `comment_autoreply`; `SOCIAL_COMMUNITY_SEED_REPLIES=1` is legacy opt-in only.
+- Coverage repair for PR #3672: `test_social_community.py` now covers both new social-community modules at 100% line coverage in the targeted run; the new Graph reply paths in `ig_actor`/`fb_actor` and the added Facebook Graph methods are unit-covered. Targeted run: 153 passed; ruff clean.

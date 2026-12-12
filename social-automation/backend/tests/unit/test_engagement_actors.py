@@ -1038,3 +1038,106 @@ async def test_ig_try_api_like_transient_and_unexpected_errors(monkeypatch):
         "error": "api like error: RuntimeError",
         "skip": True,
     }
+
+
+@pytest.mark.asyncio
+async def test_fb_api_comment_reply_success_and_refusal(monkeypatch):
+    acct = SimpleNamespace(access_token_enc="enc", account_id="777")
+    captured = {}
+
+    class _Client:
+        fail = False
+
+        def __init__(self, access_token, page_id):
+            captured["init"] = (access_token, page_id)
+
+        async def reply_to_comment(self, comment_id, message):
+            captured["reply"] = (comment_id, message)
+            if self.fail:
+                raise RuntimeError("capability refused")
+            return {"id": "reply-1"}
+
+    monkeypatch.setattr("app.core.security.decrypt_token", lambda value: "dec-" + value)
+    monkeypatch.setattr("app.services.facebook_api.FacebookAPIClient", _Client)
+    action = _action(
+        action="comment",
+        comment_draft="thanks",
+        meta_data={"reply_to_comment": "123", "social_account_id": "12345678-1234-5678-1234-567812345678"},
+    )
+
+    out = await fb_actor.act(action, _DB(acct))
+
+    assert out == {"ok": True, "resp": {"via": "graph-reply", "reply_id": "reply-1"}}
+    assert captured["init"] == ("dec-enc", "777")
+    assert captured["reply"] == ("123", "thanks")
+
+    _Client.fail = True
+    out = await fb_actor.act(action, _DB(acct))
+    assert out["skip"] is True
+    assert out["error"].startswith("api_refused: capability refused")
+
+
+@pytest.mark.asyncio
+async def test_fb_api_comment_reply_missing_and_no_page_account():
+    assert await fb_actor._api_comment_reply(_action(meta_data={}), _DB(None)) == {
+        "error": "fb comment reply missing reply_to_comment",
+        "skip": True,
+    }
+    action = _action(action="comment", meta_data={"reply_to_comment": "123", "social_account_id": "not-a-uuid"})
+    assert await fb_actor._api_comment_reply(action, _DB(None)) == {"error": "no-fb-page-account", "skip": True}
+
+
+@pytest.mark.asyncio
+async def test_ig_api_comment_reply_success_business_login_and_refusal(monkeypatch):
+    acct = _acct(meta={"login_type": "business_login"}, account_id="ig-business")
+    captured = {}
+
+    class _Client:
+        fail = False
+
+        def __init__(self, **kw):
+            captured["init"] = kw
+
+        async def reply_to_comment(self, comment_id, message):
+            captured["reply"] = (comment_id, message)
+            if self.fail:
+                raise RuntimeError("comments disabled")
+            return {"id": "reply-ig"}
+
+    monkeypatch.setattr("app.core.security.decrypt_token", lambda value: "dec-" + value)
+    monkeypatch.setattr("app.services.instagram_api.InstagramAPIClient", _Client)
+    action = _action(
+        action="comment",
+        comment_draft="answer",
+        meta_data={"reply_to_comment": "456", "social_account_id": "12345678-1234-5678-1234-567812345678"},
+    )
+
+    out = await ig_actor.act(action, _DB(acct))
+
+    assert out == {"ok": True, "resp": {"via": "graph-reply", "reply_id": "reply-ig"}}
+    assert captured["init"] == {"access_token": "dec-enc", "ig_user_id": "ig-business", "use_business_login_api": True}
+    assert captured["reply"] == ("456", "answer")
+
+    _Client.fail = True
+    out = await ig_actor.act(action, _DB(acct))
+    assert out["skip"] is True
+    assert out["error"].startswith("api_refused: comments disabled")
+
+
+@pytest.mark.asyncio
+async def test_ig_api_comment_reply_missing_gate_and_no_lane(monkeypatch):
+    assert await ig_actor._api_comment_reply(_action(meta_data={}), _DB(None)) == {
+        "error": "ig comment reply missing reply_to_comment",
+        "skip": True,
+    }
+    assert await ig_actor.act(_action(action="comment", meta_data={}), _DB(None)) == {
+        "error": "ig: comment not auto-acted",
+        "skip": True,
+    }
+
+    async def no_lane(db):
+        return None, None
+
+    monkeypatch.setattr(ig_actor, "_fb_lane_client", no_lane)
+    action = _action(action="comment", meta_data={"reply_to_comment": "456", "social_account_id": "not-a-uuid"})
+    assert await ig_actor._api_comment_reply(action, _DB(None)) == {"error": "no-ig-api-lane", "skip": True}

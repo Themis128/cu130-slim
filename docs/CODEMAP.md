@@ -150,7 +150,7 @@ worker/tasks/      publishing, *_messenger pollers, session checks/refreshes,
                    skool_watch (VEC Skool scrape → LinkedIn drafts),
                    comment_autoreply (full-auto replies to inbound comments on
                    own posts — docs/comment-reply-automation-architecture.md),
-                   social_community (Meta comment moderation + gated reply seeds),
+                   social_community (Meta comment moderation; replies defer to autoreply),
                    notebook_reports (papermill report runner),
                    funnel_reports (exec digest / lead-pulse / attribution /
                    weekly scoreboard / monthly economics — every send=True run
