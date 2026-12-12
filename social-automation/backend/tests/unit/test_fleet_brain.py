@@ -61,12 +61,14 @@ class TestSanitize:
         assert acts == [] and "cooldown" in rej[0]
 
     def test_budget_caps_actions(self, status):
-        raw = {"actions": [
-            {"service": "metabase", "action": "wake"},
-            {"service": "comfyui", "action": "sleep"},
-            {"service": "portainer", "action": "keepawake", "ttl": 99999},
-            {"service": "metabase", "action": "wake"},
-        ]}
+        raw = {
+            "actions": [
+                {"service": "metabase", "action": "wake"},
+                {"service": "comfyui", "action": "sleep"},
+                {"service": "portainer", "action": "keepawake", "ttl": 99999},
+                {"service": "metabase", "action": "wake"},
+            ]
+        }
         acts, rej = MB._sanitize(raw, status, {}, now=1000.0, max_actions=3, cooldown_s=0, max_ttl=7200)
         assert len(acts) == 3 and "budget" in rej[-1]
         # keepawake ttl clamped to max_ttl
@@ -75,7 +77,9 @@ class TestSanitize:
     def test_keepawake_ttl_floor(self, status):
         acts, _ = MB._sanitize(
             {"actions": [{"service": "portainer", "action": "keepawake", "ttl": 5}]},
-            status, {}, **self.kw,
+            status,
+            {},
+            **self.kw,
         )
         assert acts[0]["ttl"] == 60
 
@@ -85,11 +89,15 @@ class TestSanitize:
 
     def test_valid_actions_pass_through(self, status):
         acts, rej = MB._sanitize(
-            {"actions": [
-                {"service": "metabase", "action": "wake", "reason": "dashboard hour"},
-                {"service": "comfyui", "action": "sleep", "reason": "idle 5k s"},
-            ]},
-            status, {}, **self.kw,
+            {
+                "actions": [
+                    {"service": "metabase", "action": "wake", "reason": "dashboard hour"},
+                    {"service": "comfyui", "action": "sleep", "reason": "idle 5k s"},
+                ]
+            },
+            status,
+            {},
+            **self.kw,
         )
         assert [a["service"] for a in acts] == ["metabase", "comfyui"] and rej == []
 
@@ -148,15 +156,15 @@ def patched(monkeypatch, status):
     return SimpleNamespace(published=published, applied=applied, alerts=alerts)
 
 
-
-
 class TestSanitizeEdges:
     kw = dict(now=1000.0, max_actions=3, cooldown_s=0, max_ttl=7200)
 
     def test_non_object_action_dropped(self, status):
         acts, rej = MB._sanitize(
             {"actions": ["wake comfyui", {"service": "metabase", "action": "wake"}]},
-            status, {}, **self.kw,
+            status,
+            {},
+            **self.kw,
         )
         assert [a["service"] for a in acts] == ["metabase"]
         assert "non-object action dropped" in rej[0]
@@ -164,7 +172,9 @@ class TestSanitizeEdges:
     def test_bad_ttl_defaults_to_1800(self, status):
         acts, _ = MB._sanitize(
             {"actions": [{"service": "portainer", "action": "keepawake", "ttl": "abc"}]},
-            status, {}, **self.kw,
+            status,
+            {},
+            **self.kw,
         )
         assert acts[0]["ttl"] == 1800
 
@@ -180,6 +190,7 @@ def test_run_async_inside_running_loop():
 
     assert asyncio.run(_inner()) == "done"
 
+
 class TestOrchestrate:
     @pytest.mark.asyncio
     async def test_off_mode_noop(self, monkeypatch, patched):
@@ -193,7 +204,8 @@ class TestOrchestrate:
         import app.services.dmr as dmr
 
         monkeypatch.setattr(
-            dmr, "call_dmr_chat",
+            dmr,
+            "call_dmr_chat",
             AsyncMock(return_value={"json": {"actions": [{"service": "metabase", "action": "wake", "reason": "r"}], "note": "n"}}),
         )
         out = await MB._orchestrate()
@@ -208,11 +220,18 @@ class TestOrchestrate:
 
         monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(FLEET_BRAIN_MODE="act"))
         monkeypatch.setattr(
-            dmr, "call_dmr_chat",
-            AsyncMock(return_value={"json": {"actions": [
-                {"service": "metabase", "action": "wake"},
-                {"service": "postgres", "action": "sleep"},  # not managed → rejected
-            ]}}),
+            dmr,
+            "call_dmr_chat",
+            AsyncMock(
+                return_value={
+                    "json": {
+                        "actions": [
+                            {"service": "metabase", "action": "wake"},
+                            {"service": "postgres", "action": "sleep"},  # not managed → rejected
+                        ]
+                    }
+                }
+            ),
         )
         out = await MB._orchestrate()
         assert [a["service"] for a in patched.applied] == ["metabase"]
@@ -244,7 +263,6 @@ class TestOrchestrate:
         assert "stack-ops status unreachable" in out["error"]
         assert not patched.applied
 
-
     @pytest.mark.asyncio
     async def test_act_apply_exception_marks_failed(self, monkeypatch, patched):
         import app.services.dmr as dmr
@@ -252,7 +270,8 @@ class TestOrchestrate:
         monkeypatch.setattr("app.core.config.get_settings", lambda: _settings(FLEET_BRAIN_MODE="act"))
         monkeypatch.setattr(MB, "_apply_action", AsyncMock(side_effect=RuntimeError("stack-ops 500")))
         monkeypatch.setattr(
-            dmr, "call_dmr_chat",
+            dmr,
+            "call_dmr_chat",
             AsyncMock(return_value={"json": {"actions": [{"service": "metabase", "action": "wake"}]}}),
         )
         out = await MB._orchestrate()
@@ -362,17 +381,13 @@ class TestFetchStatus:
     @pytest.mark.asyncio
     async def test_parses_status_map(self):
         payload = {"svc": {"state": "running"}}
-        client = SimpleNamespace(
-            get=AsyncMock(return_value=SimpleNamespace(json=lambda: payload, raise_for_status=lambda: None))
-        )
+        client = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(json=lambda: payload, raise_for_status=lambda: None)))
         assert await MB._fetch_status(client, "http://x") == payload
         client.get.assert_awaited_once_with("http://x/status", timeout=15.0)
 
     @pytest.mark.asyncio
     async def test_non_dict_payload_empty(self):
-        client = SimpleNamespace(
-            get=AsyncMock(return_value=SimpleNamespace(json=lambda: [1], raise_for_status=lambda: None))
-        )
+        client = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(json=lambda: [1], raise_for_status=lambda: None)))
         assert await MB._fetch_status(client, "http://x") == {}
 
 

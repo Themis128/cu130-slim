@@ -154,17 +154,21 @@ async def meta_brain_status(
     decisions = meta_brain.decide(snap, domains)
 
     artifact = (
-        await db.execute(
-            select(AuditLog)
-            .where(
-                AuditLog.team_id == team_id,
-                AuditLog.action == "meta-brain-sweep",
-                AuditLog.resource_type == "sweep",
+        (
+            await db.execute(
+                select(AuditLog)
+                .where(
+                    AuditLog.team_id == team_id,
+                    AuditLog.action == "meta-brain-sweep",
+                    AuditLog.resource_type == "sweep",
+                )
+                .order_by(AuditLog.created_at.desc())
+                .limit(1)
             )
-            .order_by(AuditLog.created_at.desc())
-            .limit(1)
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
 
     return MetaBrainStatusResponse(
         team_id=str(team_id),

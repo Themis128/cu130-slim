@@ -152,15 +152,7 @@ async def _dispatch(kind: str, payload: dict) -> dict[str, Any]:
 
 
 async def _teams_with_accounts(db: AsyncSession) -> list[Team]:
-    return list(
-        (
-            await db.execute(
-                select(Team)
-                .where(exists().where(SocialAccount.team_id == Team.id))
-                .order_by(Team.name)
-            )
-        ).scalars().all()
-    )
+    return list((await db.execute(select(Team).where(exists().where(SocialAccount.team_id == Team.id)).order_by(Team.name))).scalars().all())
 
 
 async def _journal(teams: list[Team], task: dict, result: dict) -> None:
@@ -209,8 +201,7 @@ async def _alert_failure(task: dict, result: dict) -> None:
         last = tail[-1][:200] if tail else "(no output)"
         await send_telegram_alert(
             "ops",
-            f"meta-ops task {task.get('id','?')} kind={task.get('kind','?')} failed "
-            f"(rc={result.get('rc')}): {last}",
+            f"meta-ops task {task.get('id', '?')} kind={task.get('kind', '?')} failed (rc={result.get('rc')}): {last}",
         )
     except Exception:  # noqa: BLE001
         logger.warning("meta-ops failure alert failed", exc_info=True)

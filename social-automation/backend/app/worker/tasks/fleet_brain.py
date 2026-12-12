@@ -141,10 +141,7 @@ def _build_prompt(status: dict[str, dict], journal: list[dict]) -> str:
     lines = ["service | state | last_active_ago_s | active_conns | keepawake_s"]
     for name in sorted(status):
         s = status[name]
-        lines.append(
-            f"{name} | {s.get('state')} | {s.get('last_active_ago_s')} | "
-            f"{s.get('active_conns')} | {s.get('keepawake_s')}"
-        )
+        lines.append(f"{name} | {s.get('state')} | {s.get('last_active_ago_s')} | {s.get('active_conns')} | {s.get('keepawake_s')}")
     recent = json.dumps(journal[:10], default=str)[:2000] if journal else "none"
     return (
         "Fleet status from the stack-ops control plane:\n"
@@ -257,8 +254,12 @@ async def _orchestrate() -> dict:
             status = await _fetch_status(client, base_url)
         except Exception as exc:
             entry = {
-                "ts": now, "mode": mode, "error": f"stack-ops status unreachable: {exc}",
-                "actions": [], "applied": [], "rejected": [],
+                "ts": now,
+                "mode": mode,
+                "error": f"stack-ops status unreachable: {exc}",
+                "actions": [],
+                "applied": [],
+                "rejected": [],
             }
             await _publish(settings.REDIS_URL, entry, {})
             logger.warning("fleet-brain: stack-ops unreachable: %s", exc)
@@ -278,8 +279,12 @@ async def _orchestrate() -> dict:
             result = await call_dmr_chat(prompt, **kwargs)
         except Exception as exc:
             entry = {
-                "ts": now, "mode": mode, "error": f"DMR policy call failed: {exc}",
-                "actions": [], "applied": [], "rejected": [],
+                "ts": now,
+                "mode": mode,
+                "error": f"DMR policy call failed: {exc}",
+                "actions": [],
+                "applied": [],
+                "rejected": [],
             }
             await _publish(settings.REDIS_URL, entry, {})
             await _alert("intel", f"[fleet-brain] DMR policy call failed: {exc}")
@@ -289,9 +294,13 @@ async def _orchestrate() -> dict:
         raw = result.get("json") if isinstance(result, dict) else None
         if not isinstance(raw, dict):
             entry = {
-                "ts": now, "mode": mode, "error": "policy response not valid JSON object",
+                "ts": now,
+                "mode": mode,
+                "error": "policy response not valid JSON object",
                 "raw_head": str(result)[:300],
-                "actions": [], "applied": [], "rejected": [],
+                "actions": [],
+                "applied": [],
+                "rejected": [],
             }
             await _publish(settings.REDIS_URL, entry, {})
             await _alert("intel", "[fleet-brain] malformed policy response — no actions taken")
@@ -331,11 +340,7 @@ async def _orchestrate() -> dict:
 
     if applied:
         lines = [
-            (
-                f"{a['service']}: {a['action']}"
-                + (f" ttl={a['ttl']}" if a.get("ttl") else "")
-                + f" → {'ok' if a['ok'] else 'FAIL ' + str(a.get('status'))}"
-            )
+            (f"{a['service']}: {a['action']}" + (f" ttl={a['ttl']}" if a.get("ttl") else "") + f" → {'ok' if a['ok'] else 'FAIL ' + str(a.get('status'))}")
             for a in applied
         ]
         await _alert("ops", "[fleet-brain] applied fleet actions:\n" + "\n".join(lines))

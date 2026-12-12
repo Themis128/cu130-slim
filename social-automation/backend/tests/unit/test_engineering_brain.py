@@ -682,9 +682,7 @@ def test_engineering_brain_task_registered_in_celery_app():
     assert "app.worker.tasks.engineering_brain.engineering_brain_sweep" in ca.celery_app.conf.task_routes
     beat_names = ca.celery_app.conf.beat_schedule
     assert "engineering-brain-sweep" in beat_names
-    assert beat_names["engineering-brain-sweep"]["task"] == (
-        "app.worker.tasks.engineering_brain.engineering_brain_sweep"
-    )
+    assert beat_names["engineering-brain-sweep"]["task"] == ("app.worker.tasks.engineering_brain.engineering_brain_sweep")
 
 
 def test_engineering_brain_task_runs_sweep(monkeypatch):

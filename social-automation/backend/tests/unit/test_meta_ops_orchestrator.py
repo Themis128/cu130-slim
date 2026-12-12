@@ -28,7 +28,7 @@ class _FakeRedis:
     async def lrange(self, key, start, end):
         src = self.dead if key == svc.DEAD_KEY else self.inbox
         if end < 0:
-            return src[max(0, len(src) + end):]
+            return src[max(0, len(src) + end) :]
         return src[start : end + 1]
 
     async def rpush(self, key, val):
@@ -138,7 +138,8 @@ class _Proc:
 @pytest.mark.asyncio
 async def test_run_script_success(monkeypatch):
     monkeypatch.setattr(
-        svc.asyncio, "create_subprocess_exec",
+        svc.asyncio,
+        "create_subprocess_exec",
         AsyncMock(return_value=_Proc(out=b"hello\nworld", rc=0)),
     )
     res = await svc._run_script("meta_tool.py", ["accounts"])
@@ -148,7 +149,8 @@ async def test_run_script_success(monkeypatch):
 @pytest.mark.asyncio
 async def test_run_script_nonzero_rc(monkeypatch):
     monkeypatch.setattr(
-        svc.asyncio, "create_subprocess_exec",
+        svc.asyncio,
+        "create_subprocess_exec",
         AsyncMock(return_value=_Proc(out=b"boom", rc=3)),
     )
     res = await svc._run_script("x.py", [])
@@ -159,7 +161,8 @@ async def test_run_script_nonzero_rc(monkeypatch):
 async def test_run_script_timeout(monkeypatch):
     monkeypatch.setattr(svc, "SCRIPT_TIMEOUT", 0.01)
     monkeypatch.setattr(
-        svc.asyncio, "create_subprocess_exec",
+        svc.asyncio,
+        "create_subprocess_exec",
         AsyncMock(return_value=_Proc(out=b"slow", sleep=0.2)),
     )
     res = await svc._run_script("x.py", [])
@@ -169,7 +172,8 @@ async def test_run_script_timeout(monkeypatch):
 @pytest.mark.asyncio
 async def test_run_script_spawn_failure(monkeypatch):
     monkeypatch.setattr(
-        svc.asyncio, "create_subprocess_exec",
+        svc.asyncio,
+        "create_subprocess_exec",
         AsyncMock(side_effect=OSError("no exec")),
     )
     res = await svc._run_script("x.py", [])
@@ -181,7 +185,9 @@ async def test_run_script_spawn_failure(monkeypatch):
 
 def test_build_args_substitutes_account():
     assert svc._build_args(["debug-token", "--account", "{account}"], {"account": "u1"}) == [
-        "debug-token", "--account", "u1",
+        "debug-token",
+        "--account",
+        "u1",
     ]
     assert svc._build_args(["probe"], {}) == ["probe"]
 
@@ -249,7 +255,8 @@ async def test_drain_success_journals_and_clears(fake_redis, monkeypatch):
 async def test_drain_failure_alerts(fake_redis, monkeypatch):
     fake_redis.inbox = [_task("infra_chain")]
     monkeypatch.setattr(
-        svc, "_dispatch",
+        svc,
+        "_dispatch",
         AsyncMock(return_value={"ok": False, "rc": 1, "tail": "line1\nline2 boom"}),
     )
     monkeypatch.setattr("app.services.company_brain.remember", AsyncMock(return_value=True))
