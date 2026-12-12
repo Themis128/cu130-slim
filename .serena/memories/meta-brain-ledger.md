@@ -5,10 +5,21 @@ Owned by the meta-brain tick (.devin/skills/meta-brain-ops). Schema per item:
 skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
-last_tick: 2026-12-12T12:33:34Z
-tick_note: midday watcher-of-watchers repair tick — report estate initially flagged SERENA parity drift and meta_brain_status false-STALE; both root-caused as canonical/deployed-copy drift and repaired inline, report estate now all-OK, meta-brain verdict ARMED. PR #3715 is merged/deployed, account_truth has zero drift, waiting watchers are fresh, and no new human gate appeared.
+last_tick: 2026-12-12T13:58:04Z
+tick_note: WSL/Docker recovery+update automation completed end-to-end — mounts.data healer, coverage audit, hidden docker shim, guarded upstream updater, PRs #3737/#3743 merged; residual intermittent fresh-exec timeouts are owned by the existing vsock autoheal ladder.
 
 
+
+## Tick delta 2026-12-12T13:58:04Z (interactive continuation lane)
+
+Verification/delegation evidence this tick:
+
+- Completed the user-directed web-research automation pass for WSL2/Docker Desktop recovery. The estate now has automated lanes for backend/vsock recovery, fsbridge rebinds, stale `mounts.data` restore entries, hidden interop execution, self-coverage audit/repair, and stable/prerelease-channel update maintenance. No destructive full recovery was triggered during validation.
+- Added `~/scripts/upstream_update_auto.py` and a 02:50 cron lane. It uses documented official update CLIs only, shares `/tmp/docker-backend-maintenance.lock` with the 03:20 Docker backend restart, skips fresh deploy locks and active GitHub Actions runner work, verifies engine health after Docker updates, and never forces a WSL shutdown itself. WSL prerelease updates are allowed only because this host is already ahead of stable on the 3.1.x lane; stable hosts never move to prerelease.
+- Automation coverage audit passes `ok` after restoring hidden `docker.exe`; required Windows recovery/watchdog tasks are Ready. mounts healer cron is live and no-op healthy. Current versions: WSL 3.1.0.0/kernel 6.18.64.2-1, Docker Desktop 4.102.0.247973, engine 29.10.1.
+- cu130-slim PR #3737 merged the mounts healer, fsbridge alert fix, and operational docs. PR #3743 merged the prerelease-lane documentation correction. home-ops divergence was rebased safely so its standing autocommit lane can push again; no force-push/reset was used.
+- Residual caution: after the 15:23 EET WSL VM restart, `wsl-vsock-autoheal` logged intermittent proxy-dead/fresh-exec timeout diagnoses at 15:40 and 15:50 while manual probes often succeeded. This is either startup/load noise or a remaining upstream recurrence class. The correct response is the existing bounded autoheal ladder, not manual `wsl --terminate`.
+- Home-ops autocommit push convergence was hardened after repeated non-fast-forward failures: fetch every pass, rebase only clean committed state, push existing ahead commits, and cover the lane in the automation audit. The first push may wait one quiescence cycle by design.
 
 ## Tick delta 2026-12-12T12:30Z (Windows schtasks lane)
 
@@ -74,6 +85,10 @@ Verification/delegation evidence this tick:
 - PR estate: #3672 BLOCKED visible-green (conveyor-owned), new #3678 + #3679 in the conveyor; pr-ci-fix-watch ARMED-A tracked 0.
 
 ## Items
+
+### wsl-docker-recovery-automation — state: done
+Closed 2026-12-12T13:58:04Z: web-researched recovery/update automation is installed and verified without destructive testing. Covers WSL/vsock recovery escalation, fsbridge rebind alerting, conservative `mounts.data` stale-entry healing, hidden interop shims, self-coverage audit, Docker Desktop stable updates, and WSL stable/prerelease-lane updates. Canonical cu130 docs/healer merged in PRs #3737/#3743. Residual intermittent fresh-exec timeouts remain watcher-owned; no human gate.
+last_reported: -
 
 ### memory-floor-heartbeat-false-stale — state: done
 ops-control-plane marked cron-memory-floor-watchdog-sh stale because the script
@@ -1064,3 +1079,58 @@ topics=cloudless-alerts prio=4 window 12-12 15:28..12-12 15:28 sample: Docker WS
 first_seen: 2026-12-12T13:30:36Z
 last_reported: -
 
+
+## Leftover-sweep delta 2026-12-12T14:30Z
+
+- comment-autoreply credential_expired: CLOSED stale — sweep succeeds clean (15:32 run rc-ok, zero errors), ALL linkedin/facebook/instagram rows active with tokens valid into 2027. The 12:26Z escalation was the tail of the morning validator/deploy noise.
+- devapp_channel_actions + datalake_reward_sweep infra_alerts: CLOSED stale — all 7 datalake/devapp tasks verified REGISTERED in live workers (reports+default nodes) via celery control inspect; the 'task not registered' RCA was deploy-window image drift, healed by the PR #3711-era recreates. No recurrence in 2h of logs.
+- PR #3672: merged 11:39Z (community moderation) — conveyor item done.
+- eng-brain credential_expired: CLOSED upstream — eng-brain issue #3669 resolved by its own lane; treaty respected, no re-delegation.
+- worker-health redis-connection incident (recurrence 26): correlated with the flap/restart waves — Redis connections die when containers mass-restart under host RAM pressure. Mesh-owned; structural fix is the host RAM lane, not app code.
+- bec95b1c subagent (comment-autoreply+devapp investigation) vanished without report — items re-verified inline instead, both stale. Orchestration note: subagent completion notifications can be lost; re-probe state rather than assume failure.
+- DELEGATED: DevOptimizer --selftest hang (0d102da3); continuwuity appservice-ping restart loop (dce24aa9). Harvest on completion.
+
+## Harvest 2026-12-12T15:05Z — continuwuity OOM loop FIXED
+
+- continuwuity restart loop: root-caused conclusively — upstream cache defaults scale per-core (db_cache 128+64×8=640MB on this 8-core host) inside mem_limit 384m → silent cgroup-OOM SIGKILL every ~10min at cache-fill. Zero panics in 11k log lines; OOMKilled=false masked by mass-wave SIGTERMs. Fix in PR #3742 (db_cache 96/write 32/modifier 0.5, fits 384m), auto-merge armed, cherry-picked onto clean branch via worktree since the main checkout rides other agents' unpushed commits. Mesh action post-merge: recreate continuwuity. Secondary findings for future triage: corrupt room !wCe4b4y3_IjYcnn-Gvh3Z3pPE19hMQs6ibAgZZWiQcE hammered by facebookbot; mautrix-meta crash-loops ~30s when homeserver unreachable. Verification lane: docker stats plateau <384MiB + no silent log gaps over 24h.
+
+## Threads PWA web-research follow-up 2026-12-12T14:05Z — done
+
+- PR #3728 merged: media/R2 retry classification, bounded inference handling, and Threads blank-renderer hard reload (`Shift+F5`) before restart. Microsoft documents `Shift+F5`/`Ctrl+F5` as reload-ignoring-cache; cache bypass does not clear cookies/session.
+- Live exercise exposed why the 15:12 recovery pass ended at zero actions: `pid-still-alive` was a FALSE liveness verdict. Microsoft process docs say a process object can remain valid after termination until all handles close; `OpenProcess` success is not liveness. `GetExitCodeProcess` returns `STILL_ACTIVE`(259) only while running.
+- PR #3741 merged: restart liveness now uses `GetExitCodeProcess`; taskkill stderr/stdout is captured for diagnosis. Live ctypes probe verified current PID alive and an exited `cmd.exe` PID dead even while a handle remained open.
+- PR #3744 merged: cleanup no longer force-kills an already-exited owned process, preventing expected `taskkill-failed rc=128 process not found` noise.
+- Final deployed Windows copy matches origin/master sha256 `4dda13e1b3720e1017d00174d2eff269e99fa3fcd8c101beca460597b4fdff48`; post-deploy dry pass succeeded in 17s (`cloudless.gr` identity, dry like+follow) with no new taskkill error.
+### notify-ntfy-ops-cloudless-worker-health-social-worker-p-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: social-stack-ops
+ntfy open cluster: [ops] cloudless worker-health: social-worker-publishing crash signatures in recent logs: [ (x1)
+topics=cloudless-alerts prio=4 window 12-12 15:30..12-12 15:30 sample: worker-health: social-worker-publishing crash signatures in recent logs:
+  [2026-12-12 15:24:24,453: ERROR/MainProcess] consumer: Cannot connect to redis://:**@
+first_seen: 2026-12-12T14:01:02Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-instagram-browser-session-nee-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless *Instagram browser session needs a manual login* • Open the noVNC viewer a (x1)
+topics=cloudless-alerts prio=3 window 12-12 15:30..12-12 15:30 sample: *Instagram browser session needs a manual login*
+• Open the noVNC viewer and log in: http://localhost:6080/novnc/vnc.html
+• Platform: `instagram` — the bridge w
+first_seen: 2026-12-12T14:01:02Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-ops-agent-ops-weekly-report-f-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless [ops-agent/ops] Weekly Report for baltzakisthemis⁠.com: December 5th, <n>  (x1)
+topics=cloudless-alerts prio=3 window 12-12 15:54..12-12 15:54 sample: [ops-agent/ops] Weekly Report for baltzakisthemis⁠.com: December 5th, 2026 - December 12th, 2026
+Sentry Weekly Report for baltzakisthemis⁠.com December 5th, 202
+first_seen: 2026-12-12T14:01:02Z
+last_reported: -
+
+
+## Harvest 2026-12-12T15:30Z — DevOptimizer selftest hang FIXED
+
+- DevOptimizer --selftest hang: root cause was NOT tasks/UAC — `Host.CreateDefaultBuilder()` in App.xaml.cs probes the caller's cwd while setting content root, and a WSL-interop launch carries a Linux/UNC/9p cwd context where that probe wedged before host construction. Fixed in devoptimizer commit 8e48a3f: bare HostBuilder with deterministic UseContentRoot(AppContext.BaseDirectory), truly headless selftest (no window.Show), bounded phases (10s registry/15s checks/30s hard watchdog). Verified rc0 SELFTEST PASS in ~2s from the original failing WSL lane; 107/107 filtered tests pass. Deployed live to D:\DevOptimizer. Latent launch-context bug class journaled: any WPF/dotnet generic-host app launched from WSL interop can wedge on cwd probing.
+
+## Threads forced-refresh correction 2026-12-12T14:12Z — done
+
+Follow-up web research corrected the hard-reload chord: Edge documents `Ctrl+F5`/`Ctrl+Shift+R` as hard refresh, and Chromium/Workbox service-worker guidance identifies `Ctrl+Shift+R` as the Windows forced refresh that bypasses HTTP cache plus the active service worker for that navigation. `uiautomation` upstream examples confirm `{Ctrl}{Shift}r` chord syntax. PR #3751 merged and the deployed Windows copy now matches sha256 `6547472dc6b7efb4a34d4a6e8cc16bb61deba73c384657aa35736473ff28a279`; post-deploy dry pass succeeded in 12s with correct `cloudless.gr` identity and no blank-renderer events.
