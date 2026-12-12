@@ -44,7 +44,7 @@ def main() -> int:
     armed_cron = cron_armed()
     last_ts, age_min, staged = None, None, None
     try:
-        data = json.loads(STATE.read_text())
+        data = json.loads(STATE.read_text(encoding="utf-8"))
         last_ts = data.get("ts")
         staged = data.get("staged") or []
         run_t = datetime.strptime(last_ts, "%Y-%m-%dT%H:%M:%SZ").replace(

@@ -290,7 +290,7 @@ def surface_liveness() -> tuple[list[dict], dict]:
 
 def load_seen() -> dict:
     try:
-        seen = json.loads(SEEN_FILE.read_text())
+        seen = json.loads(SEEN_FILE.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
     cutoff = time.time() - SEEN_TTL_DAYS * 86400
@@ -308,7 +308,7 @@ def _parse_iso(s: str) -> float:
 
 def ledger_ids() -> set[str]:
     try:
-        return set(re.findall(r"^### (notify-\S+)", LEDGER.read_text(), re.M))
+        return set(re.findall(r"^### (notify-\S+)", LEDGER.read_text(encoding="utf-8"), re.M))
     except OSError:
         return set()
 
@@ -341,14 +341,14 @@ def stage(findings: list[dict], dry: bool) -> list[str]:
             break
     if not dry:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
-        SEEN_FILE.write_text(json.dumps(seen, indent=1))
+        SEEN_FILE.write_text(json.dumps(seen, indent=1), encoding="utf-8")
     return staged
 
 
 def heartbeat(msg: str) -> None:
     try:
         LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with LOG_FILE.open("a") as fh:
+        with LOG_FILE.open("a", encoding="utf-8") as fh:
             fh.write(f"{iso()} {msg}\n")
     except OSError:
         pass
@@ -385,7 +385,7 @@ def main() -> int:
         "surfaces": details,
     }
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    LAST_FILE.write_text(json.dumps(summary, indent=1))
+    LAST_FILE.write_text(json.dumps(summary, indent=1), encoding="utf-8")
     heartbeat(f"findings={len(findings)} staged={len(staged)} "
               f"surfaces={','.join(details)}")
 
