@@ -8,6 +8,17 @@ cross-estate meta-brain is the out-of-stack `meta-brain-ops` cron lane in
 cross-estate delegation. The Celery supervisor is subordinate to that lane and
 must never become a second unrestricted driver.
 
+**Agent-plane companions (2026-12-12).** The out-of-stack plane around the
+`meta-brain-ops` tick is documented in the serena memory
+`.serena/memories/meta-brain-architecture-2026-12-12.md`: the notify-brain
+ingest sweep (`.devin/skills/notify-brain-ops`) that stages actionable items
+into the ledger, the serena memory sync watcher, the report-orchestration
+lane (`report-orchestration-ops`), and the engagement lanes
+(comment-autoreply, inbox intent-triage, phone engagement). Those are skill
+lanes, not Celery workers — they are out of scope for this document but
+compose with it: this supervisor watches the data plane; they run the agent
+plane.
+
 ## Why it exists
 
 The existing brains decide inside their own domains:
