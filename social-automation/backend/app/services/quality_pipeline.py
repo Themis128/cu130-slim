@@ -40,9 +40,9 @@ class _PipelineBudgetTimeout(Exception):
 
 def _deadline_from_budget(time_budget_s: float | None) -> float | None:
     """Translate an optional relative budget into a monotonic deadline."""
-    if time_budget_s is None or time_budget_s <= 0:
+    if time_budget_s is None:
         return None
-    return time.monotonic() + time_budget_s
+    return time.monotonic() + max(0.0, time_budget_s)
 
 
 def _remaining_budget(deadline: float | None) -> float | None:
