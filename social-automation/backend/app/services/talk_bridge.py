@@ -419,10 +419,23 @@ def _ig_client(account: SocialAccount):
 
 
 async def _ig_messages(account: SocialAccount, thread_id: str) -> list[dict]:
+    from app.services.messenger_chatbot import is_instagram_dm_access_disabled, record_instagram_dm_access_disabled
+
+    if await is_instagram_dm_access_disabled(str(account.id)):
+        return []
     meta = account.meta_data or {}
     ig_user_id = meta.get("ig_user_id") or meta.get("ig_business_id") or account.account_id
     client = _ig_client(account)
-    data = await client.get_dm_messages(thread_id, limit=INBOUND_LIMIT)
+    try:
+        data = await client.get_dm_messages(thread_id, limit=INBOUND_LIMIT)
+    except Exception as exc:
+        if await record_instagram_dm_access_disabled(
+            str(account.id),
+            exc,
+            account_label=getattr(account, "username", None) or getattr(account, "display_name", ""),
+        ):
+            return []
+        raise
     raw = data.get("data") if isinstance(data, dict) else data
     if not isinstance(raw, list):
         return []
@@ -583,9 +596,22 @@ async def _conversation_list(account: SocialAccount) -> list[dict]:
                 if isinstance(c, dict)
             ]
         if platform == "instagram":
+            from app.services.messenger_chatbot import is_instagram_dm_access_disabled, record_instagram_dm_access_disabled
+
+            if await is_instagram_dm_access_disabled(str(account.id)):
+                return []
             meta = account.meta_data or {}
             client = _ig_client(account)
-            data = await client.get_conversations(limit=MAX_SYNC_ROOMS)
+            try:
+                data = await client.get_conversations(limit=MAX_SYNC_ROOMS)
+            except Exception as exc:
+                if await record_instagram_dm_access_disabled(
+                    str(account.id),
+                    exc,
+                    account_label=getattr(account, "username", None) or getattr(account, "display_name", ""),
+                ):
+                    return []
+                raise
             raw = data.get("data") if isinstance(data, dict) else data
             if not isinstance(raw, list):
                 return []
@@ -809,11 +835,22 @@ async def outbound(room_token: str, text: str, session_factory=async_session_mak
             if not isinstance(res, dict) or res.get("status") != "sent":
                 return False, "browser send failed — composer not found or send rejected"
         elif room.platform == "instagram":
+            from app.services.messenger_chatbot import IG_DM_ACCESS_OWNER_ACTION, record_instagram_dm_access_disabled
+
             client = _ig_client(account)
             recipient = room.recipient_id
             if not recipient:
                 return False, "no recipient id mapped — reply once in the native IG app first"
-            await client.send_dm(recipient, text)
+            try:
+                await client.send_dm(recipient, text)
+            except Exception as exc:
+                if await record_instagram_dm_access_disabled(
+                    str(account.id),
+                    exc,
+                    account_label=getattr(account, "username", None) or getattr(account, "display_name", ""),
+                ):
+                    return False, f"Instagram DM access is disabled. Owner action: {IG_DM_ACCESS_OWNER_ACTION}"
+                raise
         elif room.platform == "linkedin":
             from app.services.linkedin_sidecar import LinkedInSidecarClient
 

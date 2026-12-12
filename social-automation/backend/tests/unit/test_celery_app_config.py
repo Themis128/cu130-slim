@@ -64,9 +64,9 @@ def test_avatar_story_routed_to_media_queue():
     assert routes.get(task, {}).get("queue") == "media-gpu"
     annotations = celery_app.conf.task_annotations or {}
     limits = annotations.get(task, {})
-    assert limits.get("soft_time_limit") and limits.get("time_limit"), (
-        "avatar story needs explicit soft/hard limits — the global 1h default is sized for sweeps, not a GPU render"
-    )
+    assert limits.get("soft_time_limit") and limits.get(
+        "time_limit"
+    ), "avatar story needs explicit soft/hard limits — the global 1h default is sized for sweeps, not a GPU render"
 
 
 def test_central_brain_registered_and_scheduled():
@@ -116,6 +116,42 @@ def test_datalake_sweeps_have_expiry_and_export_retries():
     task = celery_app.tasks["app.worker.tasks.datalake_export.export_datalake"]
     assert task.autoretry_for, "export_datalake must autoretry transient failures"
     assert task.retry_backoff and task.retry_jitter
+
+
+def test_talk_bridge_isolated_from_default_short_task_lane():
+    """talk_bridge fleet sweeps are multi-minute messenger-domain work. They
+    must not fall through to default/celery where they can starve the 30-min
+    comment-autoreply sweep, and queued duplicates must expire instead of
+    backing up behind the bridge's own run-in-progress mutex."""
+    from app.worker.celery_app import celery_app
+
+    task = "app.worker.tasks.talk_bridge.talk_bridge_sync"
+    routes = celery_app.conf.task_routes or {}
+    assert routes.get(task, {}).get("queue") == "messenger"
+    annotations = celery_app.conf.task_annotations or {}
+    assert annotations[task]["soft_time_limit"] < annotations[task]["time_limit"]
+    entry = celery_app.conf.beat_schedule["talk-bridge-sync"]
+    assert 60 <= entry["options"]["expires"] < 180
+
+
+def test_comment_autoreply_and_analytics_starvation_guards():
+    """The 2026-12-12 dark lane was a queue-starvation failure, not a code
+    failure in comment replies. Regression guard: the frequent analytics sync
+    is a short rolling lookback plus a daily deep pass, and both periodic
+    sweeps expire pre-execution rather than accumulating stale duplicates."""
+    from app.worker.celery_app import celery_app
+
+    beat = celery_app.conf.beat_schedule
+    frequent = beat["sync-analytics"]
+    deep = beat["sync-analytics-deep"]
+    assert frequent["kwargs"]["days"] < 365
+    assert deep["kwargs"]["days"] >= 365
+    assert deep["kwargs"]["days"] > frequent["kwargs"]["days"]
+    assert frequent["options"]["expires"] < 1800
+
+    autoreply = beat["comment-autoreply-sweep"]
+    assert autoreply["options"]["queue"] == "default"
+    assert autoreply["options"]["expires"] < autoreply["schedule"]
 
 
 def test_media_lane_split_routes():

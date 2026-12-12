@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import httpx
 from celery import shared_task
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.exc import InterfaceError
 
 from app.worker._async import task_session
@@ -582,6 +582,14 @@ async def _run(limit: int):
         )
         done, failed = [], []
         for r in rows:
+            # Capture scalar state BEFORE any rollback. SQLAlchemy expires ORM
+            # instances on rollback even when commit expiry is disabled, so
+            # touching ``r`` in the exception path can emit implicit IO and
+            # raise MissingGreenlet under asyncio. Rollback handlers below use
+            # only these primitives plus explicit Core UPDATE statements.
+            row_id = getattr(r, "id", None)
+            row_author = str(getattr(r, "target_author", "") or "")
+            row_meta = dict(getattr(r, "meta_data", None) or {})
             try:
                 actor = actors.get(r.platform)
                 if not actor:
@@ -643,30 +651,27 @@ async def _run(limit: int):
             except InterfaceError:
                 # DMR/sidecar waits idle the pooled conn until asyncpg reaps
                 # it — rollback clears the dead conn and the row retries on
-                # the next beat instead of killing the whole pass.
-                # Snapshot row attributes BEFORE the rollback: Session.rollback()
-                # expires every ORM object unconditionally (regardless of
-                # expire_on_commit=False), and touching r.* afterwards is an
-                # implicit lazy refresh — MissingGreenlet in an async session,
-                # which is what crashed this task every pass in production.
-                author = r.target_author
+                # the next beat instead of killing the whole pass. Rollback
+                # expires ORM objects even when expire_on_commit=False; never
+                # touch the expired row afterwards.
                 await db.rollback()
-                failed.append(f"{author}:db-conn-lost")
+                failed.append(f"{row_author}:db-conn-lost")
             except (httpx.HTTPError, OSError) as exc:
                 # Transient transport failure (sidecar/DMR/network drop). One
                 # lane's dead socket must not abort the sweep — every other
                 # platform's pending rows would starve behind it. Roll back,
-                # record the error, leave the row pending for the next pass.
-                # Attribute reads must happen BEFORE rollback (see above);
-                # attribute WRITES on the expired object are IO-free and flush
-                # fine on the final commit.
-                md = dict(r.meta_data or {})
-                author = r.target_author
-                err_name = type(exc).__name__
+                # record the error through an explicit UPDATE, leave the row
+                # pending for the next pass, and avoid implicit ORM refreshes.
                 await db.rollback()
+                md = dict(row_meta)
                 md["last_error"] = _redact_error(exc)
-                r.meta_data = md
-                failed.append(f"{author}:{err_name}")
+                if row_id is not None:
+                    await db.execute(update(EngagementAction).where(EngagementAction.id == row_id).values(meta_data=md))
+                else:
+                    # Unit fakes are detached namespaces without a primary key;
+                    # production rows always take the explicit UPDATE branch.
+                    r.meta_data = md
+                failed.append(f"{row_author}:{type(exc).__name__}")
         try:
             await db.commit()
         except InterfaceError:

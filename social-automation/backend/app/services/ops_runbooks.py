@@ -70,6 +70,43 @@ _RUNBOOKS: list[tuple[tuple[str, ...], str]] = [
         "bind-mount health (fsbridge).",
     ),
     (
+        ("missinggreenlet", "greenlet_spawn", "implicit io"),
+        "SQLAlchemy asyncio MissingGreenlet class: AsyncSession.rollback() "
+        "expires ORM objects even when expire_on_commit=False. After a "
+        "rollback, never read or mutate those ORM instances in exception "
+        "handlers; capture scalar ids/labels/metadata before rollback and "
+        "persist failure bookkeeping with an explicit Core UPDATE. This was "
+        "the 2026-12-12 engagement.dispatch_engagements failure class.",
+    ),
+    (
+        ("instagram direct messaging", "instagram direct messages", "connected tools", "allow access to messages"),
+        "Instagram DM connected-tools class: Meta error (#200) 'account owner "
+        "has disabled access to Instagram Direct Messaging' is account-owner "
+        "configuration, not a token or transient API failure. Back off the "
+        "per-account API lanes and surface the exact owner action: Instagram "
+        "app -> Settings and privacy -> Messages and story replies -> Message "
+        "controls -> Connected tools -> enable Allow access to messages "
+        "(older versions: Settings and privacy -> Privacy -> Messages). Do "
+        "not hammer Graph every poll; the lane self-heals after the backoff.",
+    ),
+    (
+        ("name or service not known", "temporary failure in name resolution", "errno -2", "errno -3"),
+        "Docker/WSL DNS-transient class: Errno -2/-3 name-resolution waves "
+        "usually ride engine/vsock/network flaps. Beat tasks should use the "
+        "infra-transient quiet retry decorator or the task_failure cooldown, "
+        "then alert only when the retry budget is exhausted; immediate "
+        "repeated incidents are noise, not separate application bugs.",
+    ),
+    (
+        ("comment-autoreply", "queue starvation", "talk_bridge_sync", "sync_all_analytics"),
+        "Celery queue-starvation class: long fleet sweeps must not share the "
+        "short-task default queue. talk_bridge_sync is messenger-routed with "
+        "expires/time limits; frequent analytics uses a rolling 30d lookback "
+        "plus a daily deep pass; periodic sweeps use pre-execution expires. "
+        "Verify consumer presence and queued/active counts before restarting "
+        "workers — routing/config fixes beat blind restarts.",
+    ),
+    (
         ("expired", "token", "credential", "unauthorized", "401", "403"),
         "Credential class: check social_accounts.status + the per-platform "
         "*_tool.py diagnostic (meta_tool/linkedin_tool/x_tool/tiktok_tool) "
@@ -91,6 +128,16 @@ _RUNBOOKS: list[tuple[tuple[str, ...], str]] = [
         "then hang on /chat/completions for unloadable models (dmr-ops "
         "doctor probes per-engine). VRAM pressure unloads models silently; "
         "the inference chain falls back DMR -> Cloudflare Workers AI.",
+    ),
+    (
+        ("ops-agent/", "eng-brain delegated", "ops live-state", "self-feed"),
+        "Ops-control-plane self-ingest class: control-plane outputs "
+        "([ops-agent/...], eng-brain delegation notices, ops live-state "
+        "posts) are already incidents/decisions and must never re-ingest as "
+        "new incidents. telegram_incidents._AGENT_ALERT_RE owns that guard; "
+        "a recurrence means the output format changed — extend the guard "
+        "with a regression test, do not resolve the same incident chain "
+        "repeatedly.",
     ),
     (
         ("telegram", "channel_post", "webhook", "bot"),

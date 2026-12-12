@@ -32,6 +32,7 @@ from app.services.devapps_sync import (
 )
 from app.worker._async import run_async, task_session
 from app.worker.celery_app import celery_app
+from app.worker.tasks._infra_retry import retry_infra_transient
 
 logger = logging.getLogger(__name__)
 
@@ -40,8 +41,9 @@ _DEDUP_FIELD = "devapp_channel_action"
 _MAX_ACTIONS = 10  # one per connected channel, bounded
 
 
-@celery_app.task(name="app.worker.tasks.devapp_channel_actions.run_channel_actions")
-def run_channel_actions() -> dict:
+@celery_app.task(name="app.worker.tasks.devapp_channel_actions.run_channel_actions", bind=True)
+@retry_infra_transient
+def run_channel_actions(self) -> dict:
     """Latest devapp snapshots → per-channel report posts via the executor."""
     return run_async(_run())
 

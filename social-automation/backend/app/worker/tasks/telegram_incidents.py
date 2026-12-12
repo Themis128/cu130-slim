@@ -118,10 +118,11 @@ _SKIP_CHANNELS = {
     "telegram-tips",
     "technology-news",
 }
-# The ops-agent's own alert posts re-ingested here create a NEW incident row
-# per alert (fresh fingerprint) — the self-feeding loop behind the duplicate
-# "auto-resolved" chains seen 2026-11-21. Their incidents already exist; skip.
-_AGENT_ALERT_RE = re.compile(r"^\s*\[ops-agent/", re.MULTILINE)
+# The ops control plane's own alert posts re-ingested here create a NEW
+# incident row per alert (fresh fingerprint) — the self-feeding loop behind
+# duplicate "auto-resolved" chains. Severity prefixes (`[P1] [ops-agent/…]`)
+# and eng-brain delegation notices are outputs of the loop, never new input.
+_AGENT_ALERT_RE = re.compile(r"(?:\[ops-agent/|\beng-brain delegated\b|\bops live-state\b)", re.IGNORECASE)
 # GitHub notification relays carry PR comments and coverage reports that are
 # not incidents; only actions-failure markers classify from that surface.
 # Email lanes prefix subjects with "Re:"/"Fwd:" — the [owner/repo] tag must

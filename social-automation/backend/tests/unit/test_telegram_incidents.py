@@ -8,6 +8,18 @@ def test_agent_alert_post_is_skipped():
     assert _classify("critical", text) is None
 
 
+def test_severity_prefixed_agent_alert_post_is_skipped():
+    """Regression: production control-plane posts start with [P1]/[P2], so
+    anchoring the self-feed guard at `[ops-agent/` let them re-ingest."""
+    text = "[P1] [ops-agent/critical] :warning: Worker task failed `app.worker.tasks.x.y`\n```[Errno -2] Name or service not known```"
+    assert _classify("critical", text) is None
+
+
+def test_eng_brain_delegation_notice_is_skipped():
+    text = "[critical] cloudless\n🧠 eng-brain delegated #3726: Worker task failed `app.worker.tasks.x.y`"
+    assert _classify("critical", text) is None
+
+
 def test_gh_relay_pr_comment_is_skipped():
     text = (
         "[Themis128/cu130-slim] fix(publish): routing (PR #2440)\n"
