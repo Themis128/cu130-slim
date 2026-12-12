@@ -12,6 +12,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import random
+import time
 import urllib.parse
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -83,8 +85,19 @@ def _local_probe(key: str) -> ObjectProbe:
         return ObjectProbe(backend=StorageBackend.local, status="unavailable", error=str(exc))
 
 
-async def probe_object(backend: str | StorageBackend, key: str) -> ObjectProbe:
-    """Probe one backend without treating a transport failure as deletion."""
+async def probe_object(
+    backend: str | StorageBackend,
+    key: str,
+    *,
+    retry_unavailable: bool = False,
+) -> ObjectProbe:
+    """Probe one backend without treating a transport failure as deletion.
+
+    Background integrity sweeps may opt into one bounded retry pair because
+    Cloudflare documents R2 10001/10043 as retryable service errors. Interactive
+    upload verification keeps the default no-retry behavior so a backend outage
+    fails fast instead of multiplying user-facing latency.
+    """
     try:
         backend = StorageBackend(_backend_value(backend))
     except ValueError:
@@ -92,23 +105,40 @@ async def probe_object(backend: str | StorageBackend, key: str) -> ObjectProbe:
 
     if backend == StorageBackend.local:
         return _local_probe(key)
-    try:
-        if backend == StorageBackend.r2:
-            meta = await r2_storage.head_object(key)
-        else:
-            meta = await minio_storage.head_object(key)
-        return ObjectProbe(
-            backend=backend,
-            status="ok",
-            size=meta.get("size"),
-            public_url=_public_url_for(backend, key),
-        )
-    except HTTPException as exc:
-        if exc.status_code in {400, 404}:
-            return ObjectProbe(backend=backend, status="missing", error=exc.detail)
-        return ObjectProbe(backend=backend, status="unavailable", error=exc.detail)
-    except Exception as exc:  # noqa: BLE001 — object-store errors are runtime data
-        return ObjectProbe(backend=backend, status="unavailable", error=str(exc))
+
+    async def once() -> ObjectProbe:
+        try:
+            if backend == StorageBackend.r2:
+                meta = await r2_storage.head_object(key)
+            else:
+                meta = await minio_storage.head_object(key)
+            return ObjectProbe(
+                backend=backend,
+                status="ok",
+                size=meta.get("size"),
+                public_url=_public_url_for(backend, key),
+            )
+        except HTTPException as exc:
+            if exc.status_code in {400, 404}:
+                return ObjectProbe(backend=backend, status="missing", error=exc.detail)
+            return ObjectProbe(backend=backend, status="unavailable", error=exc.detail)
+        except Exception as exc:  # noqa: BLE001 — object-store errors are runtime data
+            return ObjectProbe(backend=backend, status="unavailable", error=str(exc))
+
+    delays = (0.4, 0.9) if retry_unavailable else ()
+    for attempt in range(len(delays) + 1):
+        started = time.monotonic()
+        probe = await once()
+        elapsed = time.monotonic() - started
+        if probe.status != "unavailable" or attempt >= len(delays):
+            return probe
+        if elapsed >= 5.0:
+            # A wedged backend already consumed the useful retry budget;
+            # repeating a 30s head timeout per backend would multiply sweep
+            # latency without meaningfully improving transient-error recovery.
+            return probe
+        await asyncio.sleep(delays[attempt] + random.uniform(0, 0.2))
+    return probe  # unreachable; keeps type-checkers honest
 
 
 def _size_matches(expected: int | None, probe: ObjectProbe) -> bool:
@@ -162,7 +192,7 @@ async def verify_uploaded_object(
 async def _find_asset_source(asset: MediaAsset) -> tuple[ObjectProbe | None, ObjectProbe]:
     """Return (safe_source, declared_probe) for one asset."""
     declared_backend = _backend_value(asset.storage_backend)
-    declared = await probe_object(declared_backend, asset.storage_path)
+    declared = await probe_object(declared_backend, asset.storage_path, retry_unavailable=True)
     if declared.status == "ok":
         if _size_matches(asset.size_bytes, declared):
             return declared, declared
@@ -178,7 +208,7 @@ async def _find_asset_source(asset: MediaAsset) -> tuple[ObjectProbe | None, Obj
     for backend in _BACKEND_ORDER:
         if backend.value == declared_backend:
             continue
-        probe = await probe_object(backend, asset.storage_path)
+        probe = await probe_object(backend, asset.storage_path, retry_unavailable=True)
         if probe.status == "ok" and _size_matches(asset.size_bytes, probe):
             return probe, declared
         if probe.status == "unavailable":

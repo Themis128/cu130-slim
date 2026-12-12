@@ -60,10 +60,48 @@ def _asset(**kw):
 
 
 @pytest.mark.asyncio
+async def test_probe_object_retries_transient_backend_error_when_requested(monkeypatch):
+    calls = []
+
+    async def head(key):
+        calls.append(key)
+        if len(calls) == 1:
+            raise HTTPException(status_code=502, detail="R2 internal error (10001)")
+        return {"size": 123}
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(media_integrity.r2_storage, "head_object", head)
+    monkeypatch.setattr(media_integrity.asyncio, "sleep", sleep)
+    monkeypatch.setattr(media_integrity.random, "uniform", lambda *_args: 0)
+
+    out = await media_integrity.probe_object("r2", "team/file.png", retry_unavailable=True)
+
+    assert out.status == "ok"
+    assert out.size == 123
+    assert len(calls) == 2
+    sleep.assert_awaited_once_with(0.4)
+
+
+@pytest.mark.asyncio
+async def test_probe_object_default_fails_fast_on_backend_error(monkeypatch):
+    async def head(key):
+        raise HTTPException(status_code=502, detail="R2 internal error (10001)")
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(media_integrity.r2_storage, "head_object", head)
+    monkeypatch.setattr(media_integrity.asyncio, "sleep", sleep)
+
+    out = await media_integrity.probe_object("r2", "team/file.png")
+
+    assert out.status == "unavailable"
+    sleep.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_verify_uploaded_object_uses_declared_backend(monkeypatch):
     calls = []
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         calls.append(backend)
         return media_integrity.ObjectProbe(backend=backend, status="ok", size=123, public_url="u")
 
@@ -77,7 +115,7 @@ async def test_verify_uploaded_object_uses_declared_backend(monkeypatch):
 async def test_verify_uploaded_object_requires_declared_backend(monkeypatch):
     calls = []
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         calls.append(backend)
         if backend == "minio":
             return media_integrity.ObjectProbe(backend=backend, status="ok", size=123, public_url="/view")
@@ -92,7 +130,7 @@ async def test_verify_uploaded_object_requires_declared_backend(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_verify_uploaded_object_finds_backend_for_legacy_client(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         if backend == "minio":
             return media_integrity.ObjectProbe(backend=backend, status="ok", size=123, public_url="/view")
         return media_integrity.ObjectProbe(backend=backend, status="missing")
@@ -104,7 +142,7 @@ async def test_verify_uploaded_object_finds_backend_for_legacy_client(monkeypatc
 
 @pytest.mark.asyncio
 async def test_verify_uploaded_object_rejects_missing(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -115,7 +153,7 @@ async def test_verify_uploaded_object_rejects_missing(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_verify_uploaded_object_rejects_size_mismatch(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="ok", size=999)
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -127,7 +165,7 @@ async def test_verify_uploaded_object_rejects_size_mismatch(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_verify_uploaded_object_502_when_storage_unavailable(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="unavailable", error="down")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -138,7 +176,7 @@ async def test_verify_uploaded_object_502_when_storage_unavailable(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_inspect_repairs_backend_label(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         if backend == "minio":
             return media_integrity.ObjectProbe(
                 backend=backend,
@@ -163,7 +201,7 @@ async def test_inspect_repairs_backend_label(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_inspect_quarantines_missing_without_delete(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -181,7 +219,7 @@ async def test_inspect_quarantines_missing_without_delete(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_inspect_quarantines_size_mismatch(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         if backend == "r2":
             return media_integrity.ObjectProbe(backend=backend, status="ok", size=999)
         return media_integrity.ObjectProbe(backend=backend, status="missing")
@@ -201,7 +239,7 @@ async def test_sweep_writes_quiet_audit_and_uses_bound(monkeypatch):
     asset = _asset(team_id=team_id)
     db = _DB([([], None)], [asset])
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="ok", size=asset.size_bytes, public_url=asset.public_url)
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -221,7 +259,7 @@ async def test_sweep_alerts_once_for_same_missing_asset(monkeypatch):
     db = _DB([([asset.id], None)], [asset], [([asset.id], None)], [asset])
     alert = AsyncMock()
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -245,7 +283,7 @@ async def test_sweep_failed_alert_does_not_suppress_retry(monkeypatch):
     db = _DB([([], None)], [asset], [([], None)], [asset])
     alert = AsyncMock(return_value=False)
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -383,7 +421,7 @@ async def test_verify_uploaded_object_rejects_unsupported_declared_backend():
 async def test_inspect_backend_error_when_storage_unavailable(monkeypatch):
     asset = _asset(storage_backend="r2")
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         # declared r2 probe fails hard; minio also unavailable -> synthetic
         # "unavailable" declared probe -> backend_error result branch.
         return media_integrity.ObjectProbe(backend=backend, status="unavailable", error="down")
@@ -407,7 +445,7 @@ async def test_inspect_backend_error_repeat_is_not_new(monkeypatch):
         },
     )
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="unavailable", error="down")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -423,7 +461,7 @@ async def test_sweep_counts_repaired_and_referenced_missing(monkeypatch):
     missing_asset = _asset(id=uuid.uuid4(), team_id=team_id, filename="gone.png", storage_path="team/2026/gone.png")
     db = _DB([([missing_asset.id], None)], [repaired_asset, missing_asset])
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         if key == missing_asset.storage_path:
             return media_integrity.ObjectProbe(backend=backend, status="missing")
         # repaired asset: declared minio misses, r2 has it -> repair label
@@ -472,7 +510,7 @@ async def test_inspect_unarchives_previously_quarantined_asset(monkeypatch):
         meta_data={"storage_integrity": {"auto_archived": True, "status": "missing"}},
     )
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="ok", size=asset.size_bytes, public_url=asset.public_url)
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -488,7 +526,7 @@ async def test_sweep_counts_backend_error_asset(monkeypatch):
     asset = _asset(team_id=team_id, storage_backend="r2")
     db = _DB([([], None)], [asset])
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="unavailable", error="down")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -505,7 +543,7 @@ async def test_sweep_alert_failure_is_swallowed(monkeypatch):
     asset = _asset(team_id=team_id)
     db = _DB([([], None)], [asset])
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
     async def boom(*a, **k):
@@ -525,7 +563,7 @@ async def test_sweep_alert_marks_alerted_at_only_for_unresolved(monkeypatch):
     db = _DB([([], None)], [ok_asset, bad_asset])
     alert = AsyncMock(return_value=True)
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         if key == "team/bad.png":
             return media_integrity.ObjectProbe(backend=backend, status="missing")
         return media_integrity.ObjectProbe(backend=backend, status="ok", size=ok_asset.size_bytes, public_url=ok_asset.public_url)
@@ -559,7 +597,7 @@ async def test_sweep_sample_lists_cap_at_25(monkeypatch):
         assets.append(a)
     db = _DB([([], None)], assets)
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         kind = kinds[key]
         if kind == "repaired":
             if backend == "r2":
@@ -585,7 +623,7 @@ async def test_sweep_sample_lists_cap_at_25(monkeypatch):
 async def test_inspect_written_off_terminal_skips_probe(monkeypatch):
     called = []
 
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         called.append(backend)
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
@@ -599,7 +637,7 @@ async def test_inspect_written_off_terminal_skips_probe(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_inspect_writes_off_stale_unreferenced_missing(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
@@ -616,7 +654,7 @@ async def test_inspect_writes_off_stale_unreferenced_missing(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_inspect_unparseable_missing_since_stays_missing(monkeypatch):
-    async def probe(backend, key):
+    async def probe(backend, key, **_kwargs):
         return media_integrity.ObjectProbe(backend=backend, status="missing")
 
     monkeypatch.setattr(media_integrity, "probe_object", probe)
