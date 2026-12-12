@@ -308,6 +308,7 @@ async def rewrite_plain_english(
     force: bool = False,
     allow_fallback: bool = True,
     platform: str | None = None,
+    inference_timeout_s: float | None = None,
 ) -> str:
     """Rewrite text into plain English using the configured LLM."""
     if not text or (not force and not needs_plain_english_rewrite(text)):
@@ -345,6 +346,7 @@ Text to rewrite:
             model_override=model,
             allow_fallback=allow_fallback,
             platform=platform,
+            timeout=inference_timeout_s,
         )
         rewritten = extract_rewritten_only((result.get("text") or "").strip())
         if _looks_like_scaffolding(rewritten):
@@ -368,6 +370,7 @@ async def fix_carousel_copy(
     force: bool = False,
     allow_fallback: bool = True,
     platform: str | None = None,
+    inference_timeout_s: float | None = None,
 ) -> tuple[list[dict], str, list[str]]:
     """Rewrite flagged (or all, if force) carousel fields into plain English."""
     from app.services.cf_models import CF_TEXT_FREE
@@ -398,6 +401,7 @@ async def fix_carousel_copy(
                     force=True,
                     allow_fallback=allow_fallback,
                     platform=platform,
+                    inference_timeout_s=inference_timeout_s,
                 )
                 if fixed != original:
                     rewritten_fields.append(f"slide[{i}].{key}")
@@ -416,6 +420,7 @@ async def fix_carousel_copy(
             force=True,
             allow_fallback=allow_fallback,
             platform=platform,
+            inference_timeout_s=inference_timeout_s,
         )
         if cleaned_caption != caption:
             rewritten_fields.append("caption")
@@ -435,6 +440,7 @@ async def run_nlp_check_and_fix(
     force_fix: bool = True,
     allow_fallback: bool = True,
     platform: str | None = None,
+    inference_timeout_s: float | None = None,
 ) -> tuple[list[dict], str, NlpCheckReport]:
     """Pipeline stage: check vocabulary/clarity, then fix into plain English.
 
@@ -459,6 +465,7 @@ async def run_nlp_check_and_fix(
         force=force_fix or report.needs_fix,
         allow_fallback=allow_fallback,
         platform=platform,
+        inference_timeout_s=inference_timeout_s,
     )
     # Keep NLP text only — drop original leftovers and redundant duplicates.
     from app.services.duplicate_detector import detect_carousel_duplicates

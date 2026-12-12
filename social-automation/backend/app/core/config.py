@@ -137,6 +137,11 @@ class Settings(BaseSettings):
     # PUBLISH_GATE_RETRY_DELAY_S seconds instead of dying locked. Raise this
     # when DMR is cold/contended; the gate itself is unchanged.
     PUBLISH_GATE_TIMEOUT_S: float = 300.0
+    # Per-provider inference budget inside the publish gate. Kept short so a
+    # wedged DMR attempt fails over to Cloudflare instead of consuming the
+    # whole gate budget before the fallback chain can run. <=0 restores the
+    # providers' historical defaults.
+    PUBLISH_GATE_INFERENCE_TIMEOUT_S: float = 25.0
     PUBLISH_GATE_RETRY_DELAY_S: int = 900
     # Fresh-rewrite retry: when the gate's own improve loop still misses the
     # bar, generate ONE brand-new version of the copy, defer the target

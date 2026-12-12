@@ -12,6 +12,7 @@ Covers:
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -264,6 +265,33 @@ class TestCallInferenceFallback:
         assert result["_fallback"] is True
         assert result["_provider"] == "cloudflare"
         assert result["_primary_provider"] == "dmr"
+        assert call_order == ["dmr", "cloudflare"]
+
+    @pytest.mark.asyncio
+    async def test_provider_timeout_reaches_cloudflare_fallback(self, monkeypatch):
+        """A wedged DMR attempt must be bounded tightly enough for the
+        provider chain to try Cloudflare inside a publish-gate budget."""
+        _dmr_settings(monkeypatch)
+        _cf_settings(monkeypatch)
+        _clear_circuit("dmr")
+        _clear_circuit("cloudflare")
+
+        call_order = []
+
+        async def fake_do(prompt, provider_name, **_kw):
+            call_order.append(provider_name)
+            if provider_name == "dmr":
+                await asyncio.sleep(60)
+            return {"text": "from cf"}
+
+        monkeypatch.setattr(inference, "_do_call_inference", fake_do)
+        monkeypatch.setattr(inference, "_text_provider_chain", AsyncMock(return_value=["dmr", "cloudflare"]))
+        monkeypatch.setattr(inference.usage_tracker, "track_inference", AsyncMock())
+
+        result = await inference.call_inference("hi", provider_name="dmr", allow_fallback=True, timeout=0.05)
+
+        assert result["text"] == "from cf"
+        assert result["_fallback"] is True
         assert call_order == ["dmr", "cloudflare"]
 
     @pytest.mark.asyncio
@@ -859,6 +887,31 @@ class TestDmrPlatformRouting:
 
         await inf.call_inference("hello", provider_name="dmr", platform="tiktok")
         assert calls and calls[0]["platform"] == "tiktok"
+
+    @pytest.mark.asyncio
+    async def test_call_inference_timeout_disables_dmr_cold_extension(self, monkeypatch):
+        """The gate's explicit per-provider budget must reach DMR as a hard
+        timeout; otherwise cold-load stretching can consume the whole gate."""
+        calls = []
+
+        async def fake_dmr(prompt, **kwargs):
+            calls.append(kwargs)
+            return {"text": "ok"}
+
+        import app.services.dmr as dmr_mod
+        import app.services.inference as inf
+
+        monkeypatch.setattr(dmr_mod, "call_dmr_chat", fake_dmr)
+        monkeypatch.setattr(inf, "_text_provider_chain", AsyncMock(return_value=["dmr"]))
+        monkeypatch.setattr(inf, "_circuit_is_open", lambda p: False)
+        monkeypatch.setattr(inf, "_circuit_record_success", lambda p: None)
+        monkeypatch.setattr(inf.usage_tracker, "track_inference", AsyncMock())
+        monkeypatch.setattr(inf, "_get_provider_config", AsyncMock(return_value=(None, None, None)))
+
+        await inf.call_inference("hello", provider_name="dmr", timeout=7.0)
+
+        assert calls[0]["timeout"] == 7.0
+        assert calls[0]["allow_cold_timeout_extension"] is False
 
 
 # ── tail coverage: Pixazo/Together fallbacks, tracked_model, json parse ──
