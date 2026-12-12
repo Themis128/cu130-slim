@@ -29,3 +29,9 @@ not just watch it passively. Added as standing ledger item
 - The brain orchestrates reporting; it does NOT generate report content —
   that stays with the in-stack beats and builders.
 - No cadence change, no extra TG noise: IDLE verification stays silent.
+
+## 2026-12-12T00:35Z meta-brain verification outcome
+
+- `report_estate_check.py` false UNVERIFIED rows were a tooling bug: hardcoded Windows UNC paths when executed in WSL. Fixed platform-aware in PR #3659, merged green. Post-fix estate truth: BEAT 116 due-tasks, workers healthy, delivery 5.7h rc=0, serena parity 121/121.
+- Home-ops `report-watch.py` was a real dead watcher (cron entry lost around Dec 5), not obsolete; it complements report-delivery-ops. Cron restored at `*/30` and a manual run returned rc=0.
+- report-delivery liveness has a known false-positive overnight window: 600m limit < 20:45→10:45 EET gap. Future small fix: raise to ~16h or heartbeat-touch the state.

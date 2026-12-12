@@ -28,10 +28,10 @@ python3 .devin/skills/pr-sweep-ops/scripts/pr_overlap.py
 
 Groups open PRs by shared changed files and prints each colliding pair with author, title, age and the shared paths. Parallel agents opened duplicate work twice on 2026-12-10 (#3354/#3355 pickle fix, #3361/#3362 wip-rescue) — the second merger ate conflicts or landed dead duplicate defs. Run before opening a PR and at sweep start; on a hit, comment on the newer PR pointing at the older instead of racing auto-merge.
 
-## Protection facts (verified 2026-10-27)
+## Protection facts (verified 2026-12-12)
 
-- `master` is protected, strict mode: branches must be up-to-date AND required checks green (`validate`, `secret-scan`).
-- Auto-merge is repo-enabled: `gh pr merge <N> --squash --auto` lands a PR when checks pass — but every master merge re-invalidates all other open PRs (the "treadmill").
+- `master` is protected in loose mode (`strict=false`): required checks must be green (`validate`, `secret-scan`, `ruff`, `test`, `integration-test`), but branches are not protection-required to be up-to-date.
+- Auto-merge is repo-enabled: `gh pr merge <N> --squash --auto` lands a PR when checks pass. Master merges can still create semantic conflict/retest pressure on other PRs, but there is no strict-mode automatic invalidation treadmill.
 - `--admin` does NOT bypass required checks.
 - No required_conversation_resolution on master (unlike cloudless.gr/main).
 - A parallel merger may be active — always re-query `gh pr list` before claiming state; PRs appear/vanish mid-session.
