@@ -70,6 +70,22 @@ def scan_post_count() -> int:
     return int(os.getenv("COMMENT_AUTOREPLY_SCAN_POSTS", "10"))
 
 
+# The owner's personal IG is never a business automation surface (standing
+# owner directive). Keep it excluded even if an env override accidentally
+# names it; the default business identity is cloudless.gr only.
+PERSONAL_IG_USERNAMES = {"t_baltzakis"}
+
+
+def business_ig_usernames() -> set[str]:
+    raw = os.getenv("COMMENT_AUTOREPLY_IG_USERNAMES", "cloudless.gr")
+    return {u.strip().lower().lstrip("@") for u in raw.split(",") if u.strip()} - PERSONAL_IG_USERNAMES
+
+
+def ig_account_allowed(username: str | None) -> bool:
+    u = (username or "").strip().lower().lstrip("@")
+    return bool(u) and u not in PERSONAL_IG_USERNAMES and u in business_ig_usernames()
+
+
 # ── Classification guardrails ────────────────────────────────────────────
 
 # Hard never-reply: abuse, hate, legal, money demands, doxxing. These never
@@ -418,11 +434,17 @@ async def fetch_instagram_comments(db, team_id) -> list[dict[str, Any]]:
     )
     out: list[dict[str, Any]] = []
     for acc in accounts:
+        if not ig_account_allowed(acc.username):
+            continue
         try:
             token = await _decrypt(acc)
         except Exception:
             continue
-        client = InstagramAPIClient(access_token=token, ig_user_id=acc.account_id)
+        client = InstagramAPIClient(
+            access_token=token,
+            ig_user_id=acc.account_id,
+            use_business_login_api=(getattr(acc, "meta_data", None) or {}).get("login_type") == "business_login",
+        )
         try:
             media = await client.list_recent_media(limit=scan_post_count())
         except Exception as exc:

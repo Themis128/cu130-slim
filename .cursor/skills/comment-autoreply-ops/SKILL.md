@@ -1,6 +1,6 @@
 ---
 name: comment-autoreply-ops
-description: Operate the inbound comment-reply automation — the full-auto `comment_autoreply_sweep` lane (LinkedIn/FB/IG, PR #3625), the gated `social_community` moderation lane (PR #3622), DM auto-reply configs, dedup/ownership contract between them, env flags, kill switch, and troubleshooting. Use when asking "are comment replies working", "why did/didn't the bot reply", tuning caps or platforms, or extending comment replies to new channels.
+description: Operate the inbound comment-reply automation — the full-auto `comment_autoreply_sweep` lane (LinkedIn/FB/IG, PR #3625), the `social_community` moderation lane, DM auto-reply configs, dedup/ownership contract between them, env flags, kill switch, and troubleshooting. Use when asking "are comment replies working", "why did/didn't the bot reply", tuning caps or platforms, or extending comment replies to new channels.
 ---
 
 # Comment auto-reply ops
@@ -14,7 +14,7 @@ unguarded.
 | Lane | Cadence | Behavior | Status |
 |---|---|---|---|
 | `comment_autoreply_sweep` (worker task, `app/worker/tasks/comment_autoreply.py`) | every `COMMENT_AUTOREPLY_INTERVAL_MIN` (30m) | fetch comments → classify → DMR draft → quality+groundedness+style gates → post via official API | **PR #3625** — auto-merge armed; env staged in `deploy/socialauto-standalone/.env` |
-| `social_community` moderation (`app/services/social_community.py` + `moderate_social_community` beat) | 2h RotatingPhaseSchedule | classify → spam hide (`IG_COMMENT_HIDE`/`FB_COMMENT_HIDE`, default alert-only) → seed `pending_human_gate` reply actions | **PR #3622** — auto-merge armed, hot-patched live |
+| `social_community` moderation (`app/services/social_community.py` + `moderate_social_community` beat) | 2h RotatingPhaseSchedule | classify → spam hide (`IG_COMMENT_HIDE`/`FB_COMMENT_HIDE`, default alert-only) → lead/question ops alerts; legacy gated reply seeding is opt-in via `SOCIAL_COMMUNITY_SEED_REPLIES=1` and reverse-dedupes against `comment_autoreply` | durable rebuild lane |
 | Webhook instant-reply (`app/services/comment_reply.py` + messenger webhook) | real-time | immediate public reply, no review | **CLOSED — PR #3623**, superseded; do not resurrect without dedup design |
 | DM auto-reply (`messenger_auto_reply` / `linkedin_auto_reply` / `threads_auto_reply` / `instagram_auto_reply` in `meta_data`) | per-platform poll/webhook | AI DM replies, already live | FB page + LinkedIn + Threads ON; IG config ON but platform-blocked (see below) |
 
@@ -46,6 +46,7 @@ Exactly **one** public reply per comment, ever:
 | `COMMENT_AUTOREPLY_MAX_PER_HOUR` | `10` | hourly cap across sweeps |
 | `COMMENT_AUTOREPLY_MAX_POST_AGE_D` | `14` | only comments on posts newer than this |
 | `COMMENT_AUTOREPLY_SCAN_POSTS` | `10` | recent posts/media scanned per account |
+| `COMMENT_AUTOREPLY_IG_USERNAMES` | `cloudless.gr` | business IG allowlist; personal `t_baltzakis` is hard-excluded even if named |
 
 Deliberately NOT in root `.env` — duplicate bind-mount workers would
 double-fire. After editing the standalone `.env`, recreate the default
@@ -198,7 +199,7 @@ Allow access to messages** on the phone; the 3-min poll self-heals after.
 - `social-automation/backend/app/worker/tasks/comment_autoreply.py` — sweep task.
 - `social-automation/backend/tests/unit/test_comment_autoreply.py` — 30+ tests.
 - `social-automation/backend/scripts/autoreply_tool.py` — ops CLI (status / recent / escalations / probe / failures).
-- `social-automation/backend/app/services/social_community.py` — #3622 moderation lane.
+- `social-automation/backend/app/services/social_community.py` — Meta moderation lane.
 - `scripts/workforce_audit.py` — `comment-autoreply` roster entry (48h escalation).
 - Memory: `.serena/memories/comment-autoreply-2026-12-12.md` (author lane),
   `.serena/memories/dm-auto-reply-rollout-2026-12.md` (DM rollout).

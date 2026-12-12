@@ -6,7 +6,7 @@ Reports, without touching anything:
   2. Sweep activity      — analytics_events rows with event_type='comment_autoreply'
                            grouped by platform + meta_data->>'outcome' (7d + last sweep)
   3. Gated-queue seeds   — engagement_actions pending_human_gate rows carrying
-                           meta_data.reply_to_comment (the #3622 community lane)
+                           meta_data.reply_to_comment (the opt-in social_community lane)
   4. Hourly cap headroom — replies in the last hour vs COMMENT_AUTOREPLY_MAX_PER_HOUR
 
 Runs from WSL against the social-postgres container. Read-only.

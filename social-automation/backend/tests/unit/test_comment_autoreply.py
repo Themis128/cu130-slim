@@ -38,6 +38,17 @@ class TestEnvContract:
             assert car.max_per_hour() > 0
             assert car.max_post_age_days() > 0
 
+    def test_instagram_identity_defaults_to_business_only(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            assert car.ig_account_allowed("cloudless.gr") is True
+            assert car.ig_account_allowed("@cloudless.gr") is True
+            assert car.ig_account_allowed("t_baltzakis") is False
+            assert car.ig_account_allowed("other") is False
+
+    def test_instagram_personal_account_stays_blocked_even_if_env_names_it(self):
+        with mock.patch.dict(os.environ, {"COMMENT_AUTOREPLY_IG_USERNAMES": "cloudless.gr,t_baltzakis"}):
+            assert car.ig_account_allowed("t_baltzakis") is False
+
 
 # ── classification: the never-reply contract ─────────────────────────────
 
