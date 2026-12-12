@@ -25,9 +25,17 @@ import time
 from datetime import datetime, timezone, timedelta
 
 DOCKER = ["docker"]
-WSL_LOGS = r"\\wsl.localhost\Ubuntu-24.04\home\tbaltzakis\logs"
-WSL_MEM = r"\\wsl.localhost\Ubuntu-24.04\home\tbaltzakis\cu130-slim\.serena\memories"
-WIN_MEM = r"C:\Users\tbaltzakis\cu130-slim\.serena\memories"
+# Platform-aware paths: the checker may run on Windows (UNC into WSL) or
+# natively inside WSL (plain posix paths; Windows side via /mnt/c).
+if os.name == "nt":
+    WSL_LOGS = r"\\wsl.localhost\Ubuntu-24.04\home\tbaltzakis\logs"
+    WSL_MEM = r"\\wsl.localhost\Ubuntu-24.04\home\tbaltzakis\cu130-slim\.serena\memories"
+    WIN_MEM = r"C:\Users\tbaltzakis\cu130-slim\.serena\memories"
+else:
+    HOME = os.path.expanduser("~")
+    WSL_LOGS = os.path.join(HOME, "logs")
+    WSL_MEM = os.path.join(HOME, "cu130-slim", ".serena", "memories")
+    WIN_MEM = "/mnt/c/Users/tbaltzakis/cu130-slim/.serena/memories"
 DELIVERY_LOG = os.path.join(WSL_LOGS, "report-delivery-watch.log")
 DELIVERY_FRESH_S = 26 * 3600
 RESULTS = []
