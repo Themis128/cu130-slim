@@ -59,6 +59,18 @@ Facts and hazards:
   `THREADS_PWA_REPLY_TEXTS` once verified.
 - Identity gate: refuses (exit 7) when the cloudless.gr deck identity
   is not visible — logged-out or wrong-account states never act.
+- Blank-renderer autoheal (2026-12-12): the Threads React surface can
+  die before the nav/feed DOM ever reaches UIA while the window title
+  still says `Home • Threads` (the exit-7 false trail). Online research
+  points at stuck renderer state, stale site data, or profile extensions;
+  on this host a dedicated-process relaunch restored the full feed and
+  the cloudless.gr identity without clearing cookies or re-login, and an
+  extension-free relaunch also worked. The driver now detects the
+  no-feed-DOM state, first restarts the PWA normally, then retries with
+  `--disable-extensions` ONLY when that browser process owns no
+  non-Threads windows; shared browser processes are never killed.
+  Windows it launched/restarted are closed again after the pass so
+  normal Edge use does not inherit the no-extensions flag.
 - UIA clicks move the real cursor — idle hours only, never concurrent
   with the phone lane.
 

@@ -20,6 +20,7 @@
 
 import argparse
 import ctypes
+from ctypes import wintypes
 import json
 import os
 import random
@@ -38,11 +39,21 @@ for _s in (sys.stdout, sys.stderr):
         pass
 
 PWA_APPID = "Instagram.ThreadsanInstagramapp_j6x8nmkwhnr18!App"
+EDGE_EXE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+CREATE_NO_WINDOW = 0x08000000
 LOG = Path(os.environ.get(
     "THREADS_PWA_LOG",
     os.path.expanduser("~/logs/threads-pwa-engage.jsonl")))
 
 u32 = ctypes.windll.user32
+k32 = ctypes.windll.kernel32
+k32.OpenProcess.restype = wintypes.HANDLE
+k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+k32.CloseHandle.argtypes = [wintypes.HANDLE]
+u32.GetWindowThreadProcessId.argtypes = [
+    wintypes.HANDLE, ctypes.POINTER(ctypes.c_ulong)]
+u32.PostMessageW.argtypes = [
+    wintypes.HANDLE, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
 
 
 def log_event(kind: str, **kw):
@@ -75,19 +86,129 @@ def find_window():
     return None
 
 
+def launch_store_app():
+    subprocess.Popen(
+        ["explorer.exe", f"shell:AppsFolder\\{PWA_APPID}"],
+        creationflags=CREATE_NO_WINDOW)
+
+
+def launch_extension_free_browser():
+    subprocess.Popen(
+        [EDGE_EXE, "--no-startup-window", "--disable-extensions"],
+        creationflags=CREATE_NO_WINDOW)
+
+
 def ensure_window():
     w = find_window()
     if w:
-        return w
-    subprocess.Popen(
-        ["explorer.exe", f"shell:AppsFolder\\{PWA_APPID}"],
-        creationflags=0x08000000)  # CREATE_NO_WINDOW
+        return w, False
+    launch_store_app()
     for _ in range(30):
         time.sleep(2)
         w = find_window()
         if w:
-            return w
+            return w, True
+    return None, False
+
+
+def window_pid(w):
+    pid = ctypes.c_ulong()
+    u32.GetWindowThreadProcessId(w.NativeWindowHandle, ctypes.byref(pid))
+    return pid.value
+
+
+def windows_for_pid(pid):
+    out = []
+    try:
+        children = auto.GetRootControl().GetChildren()
+    except Exception:
+        return out
+    for c in children:
+        try:
+            cpid = ctypes.c_ulong()
+            u32.GetWindowThreadProcessId(c.NativeWindowHandle,
+                                         ctypes.byref(cpid))
+            if cpid.value != pid:
+                continue
+            r = c.BoundingRectangle
+            if (c.Name or "") and r.width() > 100 and r.height() > 100:
+                out.append((c.Name or "", c))
+        except Exception:
+            continue
+    return out
+
+
+def close_window(w):
+    try:
+        u32.PostMessageW(w.NativeWindowHandle, 0x0010, 0, 0)
+    except Exception:
+        pass
+
+
+def pid_alive(pid):
+    handle = k32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return False
+    k32.CloseHandle(handle)
+    return True
+
+
+def wait_pid_exit(pid, seconds=15):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if not pid_alive(pid):
+            return True
+        time.sleep(0.5)
+    return not pid_alive(pid)
+
+
+def kill_pid_tree(pid):
+    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   creationflags=CREATE_NO_WINDOW)
+    return wait_pid_exit(pid)
+
+
+def restart_pwa(w, extension_free=False):
+    pid = window_pid(w)
+    others = [name for name, _c in windows_for_pid(pid)
+              if "threads" not in name.lower()]
+    if others:
+        log_event("blank-renderer-restart-refused", shared_windows=others[:6])
+        return None
+    close_window(w)
+    if not wait_pid_exit(pid, 5) and not kill_pid_tree(pid):
+        log_event("blank-renderer-restart", result="pid-still-alive",
+                  extension_free=extension_free)
+        return None
+    time.sleep(1)
+    if extension_free:
+        launch_extension_free_browser()
+        time.sleep(2)
+    launch_store_app()
+    for _ in range(30):
+        time.sleep(2)
+        w2 = find_window()
+        if w2:
+            log_event("blank-renderer-restart", result="window-open",
+                      extension_free=extension_free)
+            return w2
+    log_event("blank-renderer-restart", result="no-window",
+              extension_free=extension_free)
     return None
+
+
+def cleanup_owned_window(w):
+    try:
+        pid = window_pid(w)
+    except Exception:
+        return
+    close_window(w)
+    time.sleep(2)
+    others = [name for name, _c in windows_for_pid(pid)
+              if "threads" not in name.lower()]
+    if not others:
+        kill_pid_tree(pid)
 
 
 def activate(w):
@@ -201,6 +322,29 @@ def nearest_author(w, like_rect):
         except Exception:
             continue
     return best
+
+
+def feed_surface_present(w):
+    for c in all_controls(w):
+        try:
+            nm = (c.Name or "").strip().lower()
+            if c.ControlTypeName == "HyperlinkControl" and nm in NAV_NAMES:
+                return True
+            if c.ControlTypeName == "ButtonControl" and re.match(
+                    r"^(like|reply|repost)\b", nm, re.I):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def wait_for_feed_surface(w, seconds=25):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if feed_surface_present(w):
+            return True
+        time.sleep(2)
+    return False
 
 
 def own_profile_present(w):
@@ -420,12 +564,26 @@ def main():
     args = ap.parse_args()
 
     t0 = time.time()
-    w = ensure_window()
+    w, opened = ensure_window()
     if not w:
         print("no PWA window — exit 2", file=sys.stderr)
         return 2
     activate(w)
     time.sleep(2)
+
+    restarted = False
+    if not wait_for_feed_surface(w):
+        log_event("blank-renderer-detected")
+        for extension_free in (False, True):
+            w2 = restart_pwa(w, extension_free=extension_free)
+            if not w2:
+                break
+            w = w2
+            restarted = True
+            activate(w)
+            time.sleep(2)
+            if wait_for_feed_surface(w):
+                break
 
     if not own_profile_present(w) and not args.dry:
         # the signed-in account identity is visible in the feed header
@@ -433,6 +591,8 @@ def main():
         print("account check: cloudless.gr identity not visible — "
               "refusing to act (exit 7)", file=sys.stderr)
         log_event("refuse", reason="identity-not-visible")
+        if opened or restarted:
+            cleanup_owned_window(w)
         return 7
     print("account check: cloudless.gr deck live")
 
@@ -448,7 +608,8 @@ def main():
         do_search(w, q, args.dry)
         time.sleep(2)
 
-    budget = lambda: time.time() - t0 < args.max_seconds
+    def budget():
+        return time.time() - t0 < args.max_seconds
 
     while budget() and (done["likes"] < args.likes
                         or done["replies"] < args.replies
@@ -480,6 +641,8 @@ def main():
 
     print(json.dumps({"done": done, "elapsed": int(time.time() - t0)}))
     log_event("pass", **done)
+    if opened or restarted:
+        cleanup_owned_window(w)
     return 0
 
 
