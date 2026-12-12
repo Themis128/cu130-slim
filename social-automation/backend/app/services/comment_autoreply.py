@@ -291,6 +291,7 @@ async def record_event(
             event_type=EVENT_TYPE,
             platform=platform,
             platform_event_id=event_key(platform, comment_id),
+            occurred_at=datetime.now(UTC),
             meta_data={"outcome": outcome, **detail},
         )
     )

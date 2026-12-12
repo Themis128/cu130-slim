@@ -768,3 +768,68 @@ class TestDelete:
         with pytest.raises(api.FacebookAPIError) as ei:
             await _client().delete_post("123")
         assert ei.value.status_code == 502  # mapped
+
+
+@pytest.mark.asyncio
+async def test_list_page_posts(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"data": [{"id": "p1", "message": "hello"}]}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        posts = await client.list_page_posts(limit=10)
+    assert posts == [{"id": "p1", "message": "hello"}]
+    call = fake.calls[0]
+    assert call["method"] == "GET"
+    assert call["url"].endswith("/123456789/posts")
+    assert call["params"]["fields"] == "id,message,created_time,permalink_url"
+    assert call["params"]["limit"] == "10"
+
+
+@pytest.mark.asyncio
+async def test_list_page_posts_empty_data(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        assert await client.list_page_posts(limit=500) == []
+    assert fake.calls[0]["params"]["limit"] == "100"
+
+
+@pytest.mark.asyncio
+async def test_list_post_comments(client):
+    body = {"data": [{"id": "c1", "message": "nice", "from": {"id": "u1"}}]}
+    fake = _FakeAsyncClient(_FakeResponse(200, body))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        comments = await client.list_post_comments("123_456", limit=50)
+    assert comments == body["data"]
+    call = fake.calls[0]
+    assert call["url"].endswith("/123_456/comments")
+    assert call["params"]["fields"] == "id,from,message,created_time,parent"
+    assert call["params"]["limit"] == "50"
+
+
+@pytest.mark.asyncio
+async def test_list_post_comments_empty_data(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        assert await client.list_post_comments("123_456", limit=0) == []
+    assert fake.calls[0]["params"]["limit"] == "1"
+
+
+@pytest.mark.asyncio
+async def test_reply_to_comment_success(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"id": "reply-1"}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+        out = await client.reply_to_comment("789", "thanks")
+    assert out == {"id": "reply-1"}
+    call = fake.calls[0]
+    assert call["method"] == "POST"
+    assert call["url"].endswith("/789/comments")
+    assert call["data"] == {"message": "thanks"}
+
+
+@pytest.mark.asyncio
+async def test_reply_to_comment_requires_message(client):
+    with pytest.raises(ValueError, match="message is required"):
+        await client.reply_to_comment("789", " ")
