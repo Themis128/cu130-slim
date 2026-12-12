@@ -50,6 +50,8 @@ k32 = ctypes.windll.kernel32
 k32.OpenProcess.restype = wintypes.HANDLE
 k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 k32.CloseHandle.argtypes = [wintypes.HANDLE]
+k32.GetExitCodeProcess.argtypes = [
+    wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
 u32.GetWindowThreadProcessId.argtypes = [
     wintypes.HANDLE, ctypes.POINTER(ctypes.c_ulong)]
 u32.PostMessageW.argtypes = [
@@ -146,11 +148,23 @@ def close_window(w):
 
 
 def pid_alive(pid):
-    handle = k32.OpenProcess(0x1000, False, pid)
+    """True only while the process is still running.
+
+    A Windows process object can remain valid after termination until every
+    open handle closes, so OpenProcess-success alone is not a liveness check.
+    Microsoft documents GetExitCodeProcess as STILL_ACTIVE(259) while running
+    and the real exit code after termination.
+    """
+    handle = k32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
     if not handle:
         return False
-    k32.CloseHandle(handle)
-    return True
+    code = wintypes.DWORD(0)
+    try:
+        if not k32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True  # opened but state unknown — fail safe, do not relaunch duplicates
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
 
 
 def wait_pid_exit(pid, seconds=15):
@@ -163,9 +177,12 @@ def wait_pid_exit(pid, seconds=15):
 
 
 def kill_pid_tree(pid):
-    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                   creationflags=CREATE_NO_WINDOW)
+    proc = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, creationflags=CREATE_NO_WINDOW)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().replace("\n", " ")[:180]
+        log_event("taskkill-failed", pid=pid, rc=proc.returncode, detail=detail)
     return wait_pid_exit(pid)
 
 
