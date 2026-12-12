@@ -47,3 +47,6 @@
 - Owner policy: EVERY post must carry >=1 media (publishing.py rules required=True
   for all platforms) — text-only requeues will be refused. A media-heal asset's
   alt/prompt can carry the same fabricated claim as the copy; repoint, don't keep.
+## Serena git sync
+
+The memory file was committed in the canonical WSL checkout and carried through PR #3702 (`serena/report-triage-sync-20261212`) together with the queued memory-only meta-brain writeback commits. No runtime code changed.
