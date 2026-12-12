@@ -367,6 +367,18 @@ def main() -> int:
         log("no mailbox password in .env — skip")
         return 0
 
+    # Heartbeat: rewrite state.json on EVERY run, before any IMAP/check work,
+    # so the notify-ingest liveness probe sees a fresh mtime even on quiet
+    # days (nothing to resend) or when check() raises mid-pass. The cron only
+    # fires 3x/day (10/14/20 EET) and the overnight gap is 14h, so this write
+    # is the only liveness signal the watcher-of-watchers has.
+    try:
+        state = load_state()
+        state["heartbeat"] = datetime.now(TZ).isoformat()
+        save_state(state)
+    except Exception as exc:  # noqa: BLE001
+        log(f"heartbeat write failed: {exc}")
+
     do_resend = args.resend or not args.status
     do_alert = not args.status
     rc = check(password, do_resend=do_resend, do_alert=do_alert)

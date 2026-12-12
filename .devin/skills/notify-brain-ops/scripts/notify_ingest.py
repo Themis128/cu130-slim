@@ -20,7 +20,7 @@ Surfaces covered
                         (watches.log + sweep state-file mtimes via /mnt/c)
 4. domain mail        — cloudless.gr Maildir watcher state mtimes +
                         mail-pipeline probe freshness
-5. report delivery    — Windows report-delivery-watch state dir freshness
+5. report delivery    — WSL report-delivery-watch state-file freshness
 
 Slack, Telegram channels, the Gmail archive lane and the [phone] ntfy mirror
 already land in telegram_channel_messages -> ops_incidents, so surface 1
@@ -53,6 +53,11 @@ LOG_FILE = Path.home() / "logs" / "notify-ingest.log"
 NTFY_TRIAGE = REPO / ".devin" / "skills" / "ntfy-triage-ops" / "scripts" / "ntfy_triage.py"
 WIN_GW = Path("/mnt/c/Users/tbaltzakis/AppData/Roaming/devin/skills/gmail-telegram-watch/scripts")
 WIN_STATE = Path("/mnt/c/Users/tbaltzakis/.local/state")
+# The report-delivery watcher is a WSL user-cron job — its live state file is
+# in the WSL home, NOT the Windows mirror (the /mnt/c copy is a stale relic
+# nothing updates). Probing the Windows path false-positive flagged the lane
+# as dead every morning.
+WSL_RD_STATE = Path.home() / ".local" / "state" / "report-delivery-watch" / "state.json"
 
 MAX_STAGE_PER_RUN = 8
 SEEN_TTL_DAYS = 7                 # a signature re-firing a week later re-stages
@@ -81,9 +86,12 @@ LIVENESS = [
     ("mail-pipeline", WIN_GW / "mail-pipeline-state.json", 120,
      "cloudless-mail-watch-ops + omv-ha-mail",
      "inbound mail pipeline probe stale (30 min cadence)"),
-    ("report-delivery", WIN_STATE / "report-delivery-watch", 10 * 60,
+    # Fires 10/14/20 EET — the overnight gap (20:45 -> 10:45) is 14h, so the
+    # limit must exceed that: 16h gives ~2h margin. The watcher heartbeats
+    # state.json on every run, so a stale file now means cron really died.
+    ("report-delivery", WSL_RD_STATE, 16 * 60,
      "report-delivery-ops",
-     "report-delivery-watch state dir stale (fires 10/14/20 EET)"),
+     "report-delivery-watch state stale (fires 10/14/20 EET, 14h overnight gap)"),
 ]
 
 INCIDENT_RE = re.compile(
