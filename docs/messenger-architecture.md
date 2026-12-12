@@ -1199,3 +1199,33 @@ sent via the browser bridge landed in the Business Suite inbox, the bot
 auto-reply (`messenger_chatbot` lane) fired, and the reply pushed a real
 Messenger notification to the phone — personal→Page→bot→personal
 notification, verified from ADB screenshots of the lockscreen shade.
+
+## Inbox Intent Triage (inbox_snapshot, PR #3628)
+
+The `inbox-snapshot` beat (`app.worker.tasks.inbox_snapshot.run_inbox_snapshot`,
+6h :15) now doubles as the semantic-triage lane for the unified inbox:
+`services/inbox_snapshot.capture()` persists every unread inbound preview into
+`inbox_snapshots` and classifies it through the same `detect_intent()` chain the
+reply bot uses (DMR → CF Workers AI → keyword fallback → `business` /
+`personal` / `question` / `spam` / `greeting`).
+
+```
+unread previews (all DM platforms)
+  → _prior_triage()        last-intent-per-thread map (30d lookback)
+  → carry intent forward   when (platform, account_id, thread_id)
+                           last_activity_at is unchanged — zero re-classifies
+  → _classify_preview()    asyncio.wait_for(detect_intent, 20s) otherwise,
+                           "unknown" on failure; ≤12 new threads/batch
+  → meta.intent persisted  on the InboxSnapshot row
+  → _alert_new_inbound()   ONE consolidated send_telegram_alert("intel")
+                           listing only new business/question threads
+```
+
+- `_ALERT_INTENTS = {business, question}` — personal/spam/greeting stay
+  persisted but silent.
+- `_MAX_CLASSIFY_PER_BATCH = 12`, `_CLASSIFY_TIMEOUT_S = 20.0`,
+  `_TRIAGE_LOOKBACK_DAYS = 30`.
+- `latest_summary.unread_conversations` entries expose `intent`, so the
+  lead-pulse report renders the verdict without a join.
+- Ops surface: `.devin/skills/inbox-triage-ops/` — SKILL.md + the
+  `inbox_triage_report.py` snapshot/intent/hot-thread reporter.
