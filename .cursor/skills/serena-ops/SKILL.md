@@ -156,7 +156,8 @@ upstream worktree PR without clobbering upstream memory changes, reuses one open
 `serena/memory-git-sync*` PR while it exists, verifies pushes with
 `git ls-remote`, and arms squash auto-merge. Memory deletions and
 plaintext-secret scanner findings, and conflicting simultaneous edits of
-the same memory region are hard stops. Non-memory dirty paths are
+the same memory region are hard stops. Exact-prefix append-only extensions are
+safe and propagate; true overlapping conflicts remain manual. Non-memory dirty paths are
 logged and left untouched by propagation, but reconciliation still requires a
 clean tree. After the PR merges, `--reconcile` is the only approved
 local-master reconciliation:
