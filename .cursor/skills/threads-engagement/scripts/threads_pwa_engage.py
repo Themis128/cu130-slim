@@ -169,6 +169,24 @@ def kill_pid_tree(pid):
     return wait_pid_exit(pid)
 
 
+def reload_blank_renderer(w):
+    """Refresh a blank PWA once before killing its browser process.
+
+    Edge/Chromium PWA blank-screen reports include stale service-worker and
+    first-paint states where a plain reload recovers the surface. This is the
+    least invasive repair: no cookies, site data, extensions, or login state
+    are touched.
+    """
+    try:
+        activate(w)
+        auto.SendKeys("{F5}")
+        log_event("blank-renderer-reload", result="sent")
+    except Exception as exc:  # noqa: BLE001 — UIA focus is best-effort
+        log_event("blank-renderer-reload", result="send-failed", error=str(exc)[:160])
+        return False
+    return wait_for_feed_surface(w, seconds=12)
+
+
 def restart_pwa(w, extension_free=False):
     pid = window_pid(w)
     others = [name for name, _c in windows_for_pid(pid)
@@ -574,7 +592,11 @@ def main():
     restarted = False
     if not wait_for_feed_surface(w):
         log_event("blank-renderer-detected")
+        if reload_blank_renderer(w):
+            log_event("blank-renderer-reload", result="feed-present")
         for extension_free in (False, True):
+            if feed_surface_present(w):
+                break
             w2 = restart_pwa(w, extension_free=extension_free)
             if not w2:
                 break
