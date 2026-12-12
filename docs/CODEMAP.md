@@ -211,6 +211,13 @@ Instagram DMs, and WhatsApp. Implementation notes (added 2026-09):
   the inbox aggregates one thread per peer from it. History starts at
   migration time (no backfill possible).
 - Frontend type: `UnifiedConversation` in `frontend/src/services/api.ts`.
+- **Snapshot + intent triage** — the `inbox-snapshot` beat (6h :15,
+  `services/inbox_snapshot.capture()`) persists unread previews to
+  `inbox_snapshots`, classifies each thread via the shared `detect_intent()`
+  chain (verdict in `meta.intent`, dedup on `last_activity_at`), and sends
+  one consolidated Telegram `#intel` alert per batch for new
+  business/question threads. Ops: `inbox-triage-ops` skill +
+  `inbox_triage_report.py`.
 
 ## Analytics read pattern — snapshot-first
 

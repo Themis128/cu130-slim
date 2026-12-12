@@ -748,6 +748,15 @@ app/worker/tasks/
 ├── dodo_live_check.py      — check_dodo_live (billing live-check)
 ├── whatsapp_verify.py      — check_whatsapp_verification
 ├── tiktok_inbox_reconcile.py — reconcile_tiktok_inbox
+├── inbox_snapshot.py       — run_inbox_snapshot (6h :15): unread-DM
+│                             snapshot → inbox_snapshots rows + intent
+│                             triage via the shared detect_intent chain
+│                             (DMR → CF Workers AI → keywords); verdict
+│                             lands in meta.intent, dedup on
+│                             last_activity_at → one consolidated
+│                             Telegram intel alert per batch for new
+│                             business/question threads; latest_summary
+│                             feeds the lead-pulse report
 ├── nextcloud.py            — export_media_to_nextcloud (WebDAV PUT → omv)
 ├── nextcloud_sync.py       — sync_nextcloud_surfaces: posts→Deck board +
 │                             follower_snapshots→Tables (3h)
@@ -909,6 +918,9 @@ Beat Schedule:
 │ engagement-ingest-li-    │ engagement_ingest_li.           │ hourly   │
 │  feed                    │  ingest_linkedin_feed            │ :20      │
 │ reconcile-tiktok-inbox   │ tiktok_inbox_reconcile          │ 6h :20   │
+│ inbox-snapshot           │ inbox_snapshot.run_inbox_      │ 6h :15   │
+│                          │  snapshot (unread-DM intent     │          │
+│                          │   triage → TG intel alert)      │          │
 │ poll-personal-messenger  │ personal_messenger.poll         │ 120s     │
 │                         │  (bot: memory+RAG+intent+cooldown)│          │
 │ poll-instagram-messenger │ instagram_messenger.poll       │ 180s     │
