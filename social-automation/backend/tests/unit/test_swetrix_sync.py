@@ -176,3 +176,117 @@ class TestCeleryTask:
         out = task_mod.sync_swetrix()
         assert out == sentinel
         mock_sync.assert_awaited_once_with(db)
+
+
+class TestHttpHelpers:
+    @pytest.mark.asyncio
+    async def test_get_timeseries_and_breakdown_hit_backend_v2(self):
+        calls = []
+
+        class _Resp:
+            def __init__(self, payload):
+                self._p = payload
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return self._p
+
+        class _Client:
+            async def get(self, url, params=None, headers=None, timeout=None):
+                calls.append(
+                    {"url": url, "params": params, "headers": headers, "timeout": timeout}
+                )
+                if "timeseries" in url:
+                    return _Resp({"data": [{"timestamp": "x", "visitors": 1}]})
+                return _Resp({"data": [{"value": "/pricing", "visitors": 2}]})
+
+        with patch.object(swetrix_sync, "settings", _settings()):
+            assert swetrix_sync._base() == "https://analytics.example.com/backend/v2"
+            client = _Client()
+            series = await swetrix_sync._timeseries(client, "pid1")
+            rows = await swetrix_sync._breakdown(client, "pid1", "page")
+
+        assert series == [{"timestamp": "x", "visitors": 1}]
+        assert rows == [{"value": "/pricing", "visitors": 2}]
+        ts_call, bd_call = calls
+        assert ts_call["url"].endswith("/projects/pid1/traffic/timeseries")
+        assert ts_call["headers"]["x-api-key"] == "swx_test"
+        assert ts_call["params"]["timeBucket"] == "day"
+        assert ts_call["params"]["metrics"] == "visitors,pageviews,session_duration,bounce_rate"
+        assert bd_call["params"]["dimension"] == "page"
+        assert bd_call["params"]["period"] == "7d"
+
+    @pytest.mark.asyncio
+    async def test_breakdown_unknown_dimension_returns_empty(self):
+        class _Resp:
+            status_code = 404
+
+            def raise_for_status(self):
+                import httpx
+
+                raise httpx.HTTPStatusError("nf", request=None, response=self)
+
+            def json(self):
+                return {}
+
+        class _Client:
+            async def get(self, *a, **kw):
+                return _Resp()
+
+        with patch.object(swetrix_sync, "settings", _settings()):
+            assert await swetrix_sync._breakdown(_Client(), "pid1", "weird") == []
+
+    @pytest.mark.asyncio
+    async def test_sync_project_uses_real_http_helpers(self):
+        class _Resp:
+            def __init__(self, payload):
+                self._p = payload
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return self._p
+
+        class _Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def get(self, url, **kw):
+                if "timeseries" in url:
+                    return _Resp(
+                        {
+                            "data": [
+                                {"timestamp": "2026-11-21T00:00:00+02:00", "visitors": 3},
+                                {"timestamp": "2026-11-22T00:00:00+02:00", "visitors": 5},
+                            ]
+                        }
+                    )
+                return _Resp({"data": [{"value": "/", "visitors": 5}]})
+
+        db = _FakeDB()
+        with (
+            patch.object(swetrix_sync, "settings", _settings()),
+            patch.object(swetrix_sync.httpx, "AsyncClient", lambda *a, **k: _Client()),
+        ):
+            result = await swetrix_sync.sync_project(db, "cloudless.gr", "pid1", uuid.uuid4())
+
+        assert result["days"] == 2 and result["error"] is None
+        assert db.commits == 1
+        latest = max(db.added, key=lambda r: r.date)
+        assert latest.date == date(2026, 11, 22)
+        assert latest.meta["top_pages"] == [{"value": "/", "visitors": 5}]
+
+    @pytest.mark.asyncio
+    async def test_sync_all_invalid_team_id_returns_error(self):
+        db = _FakeDB()
+        with patch.object(
+            swetrix_sync, "settings", _settings(SWETRIX_TEAM_ID="not-a-uuid")
+        ):
+            out = await swetrix_sync.sync_all_swetrix(db)
+        assert out["ok"] is False and "SWETRIX_TEAM_ID" in out["error"]

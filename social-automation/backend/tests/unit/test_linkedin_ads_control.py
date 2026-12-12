@@ -3,6 +3,7 @@ via the browser sidecar, plus Slack outcome notification."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import httpx
@@ -460,3 +461,126 @@ async def test_api_5xx_falls_back_to_sidecar(monkeypatch):
     monkeypatch.setattr(A.httpx, "AsyncClient", lambda **kw: _Router())
     out = await A.set_campaign_status("pause")
     assert out == {"ok": True, "status": "paused", "detail": "Already paused"}
+
+
+# ── _api_token / _api_set_status uncovered branches ─────────────────
+
+
+class _TokRes:
+    def __init__(self, row):
+        self._row = row
+
+    def scalars(self):
+        return self
+
+    def first(self):
+        return self._row
+
+
+class _TokDB:
+    def __init__(self, row):
+        self._row = row
+
+    async def execute(self, _stmt):
+        return _TokRes(self._row)
+
+
+class _TokACM:
+    def __init__(self, db):
+        self._db = db
+
+    async def __aenter__(self):
+        return self._db
+
+    async def __aexit__(self, *a):
+        return False
+
+
+# The autouse fixture replaces A._api_token — this keeps the real function.
+_REAL_API_TOKEN = A._api_token
+
+
+@pytest.mark.asyncio
+async def test_api_token_uses_passed_db(monkeypatch):
+    monkeypatch.setattr(A, "_api_token", _REAL_API_TOKEN)
+    monkeypatch.setattr("app.core.security.decrypt_token", lambda b: "plain-tok")
+    acc = SimpleNamespace(access_token_enc=b"enc-bytes")
+    out = await A._api_token(db=_TokDB(acc))
+    assert out == "plain-tok"
+
+
+@pytest.mark.asyncio
+async def test_api_token_no_account_or_no_token(monkeypatch):
+    monkeypatch.setattr(A, "_api_token", _REAL_API_TOKEN)
+    with pytest.raises(RuntimeError, match="no active LinkedIn"):
+        await A._api_token(db=_TokDB(None))
+    with pytest.raises(RuntimeError, match="no active LinkedIn"):
+        await A._api_token(db=_TokDB(SimpleNamespace(access_token_enc=None)))
+
+
+@pytest.mark.asyncio
+async def test_api_token_opens_own_session(monkeypatch):
+    monkeypatch.setattr(A, "_api_token", _REAL_API_TOKEN)
+    monkeypatch.setattr("app.core.security.decrypt_token", lambda b: "sess-tok")
+    acc = SimpleNamespace(access_token_enc=b"enc")
+    monkeypatch.setattr(
+        "app.db.session.async_session_maker", lambda: _TokACM(_TokDB(acc))
+    )
+    assert await A._api_token(db=None) == "sess-tok"
+
+
+@pytest.mark.asyncio
+async def test_api_set_status_read_non_200_returns_none(monkeypatch):
+    gone = _Resp(404, {"message": "gone"})
+    gone.text = "not found"
+    client = _ApiClient([gone])
+    _api_patch(monkeypatch, client)
+    assert await A._api_set_status("pause", "907100946", "512642510") is None
+
+
+@pytest.mark.asyncio
+async def test_api_set_status_unreadable_status(monkeypatch):
+    client = _ApiClient([_Resp(200, {"status": ""})])
+    _api_patch(monkeypatch, client)
+    out = await A._api_set_status("pause", "907100946", "512642510")
+    assert out["ok"] is False and out["status"] == "unknown"
+    assert "unreadable" in out["detail"]
+
+
+@pytest.mark.asyncio
+async def test_api_set_status_write_403_is_definitive(monkeypatch):
+    client = _ApiClient([_Resp(200, {"status": "ACTIVE"})], post=_Resp(403))
+    _api_patch(monkeypatch, client)
+    out = await A._api_set_status("pause", "907100946", "512642510")
+    assert out["ok"] is False and out["status"] == "forbidden"
+
+
+@pytest.mark.asyncio
+async def test_api_set_status_write_5xx_falls_back(monkeypatch):
+    boom = _Resp(503)
+    boom.text = "upstream down"
+    client = _ApiClient([_Resp(200, {"status": "ACTIVE"})], post=boom)
+    _api_patch(monkeypatch, client)
+    assert await A._api_set_status("pause", "907100946", "512642510") is None
+
+
+@pytest.mark.asyncio
+async def test_api_set_status_write_4xx_unknown(monkeypatch):
+    bad = _Resp(400, {"m": "bad"})
+    bad.text = "bad request"
+    client = _ApiClient([_Resp(200, {"status": "ACTIVE"})], post=bad)
+    _api_patch(monkeypatch, client)
+    out = await A._api_set_status("pause", "907100946", "512642510")
+    assert out["ok"] is False and out["status"] == "unknown"
+    assert "HTTP 400" in out["detail"]
+
+
+@pytest.mark.asyncio
+async def test_api_set_status_verify_mismatch(monkeypatch):
+    client = _ApiClient(
+        [_Resp(200, {"status": "ACTIVE"}), _Resp(200, {"status": "ACTIVE"})],
+        post=_Resp(200, {}),
+    )
+    _api_patch(monkeypatch, client)
+    out = await A._api_set_status("pause", "907100946", "512642510")
+    assert out["ok"] is False and "Write accepted" in out["detail"]

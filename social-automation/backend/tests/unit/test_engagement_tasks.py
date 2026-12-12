@@ -1978,3 +1978,45 @@ async def test_dispatch_transport_error_does_not_starve_other_platforms(monkeypa
     assert tt_row.status == "acted"
     assert out["dispatched"] == ["tiktok:like@tt-fan"]
     assert any("li-prospect:ReadError" in f for f in out["failed"])
+
+
+@pytest.mark.asyncio
+async def test_dispatch_reply_ctx_uses_platform_name(monkeypatch):
+    """community_reply actions carry commenter_text — the draft prompt must
+    name the owning platform, not hardcode the LinkedIn page."""
+    import app.services.dmr as DMR
+    import app.services.slack_notifications as SN
+    import app.services.telegram_notify as TN
+
+    reply_action = _row_action(
+        platform="instagram",
+        action="comment",
+        status="pending_human_gate",
+        target_post_id="p1",
+        meta_data={"commenter_text": "is this self-hosted?"},
+    )
+    cand = _row_cand(platform="instagram", post_id="p1", author_name="Maria")
+    _use_db(
+        monkeypatch,
+        _DB(
+            [
+                [],  # unscored candidates
+                [],  # stale human-gate expiry
+                [],  # hi-score reposts
+                [reply_action],
+                [cand],
+                [],  # dispatchable actions
+            ]
+        ),
+    )
+    dmr = AsyncMock(return_value={"text": "yes, fully self-hosted"})
+    monkeypatch.setattr(DMR, "call_dmr_chat", dmr)
+    monkeypatch.setattr(SN, "_post_slack_text", AsyncMock(return_value=(True, None, None)))
+    monkeypatch.setattr(TN, "send_telegram", AsyncMock(return_value=True))
+
+    await ENG._run(5)
+
+    prompt = dmr.await_args_list[0].args[0]
+    assert "cloudless.gr Instagram replying to a comment" in prompt
+    assert "is this self-hosted?" in prompt
+    assert reply_action.comment_draft == "yes, fully self-hosted"
