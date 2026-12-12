@@ -25,3 +25,11 @@ Verified non-interactive method: `git rebase --onto origin/master master` while 
 ## WSL/fsbridge
 
 Detailed upstream research already landed in `mem:docker-wsl-outage-online-research-2026-12-12` and `mem:wsl-vmbus-deadlock-online-research-2026-12-12`: WSL 3.0.5 has only a partial VMBus fix, WSL 3.1.0 prerelease is the next upstream candidate, hvsocket logs should be captured before shutdown, and controlled `wsl --shutdown` remains the only full recovery once wedged. Host power/VMM changes are owner/mesh decisions, not autonomous meta-brain actions.
+
+## GitHub PR state / coverage gates (PR #3672 research)
+
+GitHub's documented `mergeStateStatus` meanings are precise: `DIRTY` means the merge commit cannot be created because of conflicts, `BEHIND` means strict up-to-date protection requires a branch update, `BLOCKED` means required checks/reviews/conversations are unresolved, and `UNKNOWN` only means GitHub has not finished computing mergeability. Do not treat transient `UNKNOWN`/`BLOCKED` while checks are queued as a conflict.
+
+For busy branches, GitHub's canonical answer to the "update branch, rerun CI, another PR lands first" treadmill is a merge queue. That feature is not applicable to this repository's current ownership shape because merge queues are for public repositories owned by organizations (or private organization repositories on Enterprise Cloud); cu130-slim is a public user-owned repository. Practical lane here remains the existing pr-watch/pr-sweep conveyor plus semantic conflict resolution in a worktree.
+
+Coverage best practice agrees with the repo's current direction: total coverage alone is weak, so gate PR-added files and measure changed-line/diff coverage. The backend workflow already enforces the 80% new-file floor and publishes a diff-cover report; the correct repair for a coverage ratchet failure is targeted boundary tests in the changed modules, never weakening gates or adding unrelated coverage padding.
