@@ -442,8 +442,9 @@ async def test_capture_persists_rows(monkeypatch):
 
     tid = uuid.uuid4()
     monkeypatch.setattr(inbox_api, "fetch_team_conversations", AsyncMock(return_value=[_conv(), _conv(platform="messenger", unread=False)]))
+    monkeypatch.setattr(IBX, "_classify_preview", AsyncMock(return_value="greeting"))
 
-    db = _Session([])
+    db = _Session([_Result(rows=[])])
     out = await IBX.capture(db, tid)
     assert out["conversations"] == 2
     assert out["by_platform"] == {"whatsapp": 1, "messenger": 1}
@@ -460,9 +461,9 @@ async def test_latest_summary_empty_and_populated():
 
     now = datetime.now(UTC)
     rows = [
-        SimpleNamespace(batch_id=uuid.uuid4(), platform="whatsapp", unread=True, sender_name="Bob", thread_id="t1", preview="hi"),
-        SimpleNamespace(batch_id=uuid.uuid4(), platform="whatsapp", unread=False, sender_name="Al", thread_id="t2", preview=None),
-        SimpleNamespace(batch_id=uuid.uuid4(), platform="messenger", unread=True, sender_name=None, thread_id="t3", preview="yo"),
+        SimpleNamespace(batch_id=uuid.uuid4(), platform="whatsapp", unread=True, sender_name="Bob", thread_id="t1", preview="hi", meta={"intent": "business"}),
+        SimpleNamespace(batch_id=uuid.uuid4(), platform="whatsapp", unread=False, sender_name="Al", thread_id="t2", preview=None, meta={}),
+        SimpleNamespace(batch_id=uuid.uuid4(), platform="messenger", unread=True, sender_name=None, thread_id="t3", preview="yo", meta={}),
     ]
     db2 = _Session([_Result(scalar=now), _Result(rows=rows)])
     out2 = await IBX.latest_summary(db2, uuid.uuid4())
