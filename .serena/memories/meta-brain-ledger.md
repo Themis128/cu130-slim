@@ -5,9 +5,22 @@ Owned by the meta-brain tick (.devin/skills/meta-brain-ops). Schema per item:
 skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
-last_tick: 2026-12-12T08:45:00Z
-tick_note: morning escalation cluster (publish_retry, telegram_incidents, cam-nc220, matrix, host-gates RAM) verified transient fallout of 3 unexplained restart waves 06:18-06:34Z under host RAM pressure — estate healthy, cam-nc220 pings fine, account_truth all MATCH (twitter row UNDERSTATED but probe-active). PRs #3678/#3679 merged so IG validator noise is dead post-deploy. DELEGATED+DONE report-delivery false-stale: real bug was notify_ingest probing a /mnt/c relic path — PR #3684 (heartbeat + correct WSL path + 960m limit). DISM elevation fix delegated, harvest next tick. DMR recovered (1.4s chat). NOTE: compose-healer reports fsbridge mounts poisoned again — mesh recommendation: wsl --shutdown window needed.
+last_tick: 2026-12-12T12:15:00Z
+tick_note: midday recovery/writeback tick — quality-gate budget PR #3711 merged; threads-pwa-engage exit-7 root-caused as blank PWA renderer/no UIA feed DOM (not logout), fixed with verified autoheal PR #3715 + live deployed copy; report-watch newline false-positive fixed in home-ops PR #10; media-integrity errors were transient R2 transport; 10:23-11:35 restart/task escalation cluster closed as compose/DNS/deploy-wave noise with fleet healthy. PR #3715 open auto-merge-armed, checks queued.
 
+
+
+## Tick delta 2026-12-12T12:15Z (WSL cron lane, overrun closeout)
+
+Verification/delegation evidence this tick:
+
+- PR #3711 (`fix/publish-gate-inference-budget`) MERGED 12:02:38Z after full green checks — the structural per-call inference-budget defense for the morning quality-gate timeouts is on master. Only open cu130-slim PR at closeout is #3715.
+- threads-pwa-engage exit-7 root-caused and repaired. The Threads window title was live but the React feed/nav DOM never reached UIA; this was a blank-renderer state, not a logged-out/wrong-account state. Online research pointed at stuck renderer state, stale site data, or profile extensions. Manual evidence: a dedicated-process relaunch restored the feed; extension-free relaunch also restored it, but a later normal extension-enabled launch worked too, so extensions are a fallback hypothesis rather than proven sole cause. Structural fix in PR #3715: wait up to 25s for feed DOM, restart ONLY dedicated Threads browser processes (never shared browser processes), normal relaunch first and `--disable-extensions` second, cleanup windows the driver opened/restarted. Live deployed copy verified: cold-launch dry pass found cloudless.gr identity + like/follow candidates in ~15-17s and closed its owned window.
+- report-watch false positives root-caused and fixed: home-ops PR #10 merged 11:35:43Z; `ALERT_RE` no longer lets `\s` span newlines (`[ 	]+`), live `/home/tbaltzakis/scripts/report-watch.py` verified. `FAIL_RE` is unused. Repeated log lines are pre-fix/no-timestamp history, not evidence of post-fix recurrence.
+- media-integrity sweep errors closed as transient R2 transport: both flagged objects returned HTTP 200 from the public r2.dev URL during direct verification; no missing or size-mismatch drift.
+- 10:23-11:35 escalation cluster (mass restart wave, analytics.sync_all_analytics, telegram digests, bsky ingest) closed as compose-network/DNS/deploy-wave noise: core social-api/celery/worker containers healthy, social.cloudless.gr 200, cloudless.gr 307, ops incidents open=0. social-api/worker recreate at ~12:06-12:08Z is the expected master deploy after #3711.
+- master-deploy-watch warning/divergence items closed: rebase/sync state was corrected earlier; current deploy health is green post-#3711. pr-ci-fix-watch ARMED-A; notify-ingest fresh at 12:00Z.
+- Human gates unchanged: Galaxy S22+ physical unlock/keyguard, GBP video recording, cloudlessgr passkey/account decision. No new human gate appeared.
 
 ## Tick delta 2026-12-12T08:45Z (WSL cron lane)
 
@@ -31,7 +44,7 @@ Verification/delegation evidence this tick:
 - Meta reconnect/re-auth alerts are VALIDATOR FALSE POSITIVES, not human re-auth: facebook/Themistoklis DB row is expired/reconnect_required but live Graph probes succeed; instagram_token_refresh probes deprecated field `username` and misclassifies OAuthException code 12 as expiry; instagram_reauth probes unified_login tokens on graph.instagram.com instead of graph.facebook.com. All canonical IG business_login publish lanes are active. Sidecar is currently authenticated. Next actionable repair: fix instagram_token_refresh.py + instagram_reauth.py host/error classification and reconcile row 9355ed63 via the normal truth lane. No owner action.
 - Phone Termux sshd is down because no sshd/listener exists and no runsvdir supervision; tailnet/ADB/Termux hooks/microsocks are healthy. Autonomous restart is blocked by closed-cover display focus + keyguard/deviceLocked and Android 16 BOOT_COMPLETED denial. NEW HUMAN GATE: physically open Galaxy S22+ cover and unlock phone; then agent can inject `sshd` and add a real watchdog.
 - DMR serving remains degraded: /models responds but chat-completion probes time out; ops-agent is falling back and emitting empty LLM verdicts, causing much of the notify noise. This is the highest-leverage next actionable repair, alongside notify-ingest's comparator bug.
-- gmail-devinwatch was still being repaired at tick close; subagent 83a6b418 completed immediately after writeback and verified recovery: 06:41 EET pass completed all 23 watches rc0, LastTaskResult=0, notify-ingest no longer reports lane stale. Canonical mirror follow-up remains.
+- gmail-devinwatch was still being repaired at tick close; subagent 83a6b418 completed immediately after writeback and verified recovery: 06:41 EET pass completed all 23 watches rc0, LastTaskResult=0, notify-ingest no longer reports lane stale. Canonical mirror completed 2026-12-12T11:23Z: devin-skills-sync published gmail-telegram-watch in cloudless.gr PR #2627, merged 4a7ca6533 after green CI; fixed runner/timeout/self-test files verified content-equal modulo CRLF normalization.
 - PR estate: only #3672 open, mergeStateStatus BLOCKED with visible checks green; pr-ci-fix-watch alive/tracking zero PRs. No duplicate fixing.
 - Waiting watchers verified alive where applicable: meta-reply-watch, li-grant-watch, li-product-watch, devapp-mail-watch, viber watch, report-delivery; meta-review status remains in_review per state.json, daily cadence.
 
@@ -908,3 +921,57 @@ topics=devoptimizer-alerts prio=1 window 12-11 23:05..12-12 10:06 sample: Availa
 first_seen: 2026-12-12T08:30:54Z
 last_reported: -
 
+### notify-telegram-channel-infra-alert-analytics-sync-all-1212 — state: done-noise-2026-12-12T12:15Z (10:23-11:35 compose/DNS wave; fleet healthy, incidents open=0)
+source: notify-ingest | surface: incidents | lane: agent-workforce + external-call-budget
+ops-agent escalated: :warning: Worker task failed `app.worker.tasks.analytics.sync_all_analytics`
+[2026-12-12 11:22] telegram-channel/infra_alert on analytics.sync_all_analytics sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: post-success timeout class: persist before optional post-processing
+first_seen: 2026-12-12T11:30:41Z
+last_reported: -
+
+### notify-telegram-channel-container-restart-loop-wave-1212 — state: done-noise-2026-12-12T12:15Z (mass-restart wave understood as compose/DNS/host-pressure + deploy recreate; mesh owns container healing)
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: [mass-restart-watch] wave detected — 5 containers (re)started together ~10:23:04 UTC: busy
+[2026-12-12 11:19] telegram-channel/container_restart_loop on wave sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-12T11:30:41Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-report-watch-new-ops-report-w-1212 — state: done
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless report-watch: NEW ops report with failures — [SocialAuto] Ops health <n>-< (x5)
+topics=cloudless-alerts prio=4 window 12-12 11:00..12-12 13:00 sample: report-watch: NEW ops report with failures — [SocialAuto] Ops health 2026-12-12 — 0 failed · 36 guarded · 0 anomalies · 0 stale
+[SocialAuto] Ops health 2026-12-
+first_seen: 2026-12-12T11:30:41Z
+Resolution 2026-12-12T12:15Z: REAL watcher bug, fixed. `ALERT_RE` used `\s+`, letting a digit at the end of one line match failure keywords on the next line and turning `0 failed` reports into alerts. home-ops PR #10 merged 11:35:43Z; live script verified with `[ 	]+`. No evidence of a post-fix recurrence.
+last_reported: -
+
+### notify-ntfy-ops-cloudless-warning-master-deploy-watch-d-1212 — state: done-noise-2026-12-12T12:15Z (transient rollout health-gate retry; post-#3711 deploy healthy)
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless :warning: master-deploy-watch: d87183ceee2310a94aa178adf00e1ec3a3a1ce82 de (x1)
+topics=cloudless-alerts prio=3 window 12-12 02:17..12-12 02:17 sample: :warning: master-deploy-watch: d87183ceee2310a94aa178adf00e1ec3a3a1ce82 deployed but health gate failed (attempt 1/3) — will retry next run
+first_seen: 2026-12-12T11:30:41Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-telegram-digest-sen-1212 — state: done-noise-2026-12-12T12:15Z (task died in the same compose/DNS wave; no repeating post-recovery failure evidence)
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: [critical] cloudless
+[2026-12-12 11:35] telegram-channel/infra_alert on telegram_digest.send_telegram_group_digests sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-12T12:00:30Z
+last_reported: -
+
+### notify-telegram-channel-tunnel-down-engagement-ingest-b-1212 — state: done-noise-2026-12-12T12:15Z (same compose/DNS wave; endpoint/fleet healthy at closeout)
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: 📌 ops live-state — 2026-12-12 11:26Z
+[2026-12-12 11:33] telegram-channel/tunnel_down on engagement_ingest_bsky.ingest_bluesky_feed sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-12T12:00:30Z
+last_reported: -
+
+
+### notify-ntfy-ops-cloudless-media-integrity-sweep-found-u-1212 — state: done-noise-2026-12-12T12:15Z
+source: notify-ingest | surface: ntfy | lane: manual-triage
+Two backend_error assets (`a96bef4d`, `aa20df9b`) were transient R2 transport failures during the morning host/DNS instability. Direct public r2.dev HEAD/GET probes returned HTTP 200 for both; no missing or size_mismatch drift. No action.
+last_reported: -
+
+### notify-ntfy-ops-cloudless-ops-agent-ops-threads-pwa-eng-1212 — state: done
+source: notify-ingest | surface: ntfy | lane: threads-engagement
+2026-12-12 11:47 pass exit 7 was not logout/wrong-account: the Threads PWA window existed but was a blank renderer with no feed/nav DOM exposed to UIA. Root-caused with live windows-desktop/UIA probes plus online research; normal dedicated-process restart restored the feed and extension-free restart is retained as fallback. Structural autoheal is in cu130-slim PR #3715 (auto-merge armed) and the live deployed `C:\Users\tbaltzakis\devin-scripts\threads_pwa_engage.py` already carries it. Verified cold-launch dry pass: cloudless.gr identity, like/follow candidates, clean owned-window cleanup. No passkey or login human gate.
+last_reported: -

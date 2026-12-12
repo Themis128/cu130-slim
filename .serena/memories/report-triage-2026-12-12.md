@@ -15,7 +15,7 @@
 
 ## Findings + dispositions
 
-1. fsbridge mounts poisoned (converse skipped heal 2x in ops-verification):
+1. fsbridge mounts poisoned (converge skipped heal 2x in ops-verification):
    NOT a new gate — fsbridge_rebind.py cron (10min) actively healed: 10:40Z
    pass rebound 16/23 suspect mounts, restarted dd-user-distro-proxy, cleaned
    orphans. Converge correctly defers; nightly WSL shutdown + DevOptimizer-WSL-Repair
@@ -29,14 +29,27 @@
    MERGED. Effect: model now drops undocumented stats at generation instead of
    the gate refusing the finished post.
 
-## Post-triage action (13:05Z)
+3. dev-* shadow stack (compose-topology-audit FAIL): FIXED — see
+   mem:compose-topology-dev-dup-guard-2026-12-12. Watchdog patched in home-ops
+   (1837e39); 12 corpses removed; audit PASS.
 
-- Stuck post 339c8d68 (ledger's archive-or-rewrite owner item): REWRITTEN +
-  REQUEUED. Dropped the fabricated 'EUR 2,800 client' claim + its media-heal
-  slide (claim baked into the image). New copy uses approved canon (EUR 800/mo
-  documented case, fabrication_scan clean), new branded slide composed via
-  compose_branded_slide + save_uploaded_media (asset 7845e84b). Status
-  suppressed->scheduled, target skipped->pending.
+## Post-triage action — post 339c8d68 RESOLVED (published)
+
+- Suppressed threads post (fabricated 'EUR 2,800 client' claim baked into both
+  copy and the media-heal slide): REWRITTEN + PUBLISHED 11:25Z to threads
+  @t_baltzakis — https://www.threads.net/@t_baltzakis/post/18144303565627251
+- New media via compose_branded_slide + save_uploaded_media (asset 7845e84b).
+- TWO publish-gate lessons: (a) the claims gate scans the FINAL stored text at
+  drain time — the content lane rewrote my copy again between update and drain
+  and its variant used '€800' symbol form which matches NO APPROVED_CLAIMS
+  anchor; anchors are literal-substring whitelists ('eur 800 a month',
+  'eur 800/month', '800 a month for a shared server'). (b) On the second
+  requeue the lane rewrote again to a passing variant. If repointing copy
+  manually, always pin an exact-canon anchor string.
+- Open flag for reviewer: target account was personal threads @t_baltzakis
+  (pre-wired in post_targets) — standing rule prefers business-facing surfaces
+  for cloudless copy; confirm whether devapp-channel-actions should retarget
+  threads actions to @cloudless.gr.
 
 ## Standing patterns confirmed
 
@@ -44,9 +57,6 @@
   before treating as real.
 - Guarded skips are the dedup/fabrication gates working — count them as signal
   on generation quality, not publish health.
-- Owner policy: EVERY post must carry >=1 media (publishing.py rules required=True
-  for all platforms) — text-only requeues will be refused. A media-heal asset's
-  alt/prompt can carry the same fabricated claim as the copy; repoint, don't keep.
-## Serena git sync
-
-The memory file was committed in the canonical WSL checkout and carried through PR #3702 (`serena/report-triage-sync-20261212`) together with the queued memory-only meta-brain writeback commits. No runtime code changed.
+- Owner policy: EVERY post must carry >=1 media — text-only requeues refused.
+  A media-heal asset's alt/prompt can carry the same fabricated claim as the
+  copy; repoint, don't keep.

@@ -253,3 +253,5 @@ restart — don't misread as failure.
 - 2026-12-12 correction: gmail-devinwatch restart/repair routes to the `gmail-telegram-watch` Windows-side runner lane, not generic gmail-ops reads; evidence of death is watches.log ending in Ctrl-C plus no DevinGmailWatch/thread-watch runner process.
 
 - 2026-12-12 correction: cu130-slim PR sweep routing must treat live master protection as loose (`strict=false`) with required checks `validate`, `secret-scan`, `ruff`, `test`, `integration-test`; older strict-mode/two-check guidance was stale and has been corrected in both pr-sweep-ops mirrors. `pr_watch.py` already implements the loose-mode behavior correctly.
+
+- 2026-12-12 correction: Windows Meta-PWA UIA diagnosis should use the `windows-desktop` MCP PowerShell with `py -3.12 C:\Users\tbaltzakis\devin-scripts\win_uia.py ...`; bare `python` in that shell can miss the `uiautomation` module even though the cron wrapper path works. For Threads blank windows, do not assume logout: check feed/nav UIA DOM first, then use threads-engagement's dedicated-process restart lane (normal first, extension-free fallback) rather than clearing site data or triggering re-login.
