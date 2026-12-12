@@ -117,6 +117,7 @@ celery_app = Celery(
         "app.worker.tasks.linkedin_conversion_ensure",
         "app.worker.tasks.linkedin_community",
         "app.worker.tasks.comment_autoreply",
+        "app.worker.tasks.social_community",
         "app.worker.tasks.linkedin_offline_conversions",
         "app.worker.tasks.linkedin_ads_guard",
         "app.worker.tasks.notebook_reports",
@@ -471,6 +472,7 @@ celery_app.conf.update(
         "app.worker.tasks.linkedin_conversion_ensure.ensure_linkedin_conversion_rules": {"queue": "default"},
         "app.worker.tasks.linkedin_community.moderate_linkedin_community": {"queue": "default"},
         "app.worker.tasks.comment_autoreply.comment_autoreply_sweep": {"queue": "default"},
+        "app.worker.tasks.social_community.moderate_social_community": {"queue": "default"},
         "app.worker.tasks.linkedin_offline_conversions.sync_linkedin_offline_conversions": {"queue": "default"},
         "app.worker.tasks.linkedin_ads_guard.guard_linkedin_ads": {"queue": "default"},
         "app.worker.tasks.tiktok_inbox_reconcile.reconcile_tiktok_inbox": {"queue": "default"},
@@ -720,6 +722,18 @@ celery_app.conf.update(
             "task": "app.worker.tasks.comment_autoreply.comment_autoreply_sweep",
             "schedule": int(os.getenv("COMMENT_AUTOREPLY_INTERVAL_MIN", "30")) * 60.0,
             "options": {"queue": "default"},
+        },
+        # Every 2h (staggered lattice): IG + FB Page comment moderation —
+        # spam hide (IG_COMMENT_HIDE / FB_COMMENT_HIDE gated), lead/question
+        # ops alerts; legacy gated reply seeding is opt-in and deduped.
+        "social-community-moderation": {
+            "task": "app.worker.tasks.social_community.moderate_social_community",
+            "schedule": RotatingPhaseSchedule(
+                2,
+                37,
+                salt="social-community-moderation",
+                app=celery_app,
+            ),
         },
         # Daily: closed-loop conversions — EspoCRM Converted leads that
         # came from LinkedIn → lead_won Conversions API events w/ value.

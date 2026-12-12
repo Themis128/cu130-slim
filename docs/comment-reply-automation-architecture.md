@@ -1,6 +1,6 @@
 # Comment-reply automation architecture
 
-Status: live design, lanes landing via PRs #3625 (full-auto sweep) + #3622/#3642 (gated Meta community).
+Status: live design — full-auto sweep landed via PR #3625; Meta moderation rebuild lands via PR #3672.
 Owner directive (2026-12-12): when a person asks something on our posts / newsletter / media, the stack answers **full-auto** — with guardrails, never unguarded.
 Ops skill: `.devin/skills/comment-autoreply-ops/SKILL.md`. Evidence CLI: `backend/scripts/autoreply_tool.py`.
 
@@ -9,7 +9,7 @@ Ops skill: `.devin/skills/comment-autoreply-ops/SKILL.md`. Evidence CLI: `backen
 | Lane | Trigger | Behavior | Code |
 |---|---|---|---|
 | `comment_autoreply_sweep` | beat every `COMMENT_AUTOREPLY_INTERVAL_MIN` (default 30m) | fetch comments on recent own posts → classify → DMR draft → quality+groundedness+style triple gate → post reply via official API, jittered human pacing | `app/services/comment_autoreply.py`, `app/worker/tasks/comment_autoreply.py` |
-| `social_community` moderation (Meta) | 2h RotatingPhaseSchedule | classify inbound FB/IG comments → spam hide (`IG_COMMENT_HIDE`/`FB_COMMENT_HIDE`, default alert-only) → seed `pending_human_gate` reply actions | `app/services/social_community.py`, `app/worker/tasks/social_community.py` |
+| `social_community` moderation (Meta) | 2h RotatingPhaseSchedule | classify inbound FB/IG comments → spam hide (`IG_COMMENT_HIDE`/`FB_COMMENT_HIDE`, default alert-only) → lead/question ops alerts; public replies defer to `comment_autoreply` by default, with legacy human-gate seeding opt-in via `SOCIAL_COMMUNITY_SEED_REPLIES=1` | `app/services/social_community.py`, `app/worker/tasks/social_community.py` |
 | `linkedin_community` moderation | beat | same shape for LinkedIn org comments; `_seed_reply` defers to the autoreply lane | `app/worker/tasks/linkedin_community.py` |
 | DM auto-reply | per-platform poll/webhook | AI replies inside Messenger/LinkedIn/Threads/IG direct messages — a different surface (private, not public comments) | `tasks/*_messenger.py` |
 | Webhook instant-reply | — | **CLOSED (PR #3623), superseded** — do not resurrect without dedup design | `app/services/comment_reply.py` |
@@ -25,8 +25,9 @@ Exactly **one** public reply per comment, ever. Two cooperating markers:
    `draft-failed`, `alerted`, `owned-by-gate-queue`. (`hourly-capped` is NOT
    recorded, so capped comments retry on the next sweep.)
 2. `engagement_actions` rows in `pending_human_gate` state carrying
-   `meta_data.reply_to_comment` — seeded by the gated lanes. `comment_autoreply`
-   skips any comment found there (`owned-by-gate-queue` outcome).
+   `meta_data.reply_to_comment` — seeded only when a moderation lane's opt-in
+   seeding flag is enabled. `comment_autoreply` skips any comment found there
+   (`owned-by-gate-queue` outcome).
 
 The full-auto lane never double-posts; the gated lanes never race it. Whichever
 lane sights the comment first owns it.
@@ -76,6 +77,11 @@ the ops skill.
 - `COMMENT_AUTOREPLY_INTERVAL_MIN` (30), `COMMENT_AUTOREPLY_MAX_PER_RUN` (8),
   `COMMENT_AUTOREPLY_HOURLY_CAP` (10).
 - `COMMENT_AUTOREPLY_PLATFORMS` — comma list, default `linkedin,facebook,instagram`.
+- `SOCIAL_COMMUNITY_SEED_REPLIES` (default false) — opt-in legacy
+  `pending_human_gate` reply seeding in the Meta moderation lane. Leave off in
+  normal operation so `comment_autoreply` is the single public-reply owner.
+- `IG_COMMENT_HIDE` / `FB_COMMENT_HIDE` (default false) — spam-hide actuation;
+  when off, spam is journaled and alerted for human judgment instead.
 
 ## Data flow
 

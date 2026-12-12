@@ -833,3 +833,68 @@ async def test_reply_to_comment_success(client):
 async def test_reply_to_comment_requires_message(client):
     with pytest.raises(ValueError, match="message is required"):
         await client.reply_to_comment("789", " ")
+
+
+@pytest.mark.asyncio
+async def test_list_published_posts(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"data": [{"id": "p1", "message": "hello", "created_time": "2026-12-12T00:00:00+0000"}]}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+
+        posts = await client.list_published_posts(limit=7)
+
+    assert posts[0]["id"] == "p1"
+    call = fake.calls[0]
+    assert call["method"] == "GET"
+    assert call["url"].endswith("/123456789/published_posts")
+    assert call["params"]["fields"] == "id,message,created_time"
+    assert call["params"]["limit"] == "7"
+    assert call["params"]["access_token"] == "tok-123"
+
+
+@pytest.mark.asyncio
+async def test_list_comments_toplevel(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"data": [{"id": "c1", "message": "question", "from": {"id": "u1"}}]}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+
+        comments = await client.list_comments("123_456", limit=33)
+
+    assert comments[0]["id"] == "c1"
+    call = fake.calls[0]
+    assert call["url"].endswith("/123_456/comments")
+    assert call["params"]["filter"] == "toplevel"
+    assert call["params"]["limit"] == "33"
+    assert call["params"]["fields"] == "id,message,from,created_time"
+
+
+@pytest.mark.asyncio
+async def test_hide_comment_posts_is_hidden(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"success": True}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+
+        out = await client.hide_comment("789", hide=False)
+
+    assert out == {"success": True}
+    call = fake.calls[0]
+    assert call["method"] == "POST"
+    assert call["url"].endswith("/789")
+    assert call["data"]["is_hidden"] == "false"
+    assert call["data"]["access_token"] == "tok-123"
+
+
+@pytest.mark.asyncio
+async def test_create_reel_requires_video_url(client):
+    with pytest.raises(ValueError, match="video_url is required"):
+        await client.create_reel_post("")
+
+
+@pytest.mark.asyncio
+async def test_create_reel_start_requires_video_id_and_upload_url(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"video_id": "only-id"}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+
+        with pytest.raises(RuntimeError, match="no video_id/upload_url"):
+            await client.create_reel_post("https://cdn.example.com/video.mp4")

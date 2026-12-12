@@ -597,3 +597,37 @@ def test_incidents_ingest_email_extra_senders(monkeypatch):
     monkeypatch.setattr(TI, "run_async", asyncio.run)
     st = TI.telegram_incidents_ingest.run()
     assert st["ingested"] == 1
+
+
+def test_notify_archive_ingest_collects_all_channels(monkeypatch):
+    """Wrapper → _run: redis opens, all three collectors run with the telegram
+    team_id, commit lands, pending cursors flush, redis closes."""
+    import redis.asyncio as aioredis
+
+    db = _FakeDB(results=[_Res(scalar="team-9")])
+    r = _FakeRedis()
+    seen = []
+
+    class _Sess:
+        async def __aenter__(self):
+            return db
+
+        async def __aexit__(self, *a):
+            return False
+
+    async def _collector(db_, r_, model, stats, team_id):
+        seen.append(team_id)
+        stats["scanned"] += 1
+        stats.setdefault("pending", {})["slack:ops-alerts"] = "1700001000"
+
+    monkeypatch.setattr(NA, "task_session", lambda: _Sess())
+    monkeypatch.setattr(aioredis, "from_url", lambda *a, **k: r)
+    for name in ("_collect_slack", "_collect_ntfy", "_collect_email"):
+        monkeypatch.setattr(NA, name, AsyncMock(side_effect=_collector))
+    monkeypatch.setattr(NA, "run_async", asyncio.run)
+
+    st = NA.notify_archive_ingest.run()
+    assert st["scanned"] == 3
+    assert seen == ["team-9"] * 3
+    assert db.committed == 1
+    assert r.writes == {"slack:ops-alerts": "1700001000"}

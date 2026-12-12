@@ -370,9 +370,14 @@ async def _run(limit: int):
             reply_ctx = (getattr(a, "meta_data", None) or {}).get("commenter_text")
             if reply_ctx:
                 # Buying-signal reply — drafted against the commenter's own
-                # words, not the post body, and posted as the org page.
+                # words, not the post body, and posted as the owning account.
+                _platform_name = {
+                    "linkedin": "LinkedIn company page",
+                    "instagram": "Instagram",
+                    "facebook": "Facebook page",
+                }.get(a.platform, a.platform)
                 prompt = (
-                    f"You are the cloudless.gr LinkedIn page replying to a comment on our own post.\n"
+                    f"You are the cloudless.gr {_platform_name} replying to a comment on our own post.\n"
                     f'Comment from {a.target_author}: "{reply_ctx}"\n'
                     "Write a short, helpful reply (under 40 words): answer their point directly, "
                     "sound like a person not a brand, no hashtags, no links, no promo language. "

@@ -585,6 +585,56 @@ class FacebookAPIClient:
             return resp.json()
 
     # ------------------------------------------------------------------
+    # Community management — comments on the page's own posts
+    # ------------------------------------------------------------------
+
+    async def list_published_posts(self, limit: int = 10) -> list[dict]:
+        """Fetch the page's most recent published posts.
+
+        ``GET /{page_id}/published_posts`` returning ``id``, ``message`` and
+        ``created_time`` per post. Requires ``pages_read_engagement``.
+        """
+        url = self._url(f"{self.page_id}/published_posts")
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
+            resp = await client.get(
+                url,
+                params=self._params({"fields": "id,message,created_time", "limit": str(limit)}),
+            )
+            self._raise_for_status(resp, url)
+            return (resp.json() or {}).get("data") or []
+
+    async def list_comments(self, post_id: str, limit: int = 50) -> list[dict]:
+        """List top-level comments on a page post.
+
+        ``GET /{post_id}/comments?filter=toplevel`` returning ``id``,
+        ``message``, ``from`` and ``created_time``. Nested replies (including
+        the page's own) are excluded by the toplevel filter. Requires
+        ``pages_read_engagement``.
+        """
+        post_id = _validate_id(post_id, "post_id")
+        url = self._url(f"{post_id}/comments")
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
+            resp = await client.get(
+                url,
+                params=self._params({"fields": "id,message,from,created_time", "filter": "toplevel", "limit": str(limit)}),
+            )
+            self._raise_for_status(resp, url)
+            return (resp.json() or {}).get("data") or []
+
+    async def hide_comment(self, comment_id: str, hide: bool = True) -> dict:
+        """Hide or unhide a comment on the page's own post.
+
+        ``POST /{comment_id}`` with ``is_hidden``. Requires
+        ``pages_manage_engagement``.
+        """
+        comment_id = _validate_id(comment_id, "comment_id")
+        url = self._url(comment_id)
+        async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
+            resp = await client.post(url, data=self._params({"is_hidden": "true" if hide else "false"}))
+            self._raise_for_status(resp, url)
+            return resp.json()
+
+    # ------------------------------------------------------------------
     # Page profile / metadata management
     # ------------------------------------------------------------------
 

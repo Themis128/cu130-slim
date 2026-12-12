@@ -292,7 +292,7 @@ async def test_fetch_instagram_comments_filters_and_maps(monkeypatch):
     }
 
     class FakeIG:
-        def __init__(self, access_token, ig_user_id):
+        def __init__(self, access_token, ig_user_id, use_business_login_api=False):
             assert access_token == "tok" and ig_user_id == "ig-user"
 
         async def list_recent_media(self, limit):
@@ -317,10 +317,10 @@ async def test_fetch_instagram_comments_filters_and_maps(monkeypatch):
 async def test_fetch_instagram_comments_failure_paths(monkeypatch):
     import app.services.instagram_api as ig_api
 
-    good = _account("good", "gooduser")
-    bad_decrypt = _account("bad-decrypt", "baduser")
-    bad_media = _account("bad-media", "mediauser")
-    bad_comments = _account("bad-comments", "commentuser")
+    good = _account("good", "cloudless.gr")
+    bad_decrypt = _account("bad-decrypt", "cloudless.gr")
+    bad_media = _account("bad-media", "cloudless.gr")
+    bad_comments = _account("bad-comments", "cloudless.gr")
     db = _FakeDB([_ExecResult(rows=[bad_decrypt, bad_media, bad_comments, good])])
     monkeypatch.setattr(
         car,
@@ -330,7 +330,7 @@ async def test_fetch_instagram_comments_failure_paths(monkeypatch):
     now = datetime.now(UTC).isoformat()
 
     class FakeIG:
-        def __init__(self, access_token, ig_user_id):
+        def __init__(self, access_token, ig_user_id, use_business_login_api=False):
             self.ig_user_id = ig_user_id
 
         async def list_recent_media(self, limit):
