@@ -50,6 +50,7 @@ class _Http:
         self.routes = routes or {}
         self.default = default or _resp(200, {"id": "1", "username": "u"})
         self.calls: list[str] = []
+        self.call_params: list[dict] = []
 
     async def __aenter__(self):
         return self
@@ -59,6 +60,7 @@ class _Http:
 
     async def get(self, url, **kw):
         self.calls.append(url)
+        self.call_params.append(kw.get("params") or {})
         for needle, resp in self.routes.items():
             if needle in url:
                 return resp
@@ -93,8 +95,17 @@ def test_token_kind_and_oauth_error():
     assert I._is_facebook_token("IGQtoken") is False
 
     assert I._is_oauth_expired_error(_resp(400, {"error": {"code": 190}}))
-    assert I._is_oauth_expired_error(_resp(400, {"error": {"type": "OAuthException"}}))
+    # Deprecated/invalid fields are OAuthExceptions too, but they are not
+    # credential expiry. Code 12 is Facebook's removed `username` field.
+    assert not I._is_oauth_expired_error(_resp(400, {"error": {"type": "OAuthException"}}))
+    assert not I._is_oauth_expired_error(_resp(400, {"error": {"code": 12, "type": "OAuthException"}}))
     assert not I._is_oauth_expired_error(_resp(400, {"error": {"code": 10}}))
+
+    assert I._uses_facebook_graph("anything", {"login_type": "unified_login"}) is True
+    assert I._uses_facebook_graph("anything", {"login_type": "fb_onboarding"}) is True
+    assert I._uses_facebook_graph("EAAanything", {"login_type": "business_login"}) is False
+    assert I._uses_facebook_graph("EAAanything", {}) is True
+    assert I._uses_facebook_graph("IGQanything", {}) is False
 
     class _Bad:
         def json(self):
@@ -145,7 +156,7 @@ async def test_refresh_validation_paths(monkeypatch):
     out = await I._refresh_instagram_tokens_async()
     assert out["tokens_invalid"] == 1 and acct.status == "expired"
 
-    # /me 200 with OAuthException body → still counts via _is_oauth_expired
+    # /me non-200 with OAuthException code 190 → counts as expired
     acct = _acct()
     _wire(monkeypatch, [acct], routes={"/me": _resp(400, {"error": {"code": 190}})})
     out = await I._refresh_instagram_tokens_async()
@@ -181,6 +192,7 @@ async def test_refresh_expiry_logic(monkeypatch):
     assert out["tokens_valid"] == 1 and out["tokens_refreshed"] == 0
     assert acct.meta_data["instagram_token_status"] == "valid"
     assert not any("refresh_access_token" in u for u in http.calls)
+    assert http.call_params[0].get("fields") == "id"  # never the deprecated username field
 
     # expiry ≤7 days → slack alert once + flag; >7 → flag cleared
     acct = _acct(token_expires_at=datetime.now(UTC) + timedelta(days=3), meta_data={})
@@ -203,6 +215,29 @@ async def test_refresh_expiry_logic(monkeypatch):
     _wire(monkeypatch, [acct], routes={"/debug_token": _resp(200, {"data": {"expires_at": int((datetime.now(UTC) + timedelta(days=30)).timestamp())}})})
     out = await I._refresh_instagram_tokens_async()
     assert out["tokens_valid"] == 1
+
+    # Deprecated-field OAuthException code 12 is a probe-shape problem, not
+    # token expiry: a never-expiring healthy FB token must not be marked
+    # reconnect_required (2026-12-12 Themistoklis false positive).
+    acct = _acct(
+        platform="facebook",
+        access_token_enc="enc:EAAfb",
+        meta_data={"reconnect_required": True, "instagram_token_error": "stale"},
+    )
+    _wire(
+        monkeypatch,
+        [acct],
+        routes={
+            "/me": _resp(400, {"error": {"code": 12, "type": "OAuthException"}}),
+            "/debug_token": _resp(200, {"data": {"expires_at": 0}}),
+        },
+    )
+    out = await I._refresh_instagram_tokens_async()
+    assert out["tokens_valid"] == 1 and out["tokens_invalid"] == 0
+    assert acct.status == "active"
+    assert acct.meta_data["token_never_expires"] is True
+    assert "reconnect_required" not in acct.meta_data
+    assert "instagram_token_error" not in acct.meta_data
 
     # debug_token expires_at=0 → never expires → valid
     acct = _acct(platform="facebook", access_token_enc="enc:EAAfb", meta_data={})
