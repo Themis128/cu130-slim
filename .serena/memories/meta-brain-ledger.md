@@ -5,10 +5,20 @@ Owned by the meta-brain tick (.devin/skills/meta-brain-ops). Schema per item:
 skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
-last_tick: 2026-12-12T12:33:34Z
-tick_note: midday watcher-of-watchers repair tick — report estate initially flagged SERENA parity drift and meta_brain_status false-STALE; both root-caused as canonical/deployed-copy drift and repaired inline, report estate now all-OK, meta-brain verdict ARMED. PR #3715 is merged/deployed, account_truth has zero drift, waiting watchers are fresh, and no new human gate appeared.
+last_tick: 2026-12-12T13:58:04Z
+tick_note: WSL/Docker recovery+update automation completed end-to-end — mounts.data healer, coverage audit, hidden docker shim, guarded upstream updater, PRs #3737/#3743 merged; residual intermittent fresh-exec timeouts are owned by the existing vsock autoheal ladder.
 
 
+
+## Tick delta 2026-12-12T13:58:04Z (interactive continuation lane)
+
+Verification/delegation evidence this tick:
+
+- Completed the user-directed web-research automation pass for WSL2/Docker Desktop recovery. The estate now has automated lanes for backend/vsock recovery, fsbridge rebinds, stale `mounts.data` restore entries, hidden interop execution, self-coverage audit/repair, and stable/prerelease-channel update maintenance. No destructive full recovery was triggered during validation.
+- Added `~/scripts/upstream_update_auto.py` and a 02:50 cron lane. It uses documented official update CLIs only, shares `/tmp/docker-backend-maintenance.lock` with the 03:20 Docker backend restart, skips fresh deploy locks and active GitHub Actions runner work, verifies engine health after Docker updates, and never forces a WSL shutdown itself. WSL prerelease updates are allowed only because this host is already ahead of stable on the 3.1.x lane; stable hosts never move to prerelease.
+- Automation coverage audit passes `ok` after restoring hidden `docker.exe`; required Windows recovery/watchdog tasks are Ready. mounts healer cron is live and no-op healthy. Current versions: WSL 3.1.0.0/kernel 6.18.64.2-1, Docker Desktop 4.102.0.247973, engine 29.10.1.
+- cu130-slim PR #3737 merged the mounts healer, fsbridge alert fix, and operational docs. PR #3743 merged the prerelease-lane documentation correction. home-ops divergence was rebased safely so its standing autocommit lane can push again; no force-push/reset was used.
+- Residual caution: after the 15:23 EET WSL VM restart, `wsl-vsock-autoheal` logged intermittent proxy-dead/fresh-exec timeout diagnoses at 15:40 and 15:50 while manual probes often succeeded. This is either startup/load noise or a remaining upstream recurrence class. The correct response is the existing bounded autoheal ladder, not manual `wsl --terminate`.
 
 ## Tick delta 2026-12-12T12:30Z (Windows schtasks lane)
 
@@ -74,6 +84,10 @@ Verification/delegation evidence this tick:
 - PR estate: #3672 BLOCKED visible-green (conveyor-owned), new #3678 + #3679 in the conveyor; pr-ci-fix-watch ARMED-A tracked 0.
 
 ## Items
+
+### wsl-docker-recovery-automation — state: done
+Closed 2026-12-12T13:58:04Z: web-researched recovery/update automation is installed and verified without destructive testing. Covers WSL/vsock recovery escalation, fsbridge rebind alerting, conservative `mounts.data` stale-entry healing, hidden interop shims, self-coverage audit, Docker Desktop stable updates, and WSL stable/prerelease-lane updates. Canonical cu130 docs/healer merged in PRs #3737/#3743. Residual intermittent fresh-exec timeouts remain watcher-owned; no human gate.
+last_reported: -
 
 ### memory-floor-heartbeat-false-stale — state: done
 ops-control-plane marked cron-memory-floor-watchdog-sh stale because the script
