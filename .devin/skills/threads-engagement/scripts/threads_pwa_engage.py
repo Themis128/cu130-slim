@@ -243,7 +243,9 @@ def cleanup_owned_window(w):
     time.sleep(2)
     others = [name for name, _c in windows_for_pid(pid)
               if "threads" not in name.lower()]
-    if not others:
+    # WM_CLOSE usually exits the dedicated process within the grace period;
+    # do not emit a taskkill failure for that already-exited success case.
+    if not others and pid_alive(pid):
         kill_pid_tree(pid)
 
 
