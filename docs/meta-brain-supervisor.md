@@ -5,7 +5,9 @@ in PR #3545 and hardened by the observability follow-up. It is a bounded
 supervisor over the funnel/publish/control-plane signals. The canonical
 cross-estate meta-brain is the out-of-stack `meta-brain-ops` cron lane in
 `.devin/skills/meta-brain-ops/`; it survives Docker/stack outages and owns
-cross-estate delegation. The Celery supervisor is subordinate to that lane and
+cross-estate delegation — including reporting orchestration and the
+datalake-source gate (`docs/ops/reporting-orchestration.md`). The Celery
+supervisor is subordinate to that lane and
 must never become a second unrestricted driver.
 
 **Agent-plane companions (2026-12-12).** The out-of-stack plane around the
@@ -27,6 +29,9 @@ The existing brains decide inside their own domains:
 - `funnel_brain` chooses funnel cohort actions.
 - `company_brain` remembers outcomes.
 - `ops-agent` handles incident first response.
+- `engineering_brain` (PR #3542) converts automation-exhausted incidents into
+  agent-ready GitHub issues — the delegation layer one level above first
+  response; `engineering-brain-sweep` runs every 30 min.
 
 Before the supervisor, nothing watched whether those loops were themselves
 starved. The Dec-11 incident class was a silent dependency failure: Docker/WSL

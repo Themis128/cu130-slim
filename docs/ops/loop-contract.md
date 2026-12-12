@@ -76,6 +76,9 @@ Each loop must answer: **Trigger** (when it fires) · **Code** (where it lives) 
 | Notification archive ingest | `*/5 :03` + webhook + hourly sync | `tasks/notify_archive.py`, `api/telegram.py channel_post`, `scripts/telegram_archive.py`, `tg_alert.py` send-write | `telegram_channel_messages` rows (tg + `slack:`/`ntfy:`/`email:`) | ✅ live |
 | Incident bridge | `*/5` | `tasks/telegram_incidents.py` | `ops_incidents` open rows (fingerprint dedup) | ✅ live |
 | Ops-agent RCA sweep | `*/5` | `tasks/ops_agent.py` + `services/ops_runbooks.py` | resolved/escalated incidents | ✅ live |
+| Notify→meta-brain delegation sweep | `*/30` WSL cron | `notify-brain-ops` `notify_ingest.py` → serena `meta-brain-ledger` `### notify-*` items → MetaBrainTick triage/delegation | staged ledger items; `notify_brain_status.py` outcome counts | ✅ live (PRs #3626, #3643) |
+| Phone/PWA engagement lanes (FB/IG/Threads/TikTok acts via Galaxy ADB + Windows PWA) | per-platform pass cadence | `engagement-ops` `engagement_act_recorder.py` + `*_engage_pass.sh`; status via `phone-engagement-lane-ops` `engagement_lane_status.py` | recorded act rows; lane-status dashboard | ✅ live (PRs #3621, #3638 — FB likes-only re-enabled) |
+| Inbox DM intent triage | `inbox-snapshot` 6h :15 | `tasks/inbox_snapshot.py` `run_inbox_snapshot` — unread-DM intent classify via detect_intent chain | `inbox_snapshots.meta.intent` rows + consolidated TG intel alert | 🟡 landing (PR #3628; ops: `inbox-triage-ops` `inbox_triage_report.py`) |
 
 ## 6. Data & Analytics
 
@@ -98,6 +101,11 @@ Each loop must answer: **Trigger** (when it fires) · **Code** (where it lives) 
 | omv mail stack | SMTP | postfix/dovecot | transactional mail | ✅ live |
 | Slack escalation backbone | every loop | slack notify | alert msgs | ✅ live (webhook→bot-token fallback) |
 | Viber bot | webhook | `viber` client | replies | ✅ live |
+| Comment autoreply sweep (LinkedIn/FB/IG own-post comments) | `COMMENT_AUTOREPLY_INTERVAL_MIN` (30m) | `tasks/comment_autoreply.py` + `services/comment_autoreply.py` | `analytics_events` `comment_autoreply` outcomes; `autoreply_tool.py status` | 🟡 landing (PR #3625; `COMMENT_AUTOREPLY_ENABLED` staged in prod env) |
+| Social community moderation (Meta comment classify/hide + gated reply seeds) | 2h RotatingPhaseSchedule | `services/social_community.py` + `tasks/social_community.py` | `engagement_actions` `pending_human_gate` rows | 🟡 landing (PR #3622/#3642) |
+
+One-reply-per-comment ownership contract shared by both lanes:
+`docs/comment-reply-automation-architecture.md` — do not regress.
 
 ## 8. Platform & Security
 

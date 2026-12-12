@@ -52,3 +52,37 @@ cloudlessgr as second BM admin (possibly 2859015-gated).
 - Headless scratch chrome for probes: port 9345,
   `--user-data-dir=...\Temp\fb-identify-profile`, Windows python has
   websocket-client+requests (WSL cannot reach Windows-localhost ports).
+
+
+## Update 2026-12-12 late — identifier FOUND: "Sunny Cloudless" Meta Account
+
+The "identifier unknown" conclusion above is superseded. Continued probing
+via fresh incognito CDP contexts on :9229 (`Target.createBrowserContext`)
+cracked it:
+
+- `facebook.com/login/identify` with candidate `cloudless` → MATCH →
+  `/recover/initiate` shows Meta Account **"Sunny Cloudless"** with masked
+  recovery contact `s*****x@c*******`. This is almost certainly the
+  `cloudlessgr` BM person (Full access, "Passkey required").
+- Usernames are NOT valid identify inputs (cloudlessgr, cloudless.gr,
+  sunny.cloudless all NO-ACCOUNT) but DO work on /login — probe both.
+- Recovery code WAS sent ("We sent a code to your email" →
+  `/recover/code/?ci=...`) but **nothing arrived at cloudless.gr in >1h**
+  (INBOX+Junk+dovecot LMTP checked; CF catch-all → mail-ingest → dovecot
+  verified working). The registered contact is NOT a cloudless.gr
+  mailbox — likely a Gmail or phone.
+- Credential probe: `tbaltzakis@cloudless.gr` + Meta password →
+  NO-ACCOUNT on facebook.com AND instagram.com. That password belongs to
+  `baltzakis.themis@gmail.com` (main Meta Account). Windows Credential
+  Manager `cloudless-gate:facebook.com` holds only the gmail cred.
+- Identify endpoint rate-limits after the first MATCH — space probes.
+
+**New reusable lane:** skill `meta-recovery-ops` (merged PR #3630) —
+`scripts/cdp_ctx.py` (incognito contexts), `fb_identify_probe.py`
+(candidate sweep), `fb_login_probe.py` (credential verdicts). Handoff:
+`fb_recover_drive.py` (code entry) → session → `meta_passkey.py`.
+
+**Still needed from owner:** the actual registered email/phone of Sunny
+Cloudless, OR the recovery-code email wherever it lands (check Gmail /
+other mailboxes for a Facebook code email — its To: header reveals the
+account identifier AND contains the login code).

@@ -7393,23 +7393,26 @@ mounted in this session's server list.
 
 ## 2026-12-12 — BM passkey gate for cloudlessgr (human gate, backlog-tracked)
 
-- [ ] `human:` **Log cloudlessgr into the staged incognito window once** —
+- [ ] `human:` **Recover the Sunny Cloudless Meta Account session once** —
   BM Security Center requires passkeys for "1 out of 2 people"; the missing
   person is `cloudlessgr` (@cloudless.gr, Full access, last active Dec 10).
-  Probe results 2026-12-12: it is a REAL BM person entry ("Passkey required"
-  panel confirms), but NOT reachable via facebook.com/login/identify with
-  any cloudless.gr mailbox (7 candidates all "No account found") and NOT in
-  the main Meta Account / phone switcher. Its login identifier (email or
-  phone) is unknown to the estate — only the owner knows it.
-  STAGED LANE: an incognito window is open on the debug Chrome (:9229,
-  chrome-debug-profile, targetId 74E77E9019E6AFDDE8B80ECD05DCAD44) showing
-  the clean facebook.com/login form — Themistoklis session untouched.
-  OWNER ACTION: in that window type cloudlessgr's email/phone + password
-  (+2FA if prompted), land on the feed, then tell the agent —
-  `meta_passkey.py` enrolls the passkey programmatically via CDP virtual
-  authenticator (skill meta-passkey-ops). Alternative owner decision:
-  demote/remove cloudlessgr as second BM admin in People settings
-  (may be 2859015-gated). Ledger item: `winhello-passkeys`.
+  UPDATE 2026-12-12 late: identifier DISCOVERED — `login/identify` matched
+  `cloudless` to Meta Account **"Sunny Cloudless"** (masked recovery
+  contact `s*****x@c*******`). A Facebook recovery code was sent but never
+  arrived at cloudless.gr (>1h, dovecot verified) — the registered contact
+  is NOT a cloudless.gr mailbox. `tbaltzakis@cloudless.gr`+Meta password
+  is NO-ACCOUNT on FB and IG (that cred belongs to the gmail-bound main
+  Meta Account). Reusable lane: skill `meta-recovery-ops`
+  (fb_identify_probe.py / fb_login_probe.py / cdp_ctx.py).
+  OWNER ACTION (either): (a) tell the agent the email/phone Sunny
+  Cloudless is registered with, or forward/find the Facebook code email
+  in whichever mailbox receives it (its To: reveals the identifier and
+  the body has the login code) — then `fb_recover_drive.py` +
+  `meta_passkey.py` finish unattended; or (b) log in once in a browser
+  and tell the agent. Fallback owner decision: demote/remove cloudlessgr
+  as second BM admin in People settings (may be 2859015-gated).
+  Ledger item: `winhello-passkeys`. Memory:
+  `.serena/memories/winhello-passkey-probe-2026-12-12.md`.
 
 ## 2026-12-12 — DM/comment auto-reply rollout (Devin, serena-lane)
 

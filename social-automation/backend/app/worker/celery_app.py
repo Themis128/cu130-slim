@@ -1,3 +1,4 @@
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -115,6 +116,7 @@ celery_app = Celery(
         "app.worker.tasks.linkedin_engagement",
         "app.worker.tasks.linkedin_conversion_ensure",
         "app.worker.tasks.linkedin_community",
+        "app.worker.tasks.comment_autoreply",
         "app.worker.tasks.linkedin_offline_conversions",
         "app.worker.tasks.linkedin_ads_guard",
         "app.worker.tasks.notebook_reports",
@@ -468,6 +470,7 @@ celery_app.conf.update(
         "app.worker.tasks.linkedin_engagement.engage_linkedin_watchlist": {"queue": "default"},
         "app.worker.tasks.linkedin_conversion_ensure.ensure_linkedin_conversion_rules": {"queue": "default"},
         "app.worker.tasks.linkedin_community.moderate_linkedin_community": {"queue": "default"},
+        "app.worker.tasks.comment_autoreply.comment_autoreply_sweep": {"queue": "default"},
         "app.worker.tasks.linkedin_offline_conversions.sync_linkedin_offline_conversions": {"queue": "default"},
         "app.worker.tasks.linkedin_ads_guard.guard_linkedin_ads": {"queue": "default"},
         "app.worker.tasks.tiktok_inbox_reconcile.reconcile_tiktok_inbox": {"queue": "default"},
@@ -709,6 +712,14 @@ celery_app.conf.update(
                 salt="linkedin-community-moderation",
                 app=celery_app,
             ),
+        },
+        # comment-autoreply: full-auto inbound comment replies on our own posts
+        # (owner directive 2026-12-12). Master kill switch COMMENT_AUTOREPLY_ENABLED
+        # (default false) — the task itself no-ops cleanly when disabled.
+        "comment-autoreply-sweep": {
+            "task": "app.worker.tasks.comment_autoreply.comment_autoreply_sweep",
+            "schedule": int(os.getenv("COMMENT_AUTOREPLY_INTERVAL_MIN", "30")) * 60.0,
+            "options": {"queue": "default"},
         },
         # Daily: closed-loop conversions — EspoCRM Converted leads that
         # came from LinkedIn → lead_won Conversions API events w/ value.

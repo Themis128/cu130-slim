@@ -148,6 +148,9 @@ worker/tasks/      publishing, *_messenger pollers, session checks/refreshes,
                    telegram_incidents (archive → _classify → ops_incidents),
                    ops_agent (open-incident sweep → LLM RCA → rerun/escalate),
                    skool_watch (VEC Skool scrape → LinkedIn drafts),
+                   comment_autoreply (full-auto replies to inbound comments on
+                   own posts — docs/comment-reply-automation-architecture.md),
+                   social_community (Meta comment moderation + gated reply seeds),
                    notebook_reports (papermill report runner)
 notebooks/         report templates (reports/) executed by the worker via
                    papermill; rendered artifacts land in output/ (same dir
@@ -211,6 +214,13 @@ Instagram DMs, and WhatsApp. Implementation notes (added 2026-09):
   the inbox aggregates one thread per peer from it. History starts at
   migration time (no backfill possible).
 - Frontend type: `UnifiedConversation` in `frontend/src/services/api.ts`.
+- **Snapshot + intent triage** — the `inbox-snapshot` beat (6h :15,
+  `services/inbox_snapshot.capture()`) persists unread previews to
+  `inbox_snapshots`, classifies each thread via the shared `detect_intent()`
+  chain (verdict in `meta.intent`, dedup on `last_activity_at`), and sends
+  one consolidated Telegram `#intel` alert per batch for new
+  business/question threads. Ops: `inbox-triage-ops` skill +
+  `inbox_triage_report.py`.
 
 ## Analytics read pattern — snapshot-first
 
@@ -322,7 +332,7 @@ dedupe, New/Assigned → In Process, Slack on hits).
 
 ## Beat schedule highlights
 
-publish queue 30s · scheduled posts 60s · analytics sync 30min · token refresh hourly :15/:45 · personal messenger 2min · threads/IG DMs 3min · twitter/tiktok DMs 5min · linkedin DMs 6h · IG session check 6h :30 · LinkedIn session check 12h :45 · WhatsApp verify 30min · DMR health 5min · datalake export 6h :10 · account-status reconcile 6h · NC surfaces sync 3h :25 · session heal hourly :20 · promo scan 08:00 · email drip 08:20 · monetization report 08:30 · lead research 08:40 · CRM lifecycle 08:50 · CRM engagement 30min · CRM hygiene Mon 07:30 · company-brain journal 23:45 · central brain daily 06:30 · meta-brain supervisor every 30min :07/:37 · strategy brief (notebook) daily 10:30 EEST · ops health (notebook) daily 10:45 EEST · LinkedIn ads report daily · LinkedIn invites daily · Telegram agent daily 11:00
+publish queue 30s · scheduled posts 60s · analytics sync 30min · token refresh hourly :15/:45 · personal messenger 2min · threads/IG DMs 3min · twitter/tiktok DMs 5min · linkedin DMs 6h · IG session check 6h :30 · LinkedIn session check 12h :45 · WhatsApp verify 30min · DMR health 5min · datalake export 6h :10 · account-status reconcile 6h · NC surfaces sync 3h :25 · session heal hourly :20 · promo scan 08:00 · email drip 08:20 · monetization report 08:30 · lead research 08:40 · CRM lifecycle 08:50 · CRM engagement 30min · CRM hygiene Mon 07:30 · company-brain journal 23:45 · central brain daily 06:30 · meta-brain supervisor every 30min :07/:37 · engineering-brain delegation 30min · engagement dispatch */10m · strategy brief (notebook) daily 10:30 EEST · ops health (notebook) daily 10:45 EEST · LinkedIn ads report daily · LinkedIn invites daily · Telegram agent daily 11:00
 
 ## Account-status reconciliation (`account_status_reconcile.reconcile_account_status`)
 
@@ -458,3 +468,8 @@ Other agent MCP servers in `.devin/mcp_config.json`: `metabase` (CognitionAI met
 Operable runbooks with scripts: `n8n-cloudless` (incl. MCP server), `content-strategy`, `publish-ops`, `session-ops`, `session-ops`, `social-profile-update`, `browser-ops`, `tiktok-console-ops`, `messenger-ops`, `instagram-ops`, `instagram-ops`, `social-accounts-manager`, `socialauto-{accounts,brand,profile}`, `social-accounts-manager`, `meta-{oauth-setup,app-review}`, `developer-apps-ops`, `whatsapp-{platform,phone-verify}`, `browser-ops`, `session-ops`, `playwright-ops`, `docker-model-runner`, `omv-ha-mail`, `cloudflare-ops`, `cloudflare-ops` (incl. `cloudflare` MCP server — token/service-token management via `scripts/cf_tokens.py`), `content-strategy`, `social-media-tools-research`, `emoji-generator`, `cloudless-carousel-pipeline`, `social-stack-ops`, `metabase-ops`, `deepwiki-docs`, `devin-cli`, `meta-graph-ops`, `media-dedup`, `linkedin-graph-ops`, `viber-ops`, `instagram-graph-ops`, `tiktok-api-ops`, `x-api-ops`, `bluesky-ops`, `slack-ops`, `monetization-ops`, `polar-ops` (incl. `polar` MCP server — live Polar products/orders/subscriptions), `telegram-channel-ops` (channel admin via bot tools + Telethon user session).
 
 Host-level (Windows, `%APPDATA%\devin\skills\`, not repo-mirrored): `phone-profile-ops` (`call_audit.py` 3-lane surface drift audit + `profile_ops.py` uiautomator2 bio setters + PIN unlock), `whatsapp-business-ops` (business_profile get/set), `meta-oauth-drive` (TOTP-unattended Meta OAuth + BM verification wizard playbook). Architecture: `docs/call-surfaces-automation.md`.
+
+## Architecture docs index (2026-12-12 additions)
+
+- [`docs/engagement-lane-architecture.md`](engagement-lane-architecture.md) — two-plane engagement model (engine vs phone/PWA lanes), act recorder, wrapper contract, per-platform posture (LinkedIn engine, X publish-only, FB likes-only), repost gating + serena review lane, operational traps.
+- [`docs/pr-automation-architecture.md`](pr-automation-architecture.md) — pr-watch/pr-sweep/pr-heal estate, loose-mode treadmill research (self-inflicted CI amplification, fixed in PR #3645), zombie runner reaper, merge-queue deferral rationale, multi-lane collision traps.

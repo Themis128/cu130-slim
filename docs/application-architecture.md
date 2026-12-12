@@ -621,6 +621,9 @@ app/services/
 │   │                           freshness, lane stalls, watcher failures,
 │   │                           queue drain + account health → bounded
 │   │                           idempotent requeue or Telegram ops escalation
+│   ├── engineering_brain.py  — delegation layer: automation-exhausted
+│   │                           ops_incidents → deduped agent-ready GitHub
+│   │                           issues; reconciles on incident resolution
 │   ├── cf_analytics.py       — Cloudflare analytics client
 │   ├── web_analytics.py      — Web analytics aggregation
 │   ├── support_report.py     — Support report builder
@@ -688,7 +691,7 @@ app/mcp/server.py
 (Bot Builder lives in the REST API + `/messenger` UI, not in MCP tools.)
 ```
 
-### Celery Tasks (120 task modules, 124 beat schedules)
+### Celery Tasks (144 task modules, 151 beat schedules)
 
 ```
 app/worker/tasks/
@@ -748,6 +751,15 @@ app/worker/tasks/
 ├── dodo_live_check.py      — check_dodo_live (billing live-check)
 ├── whatsapp_verify.py      — check_whatsapp_verification
 ├── tiktok_inbox_reconcile.py — reconcile_tiktok_inbox
+├── inbox_snapshot.py       — run_inbox_snapshot (6h :15): unread-DM
+│                             snapshot → inbox_snapshots rows + intent
+│                             triage via the shared detect_intent chain
+│                             (DMR → CF Workers AI → keywords); verdict
+│                             lands in meta.intent, dedup on
+│                             last_activity_at → one consolidated
+│                             Telegram intel alert per batch for new
+│                             business/question threads; latest_summary
+│                             feeds the lead-pulse report
 ├── nextcloud.py            — export_media_to_nextcloud (WebDAV PUT → omv)
 ├── nextcloud_sync.py       — sync_nextcloud_surfaces: posts→Deck board +
 │                             follower_snapshots→Tables (3h)
@@ -762,6 +774,11 @@ app/worker/tasks/
 │                             themselves are starved; auto action limited to
 │                             idempotent funnel monitor requeues, everything
 │                             human-shaped escalates to ops
+├── engineering_brain.py    — engineering_brain_sweep: 30min delegation
+│                             layer — turns ops_incidents the automation
+│                             lanes cannot heal into agent-ready GitHub
+│                             issues (dedup by incident signature), and
+│                             reconciles issues whose incidents resolved
 ├── lead_emails.py          — send_playbook_email (lead-magnet drip)
 ├── crm_hygiene.py          — run_crm_hygiene: weekly dedupe/quarantine —
 │                             duplicate losers marked Dead + audit note on the
@@ -869,6 +886,17 @@ Beat Schedule:
 │ process-recurring-posts  │ recurring.process_recurring    │ 300s     │
 │ export-datalake          │ datalake_export.export_datalake │ 6h :10   │
 │ swetrix-sync            │ swetrix_sync.sync_swetrix    │ 6h :08   │
+│ devapps-sync             │ devapps_sync.sync_devapps       │ 6h :05   │
+│                          │  (dev-app health/insights/      │          │
+│                          │   quota → lake before export)   │          │
+│ datalake-insights-sweep  │ datalake_insights.              │ 6h :20   │
+│                          │  datalake_insights_sweep        │          │
+│ devapp-channel-actions   │ devapp_channel_actions.         │ 6h :30   │
+│                          │  run_channel_actions            │          │
+│ sync-nextcloud-docs      │ nextcloud_docs.                 │ 6h :45   │
+│                          │  sync_nextcloud_docs_task       │          │
+│                          │  (merged docs → Nextcloud       │          │
+│                          │   SocialAuto/docs/repo/)        │          │
 │ daily-strategy-report    │ notebook_reports.               │ daily    │
 │                          │  run_notebook_report            │ 10:30    │
 │                          │  (papermill → email; falls back │ EEST     │
@@ -908,7 +936,13 @@ Beat Schedule:
 │  score                   │  score_linkedin_posts           │          │
 │ engagement-ingest-li-    │ engagement_ingest_li.           │ hourly   │
 │  feed                    │  ingest_linkedin_feed            │ :20      │
+│ engagement-dispatch      │ engagement.dispatch_engagements │ */10m    │
+│                          │  (score→draft→serena review→    │          │
+│                          │   dispatch via platform actors) │          │
 │ reconcile-tiktok-inbox   │ tiktok_inbox_reconcile          │ 6h :20   │
+│ inbox-snapshot           │ inbox_snapshot.run_inbox_      │ 6h :15   │
+│                          │  snapshot (unread-DM intent     │          │
+│                          │   triage → TG intel alert)      │          │
 │ poll-personal-messenger  │ personal_messenger.poll         │ 120s     │
 │                         │  (bot: memory+RAG+intent+cooldown)│          │
 │ poll-instagram-messenger │ instagram_messenger.poll       │ 180s     │
@@ -928,6 +962,10 @@ Beat Schedule:
 │                          │   ownership — see               │          │
 │                          │   .devin/skills/                │          │
 │                          │   comment-autoreply-ops)        │          │
+│ fleet-brain-orchestrate  │ fleet_brain.run_fleet_brain_    │ */15m    │
+│                          │  orchestrate                    │          │
+│ meta-ops-orchestrator    │ meta_ops_orchestrator.          │ */15m    │
+│                          │  drain_meta_ops_inbox           │          │
 │ ops-agent-sweep          │ ops_agent.ops_agent_sweep       │ */5      │
 │ telegram-incidents-ingest│ telegram_incidents.ingest       │ */5      │
 │ notify-archive-ingest    │ notify_archive.ingest           │ */5 :03  │
@@ -971,6 +1009,11 @@ Beat Schedule:
 │ meta-brain-sweep         │ meta_brain.run_meta_brain       │ 30min    │
 │                          │  (supervisor: projection/lanes/ │ :07/:37  │
 │                          │   watchers/publish pipeline)    │          │
+│ engineering-brain-sweep  │ engineering_brain.              │ 30min    │
+│                          │  engineering_brain_sweep        │          │
+│                          │  (delegation: automation-       │          │
+│                          │   exhausted incidents → GitHub  │          │
+│                          │   issues; resolved → reconcile) │          │
 │ company-brain-journal    │ company_brain.write_company_    │ daily    │
 │                          │  brain_journal                  │ 23:45    │
 │ daily-promo-scan         │ promo_scan.run_promo_scan       │ daily    │
@@ -1350,7 +1393,28 @@ artifact. The cross-estate out-of-stack meta-brain remains the
 `meta-brain-ops` cron lane — this Celery worker is the in-stack subordinate
 supervisor. See `docs/meta-brain-supervisor.md`.
 
-**Growth initiatives & ad-campaign analytics** — off-platform growth
+**Engineering-brain — the delegation layer** — `engineering-brain-sweep`
+(30min, `ENG_BRAIN_INTERVAL_MINUTES`) closes the loop the ops-agent cannot:
+when an `ops_incidents` row has been through the automation/heal lanes
+without resolution, `services/engineering_brain.py` drafts an agent-ready
+GitHub issue (repro context, owning lane, evidence links) deduped by
+incident signature, and reconciles — closes or comments — on issues whose
+underlying incidents resolved. Read-only against the stack; the issue is
+the handoff point where a delegated Devin/subagent session picks up the
+fix. Together the brain stack is: `central-brain` decides *what to post*,
+`meta-brain` watches *whether the loops are starved*, `engineering-brain`
+converts *what automation cannot fix* into assignable engineering work.
+
+**Engagement serena-review lane** — inside `engagement-dispatch`, gated
+actions (`pending_human_gate`) get a DMR verdict pass before expiring:
+comments are preflighted against the stored draft, reposts are judged on an
+amplification rubric (`ENGAGE_SERENA_REVIEW`, `ENGAGE_SERENA_REPOST_REVIEW`;
+approve floor `ENGAGE_SERENA_REPOST_APPROVE_MIN_SCORE`, default 7). APPROVE
+promotes the row to `pending` with `approved_via=serena_review` and the same
+sweep dispatches it; REJECT parks it `skipped` with the reason; ESCALATE and
+DMR errors leave it gated for the human lane. Previously every gated repost
+expired at 48h untouched — the review lane is what makes the repost pipe
+live. — off-platform growth
 pushes (e.g. LinkedIn's monthly Page invitation credits) are recorded as
 `analytics_events` rows (`post_id=NULL` → exported to the datalake as
 account-events). `GET /analytics/initiatives` rolls up sent/accepted/
@@ -2607,3 +2671,26 @@ Two repo checkouts exist on OFFICE and they serve different masters:
 See `docs/infrastructure-automation-mcp.md` — the audited operations surface
 (inventory-driven docker/host/k8s tools) that agents should prefer over
 improvised SSH lanes.
+
+## Inbound comment-reply automation (2026-12-12)
+
+Owner directive: inbound comments on our own posts/newsletter/media get answered
+full-auto, with guardrails. Three cooperating lanes share one ownership/dedup
+contract (exactly one public reply per comment, ever):
+
+- `comment_autoreply_sweep` — full-auto lane: poll comments on recent own posts
+  (LinkedIn Company Page incl. newsletter comments, Facebook Page, Instagram) →
+  classify (spam/abuse/escalate/pricing/question/praise/lead) → DMR draft
+  grounded in post text → quality+groundedness+style triple gate → post via
+  official API, human-paced. Escalate bucket (legal/refund/fraud) pages the
+  owner on P2 Telegram instead of replying. Kill switch
+  `COMMENT_AUTOREPLY_ENABLED` + caps env-driven.
+- `social_community` / `linkedin_community` — gated moderation lanes: spam-hide
+  (alert-only by default) + seed `pending_human_gate` reply actions that the
+  full-auto lane respects as ownership markers.
+- DM auto-reply — private-message surface, separate from public comments.
+
+The webhook instant-reply lane (`comment_reply.py`) is CLOSED (superseded) —
+do not resurrect without dedup design. Full architecture, guardrail contract,
+platform coverage, and evidence commands: `docs/comment-reply-automation-architecture.md`;
+ops runbook: `.devin/skills/comment-autoreply-ops/SKILL.md`.

@@ -62,6 +62,10 @@ async def _already_seen(db, team_id, comment_urn: str) -> bool:
 async def _seed_reply(db, team_id, comment: dict, bucket: str) -> None:
     """Queue a human-gated org reply draft for a buying-signal comment.
 
+    Defers to the comment-autoreply lane when COMMENT_AUTOREPLY_ENABLED —
+    that lane owns inbound replies in full-auto mode (owner directive
+    2026-12-12) and seeds nothing here, so no double public replies.
+
     Creates the EngagementCandidate the draft loop joins on (post_text =
     the commenter's own words — that is the grounding source) plus a
     ``pending_human_gate`` comment action carrying ``reply_to_comment`` /
@@ -69,6 +73,11 @@ async def _seed_reply(db, team_id, comment: dict, bucket: str) -> None:
     (reply-aware prompt), a human approves it, and ``_api_comment`` posts
     it as the org page via ``parentComment``.
     """
+    from app.services.comment_autoreply import autoreply_enabled
+
+    if autoreply_enabled():
+        return
+
     from app.models.engagement import EngagementAction, EngagementCandidate
 
     post_urn, curn = comment.get("post_urn"), comment["comment_urn"]

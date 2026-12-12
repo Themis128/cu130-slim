@@ -726,3 +726,12 @@ async def test_offline_conv_nonlinkedin_desc_and_amount_arcs(monkeypatch):
 def test_offline_conv_task_wrapper(monkeypatch):
     monkeypatch.setattr(OC, "run_async", lambda c: (c.close(), {"ok": 1})[1])
     assert OC.sync_linkedin_offline_conversions() == {"ok": 1}
+
+
+@pytest.mark.asyncio
+async def test_seed_reply_defers_when_comment_autoreply_enabled(monkeypatch):
+    """Full-auto mode owns inbound comment replies; the legacy human-gate
+    seeder must return before touching the DB (double-reply prevention)."""
+    monkeypatch.setenv("COMMENT_AUTOREPLY_ENABLED", "true")
+    db = object()  # would explode if the function continued into ORM use
+    await LT._seed_reply(db, "team", {"comment_urn": "urn", "post_urn": "post"}, "buying-signal")
