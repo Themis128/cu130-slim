@@ -1086,3 +1086,32 @@ last_reported: -
 - PR #3741 merged: restart liveness now uses `GetExitCodeProcess`; taskkill stderr/stdout is captured for diagnosis. Live ctypes probe verified current PID alive and an exited `cmd.exe` PID dead even while a handle remained open.
 - PR #3744 merged: cleanup no longer force-kills an already-exited owned process, preventing expected `taskkill-failed rc=128 process not found` noise.
 - Final deployed Windows copy matches origin/master sha256 `4dda13e1b3720e1017d00174d2eff269e99fa3fcd8c101beca460597b4fdff48`; post-deploy dry pass succeeded in 17s (`cloudless.gr` identity, dry like+follow) with no new taskkill error.
+### notify-ntfy-ops-cloudless-worker-health-social-worker-p-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: social-stack-ops
+ntfy open cluster: [ops] cloudless worker-health: social-worker-publishing crash signatures in recent logs: [ (x1)
+topics=cloudless-alerts prio=4 window 12-12 15:30..12-12 15:30 sample: worker-health: social-worker-publishing crash signatures in recent logs:
+  [2026-12-12 15:24:24,453: ERROR/MainProcess] consumer: Cannot connect to redis://:**@
+first_seen: 2026-12-12T14:01:02Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-instagram-browser-session-nee-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless *Instagram browser session needs a manual login* • Open the noVNC viewer a (x1)
+topics=cloudless-alerts prio=3 window 12-12 15:30..12-12 15:30 sample: *Instagram browser session needs a manual login*
+• Open the noVNC viewer and log in: http://localhost:6080/novnc/vnc.html
+• Platform: `instagram` — the bridge w
+first_seen: 2026-12-12T14:01:02Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-ops-agent-ops-weekly-report-f-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless [ops-agent/ops] Weekly Report for baltzakisthemis⁠.com: December 5th, <n>  (x1)
+topics=cloudless-alerts prio=3 window 12-12 15:54..12-12 15:54 sample: [ops-agent/ops] Weekly Report for baltzakisthemis⁠.com: December 5th, 2026 - December 12th, 2026
+Sentry Weekly Report for baltzakisthemis⁠.com December 5th, 202
+first_seen: 2026-12-12T14:01:02Z
+last_reported: -
+
+
+## Harvest 2026-12-12T15:30Z — DevOptimizer selftest hang FIXED
+
+- DevOptimizer --selftest hang: root cause was NOT tasks/UAC — `Host.CreateDefaultBuilder()` in App.xaml.cs probes the caller's cwd while setting content root, and a WSL-interop launch carries a Linux/UNC/9p cwd context where that probe wedged before host construction. Fixed in devoptimizer commit 8e48a3f: bare HostBuilder with deterministic UseContentRoot(AppContext.BaseDirectory), truly headless selftest (no window.Show), bounded phases (10s registry/15s checks/30s hard watchdog). Verified rc0 SELFTEST PASS in ~2s from the original failing WSL lane; 107/107 filtered tests pass. Deployed live to D:\DevOptimizer. Latent launch-context bug class journaled: any WPF/dotnet generic-host app launched from WSL interop can wedge on cwd probing.
