@@ -233,14 +233,18 @@ def test_sweep_exhausted_alerts_once(monkeypatch):
 
     assert out["healed"] == 0
     assert out["exhausted"] == [str(pid)]
-    assert post.meta_data["media_heal_alerted"] is True
+    assert post.status is PostStatus.ARCHIVED
+    assert post.meta_data["media_heal_terminal_reason"] == "rewrite-unusable"
+    assert post.meta_data["media_heal_auto_archived_at"]
     publish.assert_not_called()
     alert.assert_called_once()
 
-    # Second run: already alerted -> no duplicate Slack alert.
+    # A manually requeued terminal row must not produce a duplicate audit alert.
+    post.status = PostStatus.FAILED
     db._q = [_Result([pid]), _Result([post]), _Result([tgt])]
     out2 = M.run_media_heal_sweep()
     assert out2["exhausted"] == []
+    assert post.status is PostStatus.ARCHIVED
     assert alert.call_count == 1
 
 
@@ -477,7 +481,7 @@ def test_sweep_empty_queue(monkeypatch):
     db = _DB([_Result([])])
     _wire(monkeypatch, db)
     out = M.run_media_heal_sweep()
-    assert out == {"healed": 0, "queued": [], "exhausted": []}
+    assert out == {"healed": 0, "queued": [], "exhausted": [], "auto_archived": []}
 
 
 def test_sweep_run_async_failure(monkeypatch):
@@ -628,8 +632,8 @@ def test_sweep_exhausted_rewrite_grants_one_more_heal(monkeypatch):
 
 
 def test_sweep_exhausted_rewrite_done_is_terminal(monkeypatch):
-    """rewrite_done already set + attempts still exhausted -> alert, no
-    second rewrite, no heal."""
+    """rewrite_done already set + attempts still exhausted -> terminal
+    archive + one audit alert, no second rewrite, no heal."""
     pid = uuid.uuid4()
     post = _post(
         pid=pid,
@@ -649,14 +653,17 @@ def test_sweep_exhausted_rewrite_done_is_terminal(monkeypatch):
     out = M.run_media_heal_sweep()
 
     assert out["exhausted"] == [str(pid)]
+    assert post.status is PostStatus.ARCHIVED
+    assert post.meta_data["media_heal_terminal_reason"] == "rewrite-spent-media-exhausted"
+    assert post.meta_data["media_heal_auto_archived_at"]
     rewrite.assert_not_called()
     publish.assert_not_called()
     alert.assert_called_once()
 
 
-def test_sweep_exhausted_rewrite_echo_alerts(monkeypatch):
+def test_sweep_exhausted_rewrite_echo_auto_archives(monkeypatch):
     """Rewrite returns the original text (guard) -> treated as unavailable,
-    post alerts instead of looping."""
+    and the unpublished post is terminally archived instead of looping."""
     pid = uuid.uuid4()
     post = _post(pid=pid, meta={"media_heal_attempts": M._MAX_HEAL_ATTEMPTS})
     tgt = _target(pid)
@@ -668,7 +675,9 @@ def test_sweep_exhausted_rewrite_echo_alerts(monkeypatch):
     out = M.run_media_heal_sweep()
 
     assert out["exhausted"] == [str(pid)]
-    assert post.meta_data["media_heal_alerted"] is True
+    assert post.status is PostStatus.ARCHIVED
+    assert post.meta_data["media_heal_terminal_reason"] == "rewrite-unusable"
+    assert post.meta_data["media_heal_auto_archived_at"]
     assert post.meta_data["media_heal_rewrite_failed"] is True
     assert "media_heal_rewrite_done" not in post.meta_data
     alert.assert_called_once()
@@ -735,7 +744,7 @@ def test_sweep_exhausted_rewrite_defer_does_not_burn_attempt(monkeypatch):
 
 def test_sweep_exhausted_rewrite_defer_cap_terminates(monkeypatch):
     """After _MAX_REWRITE_DEFERS infra defers the post fails closed:
-    rewrite_failed + one alert, no infinite defer loop."""
+    rewrite_failed + terminal archive + one audit alert, no infinite defer loop."""
     pid = uuid.uuid4()
     post = _post(
         pid=pid,
@@ -753,8 +762,10 @@ def test_sweep_exhausted_rewrite_defer_cap_terminates(monkeypatch):
     out = M.run_media_heal_sweep()
 
     assert out["exhausted"] == [str(pid)]
+    assert post.status is PostStatus.ARCHIVED
     assert post.meta_data["media_heal_rewrite_failed"] is True
-    assert post.meta_data["media_heal_alerted"] is True
+    assert post.meta_data["media_heal_terminal_reason"] == "rewrite-backend-exhausted"
+    assert post.meta_data["media_heal_auto_archived_at"]
     alert.assert_called_once()
 
 
@@ -778,6 +789,17 @@ def test_rewrite_copy_success(monkeypatch):
     monkeypatch.setattr(dmr, "call_dmr_chat", AsyncMock(return_value={"text": new}))
     post = _post(content="Original post copy that is long enough to pass the minimum length guard.")
     assert _drive(M._rewrite_copy_for_media(post)) == new.strip()
+
+
+def test_rewrite_copy_unverified_numeric_claim_rejected(monkeypatch):
+    """The bounded rewrite may genericize copy, but it must not invent the
+    numeric proof the fabrication gate exists to block."""
+    import app.services.dmr as dmr
+
+    new = "Cloud infrastructure that reduces cost by 40% for growing teams. " * 2
+    monkeypatch.setattr(dmr, "call_dmr_chat", AsyncMock(return_value={"text": new}))
+    post = _post(content="Original post copy that is long enough to pass the minimum length guard.")
+    assert _drive(M._rewrite_copy_for_media(post)) is None
 
 
 def test_rewrite_copy_dmr_failure_defers(monkeypatch):
@@ -854,8 +876,8 @@ def test_rewrite_copy_label_prefix_stripped(monkeypatch):
 # ── residual branch arcs ───────────────────────────────────────────────
 
 
-def test_sweep_rewrite_exception_still_alerts(monkeypatch):
-    """_rewrite_copy_for_media raising → treated like no rewrite → alert."""
+def test_sweep_rewrite_exception_auto_archives(monkeypatch):
+    """_rewrite_copy_for_media raising → treated like no rewrite → terminal archive."""
     pid = uuid.uuid4()
     post = _post(pid=pid, meta={"media_heal_attempts": M._MAX_HEAL_ATTEMPTS})
     tgt = _target(pid)
@@ -865,7 +887,9 @@ def test_sweep_rewrite_exception_still_alerts(monkeypatch):
     _wire(monkeypatch, db, alert=alert)
     out = M.run_media_heal_sweep()
     assert out["exhausted"] == [str(pid)]
-    assert post.meta_data["media_heal_alerted"] is True
+    assert post.status is PostStatus.ARCHIVED
+    assert post.meta_data["media_heal_terminal_reason"] == "rewrite-unusable"
+    assert post.meta_data["media_heal_auto_archived_at"]
     alert.assert_called_once()
 
 
@@ -944,9 +968,9 @@ def test_sweep_single_image_post_passes_guard_to_attempts(monkeypatch):
     publish.assert_not_called()
 
 
-def test_sweep_rewrite_defer_cap_already_alerted(monkeypatch):
-    """Defer-cap termination with media_heal_alerted already set -> no
-    duplicate exhausted_ids append (arc 234->237)."""
+def test_sweep_rewrite_defer_cap_legacy_alert_still_archives(monkeypatch):
+    """Legacy media_heal_alerted rows must still be auto-archived once; the
+    old alert flag is not the terminal-quarantine dedupe key."""
     pid = uuid.uuid4()
     post = _post(
         pid=pid,
@@ -964,14 +988,17 @@ def test_sweep_rewrite_defer_cap_already_alerted(monkeypatch):
 
     out = M.run_media_heal_sweep()
 
-    assert out["exhausted"] == []
+    assert out["exhausted"] == [str(pid)]
+    assert post.status is PostStatus.ARCHIVED
     assert post.meta_data["media_heal_rewrite_failed"] is True
-    alert.assert_not_called()
+    assert post.meta_data["media_heal_terminal_reason"] == "rewrite-backend-exhausted"
+    assert post.meta_data["media_heal_auto_archived_at"]
+    alert.assert_called_once()
 
 
-def test_sweep_rewrite_failed_already_alerted(monkeypatch):
-    """Rewrite returns no copy with media_heal_alerted preset -> skip the
-    exhausted_ids append (arc 249->252)."""
+def test_sweep_rewrite_failed_legacy_alert_still_archives(monkeypatch):
+    """Legacy media_heal_alerted rows must still be auto-archived once when
+    the rewrite lane cannot produce safe copy."""
     pid = uuid.uuid4()
     post = _post(
         pid=pid,
@@ -985,9 +1012,12 @@ def test_sweep_rewrite_failed_already_alerted(monkeypatch):
 
     out = M.run_media_heal_sweep()
 
-    assert out["exhausted"] == []
+    assert out["exhausted"] == [str(pid)]
+    assert post.status is PostStatus.ARCHIVED
     assert post.meta_data["media_heal_rewrite_failed"] is True
-    alert.assert_not_called()
+    assert post.meta_data["media_heal_terminal_reason"] == "rewrite-unusable"
+    assert post.meta_data["media_heal_auto_archived_at"]
+    alert.assert_called_once()
 
 
 def test_sweep_publish_dispatch_success_false_continues(monkeypatch):

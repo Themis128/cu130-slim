@@ -7478,3 +7478,13 @@ mounted in this session's server list.
 - [x] Added upstream update automation (`~/scripts/upstream_update_auto.py`, 02:50 cron): official `docker desktop update` CLI for Docker Desktop stable updates and WSL update lanes with deploy/CI guards, maintenance-lock coordination with the 03:20 backend restart, engine verification, and no forced WSL shutdown. WSL prerelease updates are allowed only because this host intentionally runs the 3.1.x VMBus-fix lane; stable installs never move to prerelease.
 - [x] Validation: coverage audit `ok`; hidden `docker.exe` shim restored; mounts healer cron live/no-op; guarded updater no-op while current; recovery/watchdog Windows tasks Ready. cu130 PRs #3737 + #3743 merged.
 - [~] Residual watch: intermittent fresh-exec timeouts appeared after the 15:23 EET WSL 3.1/kernel 6.18.64.2-1 restart. Owned by `wsl-vsock-autoheal.sh`; do not use casual `wsl --terminate`. If the lane escalates repeatedly, collect `collect-wsl-logs.ps1 -LogProfile hvsocket` before the next shutdown and attach to microsoft/WSL#42029.
+
+## 2026-12-12 — media-heal terminal auto-quarantine
+
+- [x] Copy/media mismatch is no longer a standing human rewrite gate. The
+  media-heal sweep now gets one bounded rewrite, rejects prompt echoes and
+  unverified numeric/client-outcome claims through the fabrication gate,
+  and auto-archives never-published terminal posts as quarantine with the
+  original copy preserved in `meta_data`. Legacy `media_heal_alerted` rows
+  self-backfill through the same terminal path; ntfy routes
+  `media-heal: auto-archived` as audit-only rather than owner action.

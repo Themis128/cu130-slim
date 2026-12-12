@@ -173,9 +173,9 @@ WORKFORCE = [
         guardrails=(
             "only posts with zero published targets",
             "never touch dedup skips or auth/terminal errors",
-            "max 2 branded-media heals per post, then alert once",
+            "max 2 branded-media heals plus one bounded rewrite, then auto-archive terminal posts",
         ),
-        fallback="post stays failed/suppressed; Slack alert after attempt cap",
+        fallback="post is auto-archived as terminal quarantine; original copy stays in meta_data",
         demand_driven=True,
         evidence=[
             (
@@ -199,7 +199,7 @@ WORKFORCE = [
                 # the escalation count (and the 30-min ntfy/Slack re-alert)
                 # alive forever after the decision was already made.
                 "SELECT count(*) FROM posts WHERE meta_data->>'media_heal_alerted' = 'true' AND status IN ('failed','suppressed')",
-                "branded media still fails QA — copy/media mismatch needs a human rewrite",
+                "legacy terminal media-heal rows still need auto-archive backfill",
             )
         ],
     ),

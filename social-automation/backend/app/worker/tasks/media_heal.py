@@ -10,8 +10,10 @@ gate — verified live 2026-11-10 (8 posts republished after manual heal).
 
 Bounded by design:
 - ``media_heal_attempts`` in ``post.meta_data`` caps regeneration at
-  ``_MAX_HEAL_ATTEMPTS`` per post; past that the post alerts Slack once
-  (``media_heal_alerted``) instead of looping forever.
+  ``_MAX_HEAL_ATTEMPTS`` per post; after that one bounded copy rewrite is
+  tried. If automated recovery still fails, the unpublished post is
+  auto-archived as terminal quarantine instead of looping forever or
+  creating a standing human gate.
 - Only posts with ZERO published targets are touched — a partially
   published post keeps its existing targets untouched.
 - Dedup skips ("identical media", "duplicate content") and auth/terminal
@@ -36,6 +38,7 @@ from app.services.carousel_pipeline import (
     compose_branded_slide,
 )
 from app.services.cf_models import CF_TXT2IMG_FREE
+from app.services.content_sanitizer import fabrication_scan
 from app.services.media_storage import persist_generated_image
 from app.services.slack_notifications import post_alert_to_slack
 from app.worker._async import run_async, task_session
@@ -64,9 +67,11 @@ _REWRITE_SYSTEM = (
     "the post so its claims and visual references are things such a graphic "
     "CAN depict: cloud infrastructure, cost savings, engineering outcomes, "
     "digital transformation, technology. Preserve exactly: every URL/link, "
-    "the call-to-action, all facts and numbers, hashtags, and the voice. "
-    "Do NOT invent metrics, claims, or outcomes. Return ONLY the rewritten "
-    "post text — no commentary, no quotes."
+    "the call-to-action, hashtags, and the voice. Preserve facts and numbers "
+    "only when they are documented canonical outcomes; drop unverifiable "
+    "client/numeric outcome claims rather than carrying them forward. Do NOT "
+    "invent metrics, claims, or outcomes. Return ONLY the rewritten post "
+    "text — no commentary, no quotes."
 )
 
 # Error substrings (lowercased) that mean "the media was the problem" —
@@ -97,6 +102,21 @@ def _is_media_failure(error: str | None) -> bool:
     return any(marker in msg for marker in _MEDIA_ERROR_MARKERS)
 
 
+def _auto_archive_terminal_post(post: Post, meta: dict, reason: str) -> None:
+    """Archive a post after bounded automated media/copy recovery fails.
+
+    The post was never published and automated recovery has exhausted its
+    safe rewrite/heal lanes. Archiving is the terminal quarantine state: the
+    original copy remains in ``meta_data`` when a rewrite happened, no rows or
+    media objects are deleted, and the post leaves every media-failure retry
+    and escalation surface instead of becoming a standing human gate.
+    """
+    meta["media_heal_terminal_reason"] = reason
+    meta["media_heal_auto_archived_at"] = datetime.now(UTC).isoformat()
+    post.meta_data = meta
+    post.status = PostStatus.ARCHIVED
+
+
 def _split_copy(text: str) -> tuple[str, str]:
     """First sentence -> title, next ~240 chars -> body (matches the
     republish-media script convention)."""
@@ -123,7 +143,10 @@ async def _rewrite_copy_for_media(post: Post) -> str | object | None:
         from app.services.dmr import call_dmr_chat
 
         res = await call_dmr_chat(
-            f"Rewrite this post for a generic cloud-technology branded image:\n\n{original}",
+            "Rewrite this post for a generic cloud-technology branded image. "
+            "If a numeric or client-outcome claim is not a documented canonical "
+            "outcome, drop the claim rather than preserving it:\n\n"
+            f"{original}",
             system=_REWRITE_SYSTEM,
             max_tokens=600,
             temperature=0.4,
@@ -156,6 +179,10 @@ async def _rewrite_copy_for_media(post: Post) -> str | object | None:
     # instruction preamble — fail closed instead.
     low = text.lower()
     if "rewrite this post" in low or original.lower() in low:
+        return None
+    fab_hits = fabrication_scan(text)
+    if fab_hits:
+        logger.info("media-heal rewrite rejected for %s as unverified claims: %s", post.id, fab_hits[:3])
         return None
     return text
 
@@ -207,13 +234,18 @@ async def _heal() -> tuple[list[tuple[str, list[str]]], list[str]]:
             meta = dict(post.meta_data or {})
             if meta.get("media_heal_rewrite_done") or meta.get("media_heal_rewrite_failed"):
                 # Rewrite already spent (success or failure) and media
-                # attempts are still exhausted — terminal, alert once.
+                # attempts are still exhausted — terminal. Auto-archive the
+                # unpublished post instead of creating a standing human gate.
                 # NOTE: media_heal_alerted alone does NOT block the rewrite —
                 # posts alerted by pre-rewrite-tier sweeps still deserve it.
-                if not meta.get("media_heal_alerted"):
-                    meta["media_heal_alerted"] = True
-                    post.meta_data = meta
+                if not meta.get("media_heal_auto_archived_at"):
+                    _auto_archive_terminal_post(post, meta, "rewrite-spent-media-exhausted")
                     exhausted_ids.append(str(post.id))
+                else:
+                    # A manually requeued terminal row (status flipped back to
+                    # failed/suppressed without clearing meta_data) is silently
+                    # returned to quarantine; the audit alert fires only once.
+                    post.status = PostStatus.ARCHIVED
                 continue
             # First exhaustion → one bounded copy rewrite, then exactly one
             # more heal cycle (attempts reset so the next heal goes straight
@@ -231,10 +263,10 @@ async def _heal() -> tuple[list[tuple[str, list[str]]], list[str]]:
                 meta["media_heal_rewrite_defers"] = defers
                 if defers >= _MAX_REWRITE_DEFERS:
                     meta["media_heal_rewrite_failed"] = True
-                    if not meta.get("media_heal_alerted"):
-                        meta["media_heal_alerted"] = True
-                        exhausted_ids.append(str(post.id))
-                post.meta_data = meta
+                    _auto_archive_terminal_post(post, meta, "rewrite-backend-exhausted")
+                    exhausted_ids.append(str(post.id))
+                else:
+                    post.meta_data = meta
                 continue
             if new_copy:
                 meta["media_heal_original_copy"] = post.content_text
@@ -246,12 +278,10 @@ async def _heal() -> tuple[list[tuple[str, list[str]]], list[str]]:
                 logger.info("media-heal rewrote copy for post %s", post.id)
             else:
                 meta["media_heal_rewrite_failed"] = True
-                if not meta.get("media_heal_alerted"):
-                    meta["media_heal_alerted"] = True
-                    exhausted_ids.append(str(post.id))
-                post.meta_data = meta
-        # Durable alert flags before the heal loop — a later per-post
-        # rollback must not resurrect the Slack alert.
+                _auto_archive_terminal_post(post, meta, "rewrite-unusable")
+                exhausted_ids.append(str(post.id))
+        # Durable terminal state before the heal loop — a later per-post
+        # rollback must not resurrect quarantined posts or duplicate the audit alert.
         await db.commit()
         # Snapshot ids up front: a per-post rollback() expires EVERY
         # instance in the session, so iterating the ORM objects directly
@@ -367,9 +397,9 @@ def run_media_heal_sweep() -> dict:
         try:
             run_async(
                 post_alert_to_slack(
-                    ":warning: media-heal: posts still failing media QA after "
-                    f"{_MAX_HEAL_ATTEMPTS} branded-media attempts — needs a human "
-                    f"copy/media decision: {', '.join(exhausted_ids)}"
+                    ":information_source: media-heal: auto-archived unpublished posts after "
+                    f"{_MAX_HEAL_ATTEMPTS} branded-media attempts plus the bounded copy-rewrite "
+                    f"lane; originals remain in post meta_data, no human action needed: {', '.join(exhausted_ids)}"
                 )
             )
         except Exception as exc:
@@ -384,4 +414,4 @@ def run_media_heal_sweep() -> dict:
         except Exception as exc:
             logger.warning("media-heal d1 sync failed: %s", exc)
 
-    return {"healed": len(publish_jobs), "queued": queued, "exhausted": exhausted_ids}
+    return {"healed": len(publish_jobs), "queued": queued, "exhausted": exhausted_ids, "auto_archived": exhausted_ids}

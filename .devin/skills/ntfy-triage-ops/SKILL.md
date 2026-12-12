@@ -105,8 +105,11 @@ week and where they go:
   (social-cloudflared tunnel)
 - **fleet-cloudless-gr FAIL** → SafeDeploy watchdog (cloudless.gr repo)
 - **report-delivery MISSING** → `report-delivery-ops`
-- **media-heal / media-integrity / workforce escalations** →
-  `agent-workforce`, `media-qa-jupyter`
+- **media-heal auto-archive notices** → audit-only terminal quarantine; no
+  human action unless the content is intentionally revived
+- **legacy media-heal / media-integrity / workforce escalations** →
+  `agent-workforce`, `media-qa-jupyter` (terminal rows are auto-archive
+  backfill, not standing rewrite gates)
 - **generate_video_asset 503 (stack-ops:8199)** → `ai-video-ops` —
   ComfyUI backend down
 - **SoftTimeLimit/TimeLimitExceeded task failures** →
