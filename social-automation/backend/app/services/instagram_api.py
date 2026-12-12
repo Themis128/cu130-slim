@@ -380,7 +380,7 @@ class InstagramAPIClient:
         ``2207051`` false-negative pattern) before a retry duplicates it.
         """
         url = f"{self.base_url}/{self.ig_user_id}/media"
-        params = self._params({"fields": "id,caption,timestamp,permalink", "limit": str(limit)})
+        params = self._params({"fields": "id,caption,timestamp,permalink,comments_count", "limit": str(limit)})
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.get(url, params=params)
             self._raise_for_status(resp, url)

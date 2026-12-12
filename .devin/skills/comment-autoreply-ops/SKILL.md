@@ -113,6 +113,77 @@ dedupe marker, so re-enabling does not replay old comments.
 | `hourly-capped` | working as designed; replies resume next hour |
 | double replies | gated-lane race — see ownership contract; check `engagement_actions` for a seeded action on the same comment id |
 
+
+## Ops CLI — first stop for every question
+
+```bash
+docker exec social-api python3 /app/scripts/autoreply_tool.py status        # config + outcome breakdown 24h/7d
+docker exec social-api python3 /app/scripts/autoreply_tool.py recent        # last replies posted
+docker exec social-api python3 /app/scripts/autoreply_tool.py escalations   # sensitive comments awaiting owner
+docker exec social-api python3 /app/scripts/autoreply_tool.py probe         # dry-run: what the next sweep would see (zero writes)
+docker exec social-api python3 /app/scripts/autoreply_tool.py failures      # post/draft failures + permission triage
+```
+
+Manual sweep trigger (don't wait 30 min):
+
+```bash
+docker exec social-worker-default celery -A app.worker.celery_app call \
+  app.worker.tasks.comment_autoreply.comment_autoreply_sweep
+```
+
+Worker log evidence: `autoreply <platform> replied to <author> (<bucket>): ...`
+
+## Triage guide
+
+**No replies at all** — in order: (1) `status` shows enabled=false → env didn't
+reach the worker (restart worker after .env edit; verify
+`docker exec social-worker-default env | grep COMMENT_AUTOREPLY`); (2) probe
+shows fetch errors → token/scope problem, see below; (3) probe shows comments
+but all "already processed" → dedupe is correct, they were handled; (4) DMR
+down → `draft-failed: dmr-unavailable` in failures — check `dmr-ops`.
+
+**403 / permission errors on reply** — missing Graph scopes:
+`instagram_manage_comments` (IG) / `pages_manage_engagement` (FB). The Meta
+App Review in flight (Dec 2026) is the path — check `meta-app-review-ops`.
+Until then the lane records post-failed and moves on; nothing crashes.
+
+**LinkedIn replies not posting** — the CM lane needs the org token valid
+(`linkedin-cm-ops` linkedin_cm_tool.py); reply uses `parentComment` on the
+socialActions endpoint, r_organization_social_feed scope.
+
+**Bad/awkward reply went out** — tune `build_reply_prompt` in
+`app/services/comment_autoreply.py`, and consider tightening
+`groundedness_check` thresholds. Never respond to the symptom by disabling
+the lane globally unless it's a pattern — escalate to the owner first.
+
+**Spam burst** — spam/abuse buckets are regex-heuristic
+(`classify_inbound`); extend `_SPAM_RE`/`_ABUSE_RE` with the new pattern and
+add a unit test in `tests/unit/test_comment_autoreply.py` (42 tests guard
+the contract — keep them green).
+
+## Coordination facts
+
+- `linkedin_community` moderation lane keeps spam-hide but its human-gate
+  reply seeding DEFERS to this lane when enabled — do not "fix" the missing
+  seeds, that's the design.
+- FB API methods live in `facebook_api.py`: `list_page_posts` /
+  `list_post_comments` / `reply_to_comment`.
+- IG `list_recent_media` carries comments_count since this PR.
+- Legacy outbound engagement (`engagement.py`, commenting on OTHER people's
+  posts) is a separate lane — COMMENT_REQUIRE_APPROVAL there is unrelated
+  to this lane's master switch.
+
+## Extending to a new platform (threads/tiktok/x follow-ups)
+
+1. Add fetch+reply adapters in `comment_autoreply.py` following the existing
+   three (return the common dict shape: comment_id/post_ref/post_text/author/text/_client).
+2. Register in `FETCHERS`/`REPLIERS` maps + the sweep's platform loop.
+3. Add the platform to `COMMENT_AUTOREPLY_PLATFORMS` default.
+4. Self-comment filter is MANDATORY — a lane that answers itself loops forever.
+5. Unit-test the classification edge cases the platform's comment culture adds.
+X note: reading mentions needs paid API — the free lane is a sidecar
+notifications scrape, not yet built.
+
 ## IG DM human gate (related, still open)
 
 IG DM auto-reply config is enabled but the IG API refuses DM access:
@@ -126,6 +197,7 @@ Allow access to messages** on the phone; the 3-min poll self-heals after.
   draft, platform fetchers/repliers, dedupe, caps.
 - `social-automation/backend/app/worker/tasks/comment_autoreply.py` — sweep task.
 - `social-automation/backend/tests/unit/test_comment_autoreply.py` — 30+ tests.
+- `social-automation/backend/scripts/autoreply_tool.py` — ops CLI (status / recent / escalations / probe / failures).
 - `social-automation/backend/app/services/social_community.py` — #3622 moderation lane.
 - `scripts/workforce_audit.py` — `comment-autoreply` roster entry (48h escalation).
 - Memory: `.serena/memories/comment-autoreply-2026-12-12.md` (author lane),
