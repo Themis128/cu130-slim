@@ -39,8 +39,9 @@ MARKER = "<!-- reland-diff -->"
 
 
 def run(cmd: list[str]) -> tuple[int, str]:
-    r = subprocess.run(cmd, capture_output=True, text=True)
-    return r.returncode, (r.stdout + r.stderr).strip()
+    r = subprocess.run(cmd, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
 
 
 def gh(path: str) -> object | None:
