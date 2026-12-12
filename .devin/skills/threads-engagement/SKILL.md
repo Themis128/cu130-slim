@@ -67,7 +67,7 @@ Facts and hazards:
   the cloudless.gr identity without clearing cookies or re-login, and an
   extension-free relaunch also worked. A later blank-PWA report matched
   the documented Edge/Chromium stale-service-worker/first-paint class
-  where a hard refresh can recover, so the driver now sends one Shift+F5 first (normal F5 can remain service-worker-controlled).
+  where a hard refresh can recover, so the driver now sends one Ctrl+Shift+R forced refresh first (Edge hard-refresh shortcut; it bypasses HTTP cache and the active service worker for that navigation).
   If the feed DOM is still absent it restarts the PWA normally, then
   retries with `--disable-extensions` ONLY when that browser process owns
   no non-Threads windows; shared browser processes are never killed. The

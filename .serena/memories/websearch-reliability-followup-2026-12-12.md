@@ -78,3 +78,15 @@ process object remains valid until every open handle closes, so successfully
 opening the PID does not prove the process is running. `GetExitCodeProcess`
 returns `STILL_ACTIVE` (259) only while it is executing. The restart path now
 uses that API and logs taskkill return details instead of discarding them.
+
+
+## Forced-refresh shortcut correction
+
+Follow-up documentation review found the stronger keyboard lane: Microsoft
+Edge lists `Ctrl+F5` or `Ctrl+Shift+R` as hard refresh, while Chromium/Workbox
+service-worker guidance names `Ctrl+Shift+R` on Windows as the keyboard forced
+refresh that bypasses both HTTP cache and the active service worker for that
+one navigation. `Shift+F5` is mentioned by secondary/MDN material, but the
+driver now uses the vendor-documented `Ctrl+Shift+R` form. The uiautomation
+project's own examples confirm `{Ctrl}{Shift}r` means the chord, not separate
+key taps.
