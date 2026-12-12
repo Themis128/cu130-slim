@@ -7446,3 +7446,10 @@ mounted in this session's server list.
   dirty memory write became a local memory-only buffer commit + verified sync
   branch push, then a simulated squash merge reconciled master via the guarded
   empty-range rebase to exactly `origin/master` with a backup branch preserved.
+- Web-research validation after the first PR merged: git's official
+  `git-commit` semantics support path-limited `git commit --only` for the
+  shared-checkout buffer (verified untracked memory files are included once
+  staged while unrelated staged paths stay out), and gh's official
+  `--match-head-commit` flag pins auto-merge to the exact verified push.
+  Shared-checkout research also reconfirmed the existing design: no autostash,
+  ff-only or guarded reconciliation only, and fresh worktrees for PR surgery.

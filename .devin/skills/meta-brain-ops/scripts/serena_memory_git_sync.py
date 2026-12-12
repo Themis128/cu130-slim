@@ -142,6 +142,9 @@ def commit_memory_buffer(repo: Path, dry_run: bool = False) -> bool:
         msg,
         "-m",
         "Generated with [Devin](https://devin.ai)\n\nCo-Authored-By: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>",
+        "--only",
+        "--",
+        MEM_ROOT,
         timeout=90,
     )
     if proc.returncode != 0:
@@ -335,7 +338,11 @@ def propagate(repo: Path, dry_run: bool = False, assume_diff: bool = False) -> d
                 pr_number = int(json.loads(view.stdout)[0]["number"])
             except Exception as exc:
                 raise SyncError(f"could not resolve created PR number for {branch}: {view.stdout[:200]}") from exc
-        merge = run(["gh", "pr", "merge", str(pr_number), "--squash", "--auto"], worktree, timeout=60)
+        merge = run(
+            ["gh", "pr", "merge", str(pr_number), "--squash", "--auto", "--match-head-commit", head],
+            worktree,
+            timeout=60,
+        )
         armed = merge.returncode == 0
         return {
             "propagated": True,
