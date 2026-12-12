@@ -19,7 +19,7 @@ Verification/delegation evidence this tick:
 - compose-healer converging (mail-probe OK) but journaled 'fsbridge mounts poisoned — skipping (heal via wsl --shutdown)' — fsbridge poison recurred; mesh/host lane owns the shutdown window, journaled as recommendation only.
 - Mass-restart chronicity: 38 waves/24h per flap-verdict; 3 unexplained waves 06:18-06:34Z. Root cause chain: host RAM pressure -> WSL/Docker Desktop flapping. Not app code.
 - DELEGATED+DONE report-delivery false-stale (subagent f5394bff): REAL root cause = notify_ingest probed /mnt/c Windows relic path nothing updates; watcher writes WSL ~/.local/state fine. PR #3684 opened+auto-merge-armed: probe path fix, heartbeat write every run, lane limit 600m->960m. Live cron scripts carry the heartbeat already.
-- DELEGATED-IN-FLIGHT DISM error 740 (subagent d73b99af): elevation fix or guard, harvest next tick.
+- DELEGATED+DONE DISM error 740 (subagent d73b99af): root cause = app RunNow hardcoded elevated=false; fixed+deployed devoptimizer 3d186af, verified rc 0 clean-skip.
 - PR estate: #3672 still BLOCKED (conveyor-owned); #3678/#3679 merged 06:45-06:48Z; pr-ci-fix-watch ARMED-A.
 - Waiting-item watchers fresh: meta-reply scanned=5 new=0, li-grant no transitions, app-review ready zero=[], meta-review-status state updated 09:17.
 
@@ -442,7 +442,8 @@ topics=cloudless-alerts prio=4 window 12-11 15:00..12-11 20:45 sample: worker-he
 first_seen: 2026-12-12T01:00:52Z
 last_reported: -
 
-### notify-ntfy-admin-cleanup-dism-failed-dism-startcompone-1212 — state: actionable (delegated subagent d73b99af 08:30Z — elevation/guard fix, harvest next tick)
+### notify-ntfy-admin-cleanup-dism-failed-dism-startcompone-1212 — state: done-2026-12-12T09:10Z
+Harvested subagent d73b99af: root cause was NOT a scheduled-task principal — DevOptimizer App headless RunNow hardcoded elevated=false for admin-cleanup-elevated. Fixed in devoptimizer commit 3d186af (pushed to main): RunNow honors RequiresAdmin, script guard skips cleanly non-elevated with rc 0, hub-registry requiresAdmin=true. Verified live: unelevated run exits 0 skip-logged; canonical lane remains \DevOptimizer\DeepClean-Elevated. Residual: App --selftest hang needs separate investigation (noted, not blocking).
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: Admin Cleanup: DISM Failed DISM /StartComponentCleanup exited with code <n>. Output: ; Err (x1)
 topics=devoptimizer-alerts prio=4 window 12-12 02:14..12-12 02:14 sample: DISM /StartComponentCleanup exited with code 740. Output: ; Error: 740; ; Elevated permissions are required to run DISM. ; Use an elevated command prompt to com
