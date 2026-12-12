@@ -290,6 +290,13 @@ celery_app.conf.update(
             "soft_time_limit": 600,
             "time_limit": 900,
         },
+        # Talk bridge fleet sweeps are multi-minute I/O work. Keep them on the
+        # messenger lane (their domain) with a hard ceiling so they can never
+        # occupy the short-task default queue beside comment-autoreply.
+        "app.worker.tasks.talk_bridge.talk_bridge_sync": {
+            "soft_time_limit": 600,
+            "time_limit": 720,
+        },
         "app.worker.tasks.media_integrity.run_media_integrity_sweep": {
             "soft_time_limit": 900,
             "time_limit": 1200,
@@ -531,6 +538,11 @@ celery_app.conf.update(
         "app.worker.tasks.twitter_messenger.poll_twitter_messenger": {"queue": "messenger"},
         "app.worker.tasks.tiktok_messenger.poll_tiktok_messenger": {"queue": "messenger"},
         "app.worker.tasks.instagram_messenger.poll_instagram_messenger": {"queue": "messenger"},
+        # DM bridging is messenger-domain fleet I/O. It previously fell through
+        # to the catch-all queue consumed by social-worker-default, where a
+        # ~7-minute sweep plus sync_all_analytics consumed both default slots
+        # and starved comment-autoreply (observed 2026-12-12).
+        "app.worker.tasks.talk_bridge.talk_bridge_sync": {"queue": "messenger"},
     },
     beat_schedule={
         # Weekly publish/agency/audit KPI digest → ops channel (notebook twin).
@@ -721,7 +733,13 @@ celery_app.conf.update(
         "comment-autoreply-sweep": {
             "task": "app.worker.tasks.comment_autoreply.comment_autoreply_sweep",
             "schedule": int(os.getenv("COMMENT_AUTOREPLY_INTERVAL_MIN", "30")) * 60.0,
-            "options": {"queue": "default"},
+            # Periodic sweep work is re-discovered on the next cadence; never
+            # let a backlog of stale queued copies accumulate behind a worker
+            # disruption. Expiry applies only before execution starts.
+            "options": {
+                "queue": "default",
+                "expires": max(300, int(os.getenv("COMMENT_AUTOREPLY_INTERVAL_MIN", "30")) * 60 - 300),
+            },
         },
         # Every 2h (staggered lattice): IG + FB Page comment moderation —
         # spam hide (IG_COMMENT_HIDE / FB_COMMENT_HIDE gated), lead/question
@@ -803,6 +821,18 @@ celery_app.conf.update(
         "sync-analytics": {
             "task": "app.worker.tasks.analytics.sync_all_analytics",
             "schedule": 1800.0,
+            # Frequent analytics are incremental-by-window. A full-year scan
+            # every 30 minutes kept a default slot busy for many minutes;
+            # 30d captures the metrics that still move, while the deep pass
+            # below repairs late-arriving older corrections once a day.
+            "kwargs": {"days": int(os.getenv("ANALYTICS_SYNC_DAYS", "30"))},
+            "options": {"expires": 1500},
+        },
+        "sync-analytics-deep": {
+            "task": "app.worker.tasks.analytics.sync_all_analytics",
+            "schedule": crontab(hour=3, minute=40),
+            "kwargs": {"days": int(os.getenv("ANALYTICS_SYNC_DEEP_DAYS", "365"))},
+            "options": {"expires": 3600},
         },
         # Export SocialAuto data to the cloudless.gr R2 datalake every 6h.
         # Snapshot-style overwrite of lake/socialauto-*/ JSON tables; the
@@ -1329,6 +1359,10 @@ celery_app.conf.update(
         "talk-bridge-sync": {
             "task": "app.worker.tasks.talk_bridge.talk_bridge_sync",
             "schedule": timedelta(seconds=settings.TALK_BRIDGE_POLL_S),
+            # The bridge has its own run-in-progress mutex, but that mutex only
+            # helps AFTER a task starts. Expire queued duplicates before the
+            # next cadence so a busy messenger lane cannot accumulate a backlog.
+            "options": {"expires": max(60, settings.TALK_BRIDGE_POLL_S - 30)},
         },
         # Talk call events → analytics_events → datalake. Talk exposes call
         # lifecycle only as chat system messages (no webhook), so a 15-min

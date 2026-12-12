@@ -142,10 +142,23 @@ _PAUSED_KEY = "messenger:paused:{account_id}:{thread_id}"
 _CONFIG_KEY = "messenger:config:{account_id}:{thread_id}"
 _DISCLOSED_KEY = "messenger:disclosed:{account_id}:{thread_id}"
 _IG_APP_LIMIT_KEY = "messenger:ig_app_rate_limited"
+_IG_DM_ACCESS_KEY = "messenger:ig_dm_access_disabled:{account_id}"
 
 # Meta app-level rate limits (Graph code 4 / subcode 1349210) reset hourly;
 # backing off for 30 min lets the bucket refill without hammering the API.
 IG_APP_LIMIT_BACKOFF_SECONDS = 1800
+
+# Meta error (#200) "account owner has disabled access to Instagram Direct
+# Messaging Outside of Instagram App" is configuration, not a transient API
+# failure. Retry occasionally so the lane self-heals after the owner flips
+# the setting, but do not hammer Graph/private API lanes every poll.
+IG_DM_ACCESS_BACKOFF_SECONDS = 6 * 3600
+IG_DM_ACCESS_OWNER_ACTION = (
+    "Instagram app → Settings and privacy → Messages and story replies → "
+    "Message controls → Connected tools → enable “Allow access to messages”. "
+    "On older app versions: Settings and privacy → Privacy → Messages → "
+    "Connected tools → “Allow access to messages”."
+)
 
 # ChromaDB collection names
 _BRAND_COLLECTION = "messenger_brand_knowledge"
@@ -206,6 +219,69 @@ async def set_instagram_app_rate_limited(seconds: int = IG_APP_LIMIT_BACKOFF_SEC
         await r.setex(_IG_APP_LIMIT_KEY, seconds, "1")
     except Exception:
         pass
+
+
+def is_instagram_dm_access_disabled_error(exc: BaseException | object) -> bool:
+    """True for Meta's owner-configured DM-access rejection.
+
+    Graph raises InstagramAPIError while the private instagrapi lane raises
+    IGApiException/OAuthException, so classify by the stable error text rather
+    than by exception class.
+    """
+    text = f"{getattr(exc, 'response_text', '') or ''} {exc}".lower()
+    return (
+        "disabled access to instagram direct messaging" in text
+        or "disabled access to instagram direct messages" in text
+        or "access to instagram direct messaging outside of instagram app" in text
+    )
+
+
+async def is_instagram_dm_access_disabled(account_id: str) -> bool:
+    """Return True while the per-account DM-access breaker is open."""
+    try:
+        r = await _get_redis()
+        return bool(await r.get(_IG_DM_ACCESS_KEY.format(account_id=account_id)))
+    except Exception:
+        return False  # If Redis is down, fail open like the other bot state.
+
+
+async def set_instagram_dm_access_disabled(account_id: str, seconds: int = IG_DM_ACCESS_BACKOFF_SECONDS) -> bool:
+    """Open the per-account DM-access breaker after Meta's (#200) rejection.
+
+    Returns True only for the worker that atomically opened the breaker, so
+    concurrent pollers cannot emit a burst of duplicate owner-action alerts.
+    """
+    try:
+        r = await _get_redis()
+        return bool(await r.set(_IG_DM_ACCESS_KEY.format(account_id=account_id), "1", ex=seconds, nx=True))
+    except Exception:
+        return False
+
+
+async def record_instagram_dm_access_disabled(account_id: str, exc: BaseException | object, *, account_label: str = "") -> bool:
+    """Classify, back off, and surface the exact owner action once per window.
+
+    Returns True when ``exc`` was the DM-access-disabled error. The atomic
+    breaker open doubles as the alert dedupe, keeping this from becoming
+    another every-three-minutes alert source.
+    """
+    if not is_instagram_dm_access_disabled_error(exc):
+        return False
+    newly_opened = await set_instagram_dm_access_disabled(account_id)
+    if newly_opened:
+        try:
+            from app.services.slack_notifications import send_telegram_alert
+
+            label = account_label or account_id
+            await send_telegram_alert(
+                "ops",
+                "Instagram DM API access is disabled for "
+                f"{label}. Bot/API DM polling is backed off for {IG_DM_ACCESS_BACKOFF_SECONDS // 3600}h.\n\n"
+                f"Owner action: {IG_DM_ACCESS_OWNER_ACTION}",
+            )
+        except Exception:
+            logger.debug("Instagram DM-access owner-action alert failed", exc_info=True)
+    return True
 
 
 async def is_thread_paused(account_id: str, thread_id: str) -> bool:

@@ -45,13 +45,17 @@ from app.services.browser_orchestrator import browser_session
 from app.services.instagram_api import InstagramAPIClient, InstagramAPIError
 from app.services.messenger_chatbot import (
     IG_APP_LIMIT_BACKOFF_SECONDS,
+    IG_DM_ACCESS_BACKOFF_SECONDS,
+    IG_DM_ACCESS_OWNER_ACTION,
     check_cooldown,
     detect_intent,
     generate_contextual_reply,
     is_frustrated_message,
     is_instagram_app_rate_limited,
+    is_instagram_dm_access_disabled,
     is_thread_paused,
     pause_thread,
+    record_instagram_dm_access_disabled,
     retrieve_brand_context,
     set_cooldown,
     set_instagram_app_rate_limited,
@@ -380,13 +384,20 @@ async def _process_account(
     account_name = account.display_name or account.username or "us"
 
     # Try Graph API first (business/creator accounts with App Review).
-    # Skip entirely while the app-level rate-limit breaker is open — probing
-    # again just keeps the Meta bucket saturated.
+    # Skip entirely while either breaker is open — rate-limit probing keeps
+    # the Meta bucket saturated, while DM-access-disabled is an owner-setting
+    # rejection that no amount of API/private-API retrying can fix. Browser
+    # bridging remains available because it uses the ordinary web session,
+    # not Meta's connected-tools DM API surface.
     client = None
     graph_igsid = ""
-    if await is_instagram_app_rate_limited():
+    dm_access_blocked = await is_instagram_dm_access_disabled(str(account.id))
+    dm_access_error_hit = False
+    app_rate_limited = await is_instagram_app_rate_limited()
+    if app_rate_limited or dm_access_blocked:
         logger.info(
-            "Instagram DM: app-level rate limit active — browser bridge only for %s",
+            "Instagram DM: %s active — browser bridge only for %s",
+            "app-level rate limit" if app_rate_limited else "DM-access backoff",
             account.id,
         )
     else:
@@ -408,7 +419,15 @@ async def _process_account(
             except Exception:
                 pass
         except Exception as exc:
-            if isinstance(exc, InstagramAPIError) and _is_app_rate_limit(exc):
+            if await record_instagram_dm_access_disabled(str(account.id), exc, account_label=account_name):
+                logger.warning(
+                    "Instagram DM: owner disabled connected-tools access for %s — backing off API lanes for %ds. %s",
+                    account.id,
+                    IG_DM_ACCESS_BACKOFF_SECONDS,
+                    IG_DM_ACCESS_OWNER_ACTION,
+                )
+                dm_access_blocked = True
+            elif isinstance(exc, InstagramAPIError) and _is_app_rate_limit(exc):
                 await set_instagram_app_rate_limited()
                 logger.warning(
                     "Instagram DM: app-level rate limit hit for %s — backing off Graph API for %ds",
@@ -426,7 +445,7 @@ async def _process_account(
     # Private mobile API (instagrapi via sessionid) — works when the Graph
     # token is dead and the browser-bridge inbox endpoint is gone. The
     # session healer keeps private_api_session_id fresh from the web login.
-    if client is None:
+    if client is None and not dm_access_blocked:
         private_sid = decrypt_field(meta.get("private_api_session_id"))
         if private_sid:
             try:
@@ -437,6 +456,8 @@ async def _process_account(
                 client = candidate
                 logger.info("Instagram DM: using private API session for %s", account.id)
             except Exception as exc:
+                if await record_instagram_dm_access_disabled(str(account.id), exc, account_label=account_name):
+                    dm_access_blocked = True
                 logger.warning(
                     "Instagram DM: private API session failed for %s: %s",
                     account.id,
@@ -483,7 +504,9 @@ async def _process_account(
         else:  # pragma: no cover — client is None only when bridge is set or we returned above
             return 0
     except InstagramAPIError as exc:
-        if _is_app_rate_limit(exc):
+        if await record_instagram_dm_access_disabled(str(account.id), exc, account_label=account_name):
+            logger.warning("Instagram DM API access disabled for account %s; API lanes backed off", account.id)
+        elif _is_app_rate_limit(exc):
             await set_instagram_app_rate_limited()
             logger.warning(
                 "Instagram DM: app-level rate limit hit for %s — backing off Graph API for %ds",
@@ -494,6 +517,7 @@ async def _process_account(
             logger.warning("Instagram DM API error for account %s: %s", account.id, exc)
         return 0
     except Exception as exc:
+        await record_instagram_dm_access_disabled(str(account.id), exc, account_label=account_name)
         logger.warning("Instagram DM fetch failed for account %s: %s", account.id, exc)
         return 0
 
@@ -711,9 +735,14 @@ async def _process_account(
                     else:
                         send_ok = True
             except Exception as exc:
+                if await record_instagram_dm_access_disabled(str(account.id), exc, account_label=account_name):
+                    dm_access_blocked = True
+                    dm_access_error_hit = True
                 logger.warning("Instagram DM send failed for %s: %s", account.id, exc)
 
             if not send_ok:
+                if dm_access_error_hit:
+                    break  # Owner-setting rejection — retrying later conversations just hammers Meta.
                 continue  # Don't mark as seen if send failed
 
             # 10. Mark conversation as read
@@ -753,7 +782,10 @@ async def _process_account(
             await asyncio.sleep(3)
 
         except InstagramAPIError as exc:
-            if _is_app_rate_limit(exc):
+            dm_disabled = await record_instagram_dm_access_disabled(str(account.id), exc, account_label=account_name)
+            if dm_disabled:
+                logger.warning("Instagram DM access disabled while processing %s — stopping API lane for account %s", convo_id, account.id)
+            elif _is_app_rate_limit(exc):
                 await set_instagram_app_rate_limited()
                 logger.warning(
                     "Instagram app-level rate limit — backing off Graph API for %ds, stopping for account %s",
@@ -762,9 +794,11 @@ async def _process_account(
                 )
             else:
                 logger.warning("Instagram DM API error in conversation %s: %s", convo_id, exc)
-            if exc.status_code == 429 or _is_app_rate_limit(exc):
+            if dm_disabled or exc.status_code == 429 or _is_app_rate_limit(exc):
                 break
         except Exception as exc:
+            if await record_instagram_dm_access_disabled(str(account.id), exc, account_label=account_name):
+                break
             logger.error(
                 "Error processing Instagram conversation %s: %s",
                 convo_id,

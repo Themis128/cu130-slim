@@ -31,6 +31,7 @@ class TestIsInfraTransient:
             "Error 111 connecting to redis:6379. Connection refused.",
             "connection timed out",
             "temporary failure in name resolution",
+            "[Errno -2] Name or service not known",
         ],
     )
     def test_marks_infra_signatures(self, msg):
@@ -143,3 +144,15 @@ class TestRetryInfraTransient:
 
         assert task(self_) == {"ok": True}
         self_.retry.assert_not_called()
+
+
+def test_dns_sensitive_beat_tasks_use_infra_retry_decorator():
+    """Regression wiring: LinkedIn Messenger and devapp channel actions were
+    the production `[Errno -2] Name or service not known` incident sources.
+    functools.wraps leaves ``__wrapped__`` only when retry_infra_transient is
+    actually stacked inside the Celery task decorator."""
+    from app.worker.tasks.devapp_channel_actions import run_channel_actions
+    from app.worker.tasks.linkedin_messenger import poll_linkedin_messenger
+
+    assert getattr(run_channel_actions.run, "__wrapped__", None) is not None
+    assert getattr(poll_linkedin_messenger.run, "__wrapped__", None) is not None

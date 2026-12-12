@@ -13,6 +13,16 @@ import app.api.talk_bridge as API
 import app.services.talk_bridge as TB
 
 
+@pytest.fixture(autouse=True)
+def _ig_dm_access_breaker_open(monkeypatch):
+    """Keep the DM-access circuit breaker closed by default; individual
+    regression tests re-patch these seams to assert backoff behavior."""
+    import app.services.messenger_chatbot as MC
+
+    monkeypatch.setattr(MC, "is_instagram_dm_access_disabled", AsyncMock(return_value=False))
+    monkeypatch.setattr(MC, "record_instagram_dm_access_disabled", AsyncMock(return_value=False))
+
+
 def _settings(**over):
     base = dict(
         NEXTCLOUD_TALK_NOTIFY=True,
@@ -982,6 +992,35 @@ async def test_conversation_list_instagram():
     assert out[0]["platform"] == "instagram"
 
 
+@pytest.mark.asyncio
+async def test_conversation_list_instagram_dm_access_breaker_skips_api(monkeypatch):
+    import app.services.messenger_chatbot as MC
+
+    monkeypatch.setattr(MC, "is_instagram_dm_access_disabled", AsyncMock(return_value=True))
+    acct = _acct(platform="instagram", meta_data={"access_token": "EAx", "ig_user_id": "ig-me"})
+    client_factory = AsyncMock()
+    with patch.object(TB, "_ig_client", client_factory):
+        assert await TB._conversation_list(acct) == []
+    client_factory.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_conversation_list_instagram_dm_access_error_is_quietly_backed_off(monkeypatch):
+    import app.services.messenger_chatbot as MC
+
+    record = AsyncMock(return_value=True)
+    monkeypatch.setattr(MC, "record_instagram_dm_access_disabled", record)
+    acct = _acct(platform="instagram", username="cloudless.gr", meta_data={"access_token": "EAx", "ig_user_id": "ig-me"})
+
+    class _Client:
+        async def get_conversations(self, limit=0):
+            raise RuntimeError("(#200) disabled access to Instagram Direct Messaging Outside of Instagram App")
+
+    with patch.object(TB, "_ig_client", return_value=_Client()):
+        assert await TB._conversation_list(acct) == []
+    record.assert_awaited_once()
+
+
 # ── _ig_client / _ig_messages / _fb_page_messages ───────────────────
 
 
@@ -1039,6 +1078,30 @@ async def test_ig_messages_normalizes():
         out = await TB._ig_messages(acct, "t-1")
     assert out[0]["ours"] is True
     assert out[1]["sender"] == "jane"
+
+
+@pytest.mark.asyncio
+async def test_ig_messages_dm_access_breaker_and_error_backoff(monkeypatch):
+    import app.services.messenger_chatbot as MC
+
+    acct = _acct(platform="instagram", meta_data={"ig_user_id": "ig-me"})
+    monkeypatch.setattr(MC, "is_instagram_dm_access_disabled", AsyncMock(return_value=True))
+    client_factory = AsyncMock()
+    with patch.object(TB, "_ig_client", client_factory):
+        assert await TB._ig_messages(acct, "t-1") == []
+    client_factory.assert_not_called()
+
+    monkeypatch.setattr(MC, "is_instagram_dm_access_disabled", AsyncMock(return_value=False))
+    record = AsyncMock(return_value=True)
+    monkeypatch.setattr(MC, "record_instagram_dm_access_disabled", record)
+
+    class _Client:
+        async def get_dm_messages(self, tid, limit=0):
+            raise RuntimeError("disabled access to Instagram Direct Messaging")
+
+    with patch.object(TB, "_ig_client", return_value=_Client()):
+        assert await TB._ig_messages(acct, "t-1") == []
+    record.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -1687,6 +1750,37 @@ async def test_outbound_ig_and_linkedin_success():
     ):
         ok2, msg2 = await TB.outbound("tok", "yo", session_factory=_sf(db2))
     assert (ok2, msg2) == (True, "sent") and li_sent == [("t-1", "yo")]
+
+
+@pytest.mark.asyncio
+async def test_outbound_instagram_dm_access_error_surfaces_owner_action(monkeypatch):
+    import app.services.messenger_chatbot as MC
+
+    record = AsyncMock(return_value=True)
+    monkeypatch.setattr(MC, "record_instagram_dm_access_disabled", record)
+    room = _room(platform="instagram", recipient_id="igsid-1")
+    acct = _acct(platform="instagram", id=uuid.UUID(room.account_id), meta_data={"access_token": "IGA"})
+    db = _FakeDB([[acct]])
+
+    class _IC:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def send_dm(self, rid, text):
+            raise RuntimeError("(#200) disabled access to Instagram Direct Messaging")
+
+    from app.services import instagram_api
+
+    with (
+        patch.object(TB, "get_settings", return_value=_settings()),
+        patch.object(TB, "room_for_token", AsyncMock(return_value=room)),
+        patch.object(instagram_api, "InstagramAPIClient", _IC),
+    ):
+        ok, msg = await TB.outbound("tok", "hi", session_factory=_sf(db))
+    assert ok is False
+    assert "Owner action" in msg
+    assert "Connected tools" in msg
+    record.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,7 @@
 """Celery analytics sync — pull LinkedIn (etc.) post metrics into Postgres."""
 
+import os
+
 from celery import shared_task
 from sqlalchemy import select
 
@@ -15,27 +17,40 @@ celery_app.set_current()
 _worker_db = task_session
 
 
+def _default_sync_days() -> int:
+    """Rolling re-sync lookback for the frequent beat.
+
+    Social-platform post metrics mostly mutate for recent posts; re-scanning
+    a full year every 30 minutes made this one task occupy a default-worker
+    slot for many minutes (2026-12-12 comment-autoreply starvation). The
+    frequent beat is therefore incremental-by-window, while a separate daily
+    deep beat passes ANALYTICS_SYNC_DEEP_DAYS for late-arriving corrections.
+    """
+    return max(1, int(os.getenv("ANALYTICS_SYNC_DAYS", "30")))
+
+
 @shared_task
-def sync_all_analytics() -> dict:
+def sync_all_analytics(days: int | None = None) -> dict:
     """Fetch platform analytics for every team and store snapshots in Postgres.
 
     Analytics tables (analytics_events, post_analytics_snapshots) are
     Postgres-primary — they are NOT synced to D1 to stay within the free
     tier write limit (100K rows/day).
     """
-    return run_async(_sync_all_analytics_async())
+    return run_async(_sync_all_analytics_async(days=days))
 
 
-async def _sync_all_analytics_async() -> dict:
+async def _sync_all_analytics_async(days: int | None = None) -> dict:
     from typing import Any
 
-    summary: dict[str, Any] = {"teams": 0, "synced": 0, "errors": []}
+    lookback_days = days or _default_sync_days()
+    summary: dict[str, Any] = {"teams": 0, "synced": 0, "errors": [], "days": lookback_days}
     async with _worker_db() as db:
         teams = (await db.execute(select(Team))).scalars().all()
         for team in teams:
             summary["teams"] += 1
             try:
-                result = await sync_team_analytics(db, team.id, days=365)
+                result = await sync_team_analytics(db, team.id, days=lookback_days)
                 summary["synced"] += result.synced
                 summary["errors"].extend(result.errors[:20])
             except Exception as exc:  # noqa: BLE001

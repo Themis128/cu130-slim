@@ -533,6 +533,25 @@ def test_runbook_context_matches_and_caps():
     assert "Tunnel" in det or "tunnel" in det
 
 
+def test_runbook_context_covers_20261212_worker_incident_classes():
+    from app.services import ops_runbooks as rb
+
+    mg = rb.runbook_context("worker_task_failed", "engagement.dispatch", detail="MissingGreenlet: greenlet_spawn has not been called")
+    assert "rollback" in mg.lower() and "explicit core update" in mg.lower()
+
+    ig = rb.runbook_context("worker_task_failed", "talk_bridge", detail="disabled access to Instagram Direct Messaging Outside of Instagram App")
+    assert "Connected tools" in ig and "Allow access to messages" in ig
+
+    dns = rb.runbook_context("worker_task_failed", "linkedin_messenger", detail="[Errno -2] Name or service not known")
+    assert "quiet retry" in dns
+
+    queue = rb.runbook_context("worker_dark", "comment-autoreply", detail="talk_bridge_sync and sync_all_analytics occupied default")
+    assert "rolling 30d lookback" in queue
+
+    loop = rb.runbook_context("infra_alert", "ops", title="eng-brain delegated #3726")
+    assert "never re-ingest" in loop
+
+
 # ---------------------------------------------------------- alert gate tests
 
 

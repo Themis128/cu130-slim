@@ -47,9 +47,11 @@ def _settings():
     )
 
 
-def _wire(monkeypatch, *, rate_limited=False):
+def _wire(monkeypatch, *, rate_limited=False, dm_access_disabled=False):
     """Patch all shared external seams of the poller."""
     monkeypatch.setattr(IM, "is_instagram_app_rate_limited", AsyncMock(return_value=rate_limited))
+    monkeypatch.setattr(IM, "is_instagram_dm_access_disabled", AsyncMock(return_value=dm_access_disabled))
+    monkeypatch.setattr(IM, "record_instagram_dm_access_disabled", AsyncMock(return_value=False))
     monkeypatch.setattr(IM, "set_instagram_app_rate_limited", AsyncMock())
     monkeypatch.setattr(IM, "decrypt_token", lambda t: "tok")
     monkeypatch.setattr(IM, "check_cooldown", AsyncMock(return_value=True))
@@ -267,6 +269,52 @@ async def test_process_rate_limited_uses_bridge(monkeypatch):
     assert n == 1
     factory.assert_not_called()  # Graph API skipped while breaker open
     bridge.send_instagram_dm_message.assert_awaited_once_with("u1", "reply")
+
+
+@pytest.mark.asyncio
+async def test_process_dm_access_breaker_skips_api_lanes_but_uses_bridge(monkeypatch):
+    """Meta's (#200) DM-access rejection is an owner setting. While the
+    per-account breaker is open, neither Graph nor private API may be probed
+    every 3 minutes; the ordinary browser session remains the fallback."""
+    _wire(monkeypatch, dm_access_disabled=True)
+    graph_factory = Mock()
+    private_factory = Mock()
+    monkeypatch.setattr(IM, "InstagramAPIClient", graph_factory)
+    monkeypatch.setattr(IM, "InstagramPrivateDMClient", private_factory)
+    monkeypatch.setattr(IM, "decrypt_field", lambda v: v)
+    bridge = _bridge(
+        convos={"conversations": [{"id": "c1", "participant_id": "u1", "name": "Ada"}]},
+        msgs={"messages": [{"is_sent_by_viewer": False, "text": "hi"}]},
+    )
+    _wire_bridge(monkeypatch, bridge)
+    acct = _account({"instagram_auto_reply": {"enabled": True}, "private_api_session_id": "sid"})
+
+    n = await IM._process_account(None, acct, {}, {}, "t", "a", "u")
+    assert n == 1
+    graph_factory.assert_not_called()
+    private_factory.assert_not_called()
+    bridge.send_instagram_dm_message.assert_awaited_once_with("u1", "reply")
+
+
+@pytest.mark.asyncio
+async def test_process_dm_access_error_opens_backoff_and_falls_back(monkeypatch):
+    _wire(monkeypatch)
+    record = AsyncMock(return_value=True)
+    monkeypatch.setattr(IM, "record_instagram_dm_access_disabled", record)
+    err = _err(403, "(#200) account owner has disabled access to Instagram Direct Messaging Outside of Instagram App")
+    monkeypatch.setattr(
+        IM,
+        "InstagramAPIClient",
+        lambda **k: SimpleNamespace(get_conversations=AsyncMock(side_effect=err), get_me=AsyncMock()),
+    )
+    bridge = _bridge()
+    _wire_bridge(monkeypatch, bridge)
+    acct = _account({})
+
+    n = await IM._process_account(None, acct, {}, {}, "t", "a", "u")
+    assert n == 0
+    record.assert_awaited()
+    assert str(record.await_args.args[0]) == str(acct.id)
 
 
 @pytest.mark.asyncio

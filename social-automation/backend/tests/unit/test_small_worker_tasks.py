@@ -83,6 +83,21 @@ async def test_analytics_sync_all_teams(monkeypatch):
     monkeypatch.setattr(AT, "sync_team_analytics", AsyncMock(return_value=res))
     out = await AT._sync_all_analytics_async()
     assert out["teams"] == 2 and out["synced"] == 10 and out["errors"] == ["e1", "e1"]
+    assert out["days"] == 30
+    assert [c.kwargs["days"] for c in AT.sync_team_analytics.await_args_list] == [30, 30]
+
+
+@pytest.mark.asyncio
+async def test_analytics_sync_all_honours_explicit_deep_lookback(monkeypatch):
+    t1 = SimpleNamespace(id=uuid.uuid4())
+    db = _DB([[t1]])
+    monkeypatch.setattr(AT, "_worker_db", lambda: _ACM(db))
+    res = SimpleNamespace(synced=1, errors=[])
+    sync = AsyncMock(return_value=res)
+    monkeypatch.setattr(AT, "sync_team_analytics", sync)
+    out = await AT._sync_all_analytics_async(days=365)
+    assert out["days"] == 365
+    assert sync.await_args_list[0].kwargs["days"] == 365
 
 
 @pytest.mark.asyncio

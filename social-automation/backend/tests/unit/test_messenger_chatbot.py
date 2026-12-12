@@ -29,8 +29,13 @@ class _Redis:
         self.kv[k] = v
         self.ttls[k] = t
 
-    async def set(self, k, v):
+    async def set(self, k, v, ex=None, nx=False):
+        if nx and k in self.kv:
+            return False
         self.kv[k] = v
+        if ex is not None:
+            self.ttls[k] = ex
+        return True
 
     async def get(self, k):
         return self.kv.get(k)
@@ -138,15 +143,50 @@ async def test_ig_app_rate_limit(redis):
 
 
 @pytest.mark.asyncio
+async def test_ig_dm_access_disabled_classifier_and_breaker(redis):
+    err = RuntimeError("OAuthException: (#200) The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App")
+    assert M.is_instagram_dm_access_disabled_error(err) is True
+    assert M.is_instagram_dm_access_disabled_error(RuntimeError("The account owner has disabled access to Instagram direct messages")) is True
+    assert M.is_instagram_dm_access_disabled_error(RuntimeError("permission denied")) is False
+
+    assert await M.is_instagram_dm_access_disabled("acct-a") is False
+    assert await M.set_instagram_dm_access_disabled("acct-a", 60) is True
+    assert await M.set_instagram_dm_access_disabled("acct-a", 60) is False  # atomic opener token
+    assert await M.is_instagram_dm_access_disabled("acct-a") is True
+    assert await M.is_instagram_dm_access_disabled("acct-b") is False  # per-account, not fleet-wide
+
+
+@pytest.mark.asyncio
+async def test_record_ig_dm_access_disabled_alerts_owner_action_once(redis, monkeypatch):
+    import app.services.slack_notifications as SN
+
+    alert = AsyncMock()
+    monkeypatch.setattr(SN, "send_telegram_alert", alert)
+    err = RuntimeError("The account owner has disabled access to Instagram Direct Messaging Outside of Instagram App")
+
+    assert await M.record_instagram_dm_access_disabled("acct-a", err, account_label="@cloudless.gr") is True
+    assert await M.record_instagram_dm_access_disabled("acct-a", err, account_label="@cloudless.gr") is True
+    assert alert.await_count == 1
+    text = alert.await_args.args[1]
+    assert "@cloudless.gr" in text
+    assert "Settings and privacy" in text
+    assert "Connected tools" in text
+    assert "Allow access to messages" in text
+    assert await M.record_instagram_dm_access_disabled("acct-a", RuntimeError("other")) is False
+
+
+@pytest.mark.asyncio
 async def test_redis_down_defaults(monkeypatch):
     monkeypatch.setattr(M, "_get_redis", AsyncMock(side_effect=RuntimeError("down")))
     assert await M.check_cooldown("a", "t") is True
     assert await M.is_thread_paused("a", "t") is False
     assert await M.is_instagram_app_rate_limited() is False
+    assert await M.is_instagram_dm_access_disabled("a") is False
     assert await M.has_disclosed("a", "t") is False
     await M.set_cooldown("a", "t")
     await M.mark_disclosed("a", "t")
     await M.set_instagram_app_rate_limited(10)
+    await M.set_instagram_dm_access_disabled("a", 10)
     assert await M.get_thread_config("a", "t") == {}
 
 

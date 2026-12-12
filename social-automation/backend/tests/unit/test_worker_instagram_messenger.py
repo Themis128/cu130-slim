@@ -139,6 +139,8 @@ async def test_poll_account_loop(monkeypatch):
 def _bot_patches(monkeypatch, **kw):
     """Patch every bot-helper seam; kwargs tweak returns."""
     monkeypatch.setattr(IG, "is_instagram_app_rate_limited", AsyncMock(return_value=kw.get("app_limited", False)))
+    monkeypatch.setattr(IG, "is_instagram_dm_access_disabled", AsyncMock(return_value=kw.get("dm_access_disabled", False)))
+    monkeypatch.setattr(IG, "record_instagram_dm_access_disabled", AsyncMock(return_value=kw.get("dm_access_error", False)))
     monkeypatch.setattr(IG, "check_cooldown", AsyncMock(return_value=kw.get("cooldown_ok", True)))
     monkeypatch.setattr(IG, "is_thread_paused", AsyncMock(return_value=kw.get("paused", False)))
     monkeypatch.setattr(IG, "set_cooldown", AsyncMock())
