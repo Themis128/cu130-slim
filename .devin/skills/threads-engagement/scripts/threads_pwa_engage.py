@@ -173,13 +173,14 @@ def reload_blank_renderer(w):
     """Refresh a blank PWA once before killing its browser process.
 
     Edge/Chromium PWA blank-screen reports include stale service-worker and
-    first-paint states where a plain reload recovers the surface. This is the
-    least invasive repair: no cookies, site data, extensions, or login state
-    are touched.
+    first-paint states where a hard reload recovers the surface. Shift+F5 is
+    deliberate: normal F5 can still be service-worker-controlled, while the
+    hard reload bypasses the worker for that load. This is the least invasive
+    repair: no cookies, site data, extensions, or login state are touched.
     """
     try:
         activate(w)
-        auto.SendKeys("{F5}")
+        auto.SendKeys("{Shift}{F5}")
         log_event("blank-renderer-reload", result="sent")
     except Exception as exc:  # noqa: BLE001 — UIA focus is best-effort
         log_event("blank-renderer-reload", result="send-failed", error=str(exc)[:160])

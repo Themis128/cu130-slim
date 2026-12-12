@@ -67,7 +67,7 @@ Facts and hazards:
   the cloudless.gr identity without clearing cookies or re-login, and an
   extension-free relaunch also worked. A later blank-PWA report matched
   the documented Edge/Chromium stale-service-worker/first-paint class
-  where a plain refresh can recover, so the driver now sends one F5 first.
+  where a hard refresh can recover, so the driver now sends one Shift+F5 first (normal F5 can remain service-worker-controlled).
   If the feed DOM is still absent it restarts the PWA normally, then
   retries with `--disable-extensions` ONLY when that browser process owns
   no non-Threads windows; shared browser processes are never killed.

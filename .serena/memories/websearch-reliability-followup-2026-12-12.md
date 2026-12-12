@@ -18,11 +18,13 @@ Findings:
   broken page. This supports keeping extension-free launch as a fallback, but
   not as proof that one specific extension was the culprit.
 
-Action: `threads_pwa_engage.py` now sends one F5 refresh before process
-restart when the Threads window exists but no feed/nav DOM reaches UIA. This
-is the least-invasive repair: it touches neither cookies nor login state. If
-the surface stays blank, the existing dedicated-process normal restart then
-extension-free restart ladder remains unchanged.
+Action: `threads_pwa_engage.py` now sends one Shift+F5 hard reload before
+process restart when the Threads window exists but no feed/nav DOM reaches
+UIA. Microsoft/Chrome PWA documentation notes that normal F5 can remain
+service-worker-controlled, while hard reload bypasses the service worker for
+that load. This is the least-invasive repair: it touches neither cookies nor
+login state. If the surface stays blank, the existing dedicated-process
+normal restart then extension-free restart ladder remains unchanged.
 
 ## Cloudflare R2 backend_error noise
 
