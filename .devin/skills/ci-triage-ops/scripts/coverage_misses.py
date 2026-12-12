@@ -83,11 +83,20 @@ def _expand(spec: str) -> list[int]:
     return lines
 
 
+#  prefixes every line with "job	step	timestamp	"
+# (step names may contain spaces) and raw job logs prefix
+# "2026-12-11T23:25:50.49Z ". Strip both so the row/gate regexes see the
+# bare content — broke silently 2026-12-12: prefixed rows never matched
+# ROW_RE -> "no coverage table rows parsed" on a real gate failure.
+PREFIX_RE = re.compile(r"^\S+	[^	]+	\S+Z\s+|^\d{4}-\d{2}-\d{2}T\S+Z\s+")
+
+
 def parse_log(log: str) -> tuple[list[tuple[str, str, list[int]]], str | None]:
     """Return ([(path, raw_missing_spec, expanded_lines)], gate_line)."""
     rows = []
     gate = None
     for line in log.splitlines():
+        line = PREFIX_RE.sub("", line)
         g = GATE_RE.search(line)
         if g and gate is None:
             gate = g.group(1).strip()[:200]
