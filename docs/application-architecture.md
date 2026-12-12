@@ -918,6 +918,16 @@ Beat Schedule:
 │ poll-linkedin-messenger  │ linkedin_messenger.poll        │ 6h       │
 │                          │  (LinkedIn rate-limits browser  │          │
 │                          │   DM polling hard)              │          │
+│ comment-autoreply-       │ comment_autoreply.             │ 30m      │
+│  sweep                   │  comment_autoreply_sweep       │          │
+│                          │  (full-auto comment replies on  │          │
+│                          │   LI org / FB Page / IG;        │          │
+│                          │   COMMENT_AUTOREPLY_ENABLED     │          │
+│                          │   kill-switch; analytics_events │          │
+│                          │   dedupe + human-gate queue     │          │
+│                          │   ownership — see               │          │
+│                          │   .devin/skills/                │          │
+│                          │   comment-autoreply-ops)        │          │
 │ ops-agent-sweep          │ ops_agent.ops_agent_sweep       │ */5      │
 │ telegram-incidents-ingest│ telegram_incidents.ingest       │ */5      │
 │ notify-archive-ingest    │ notify_archive.ingest           │ */5 :03  │
