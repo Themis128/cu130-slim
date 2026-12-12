@@ -131,9 +131,9 @@ async def test_latest_summary_empty_and_populated():
     newest = datetime.now(UTC)
     batch = uuid.uuid4()
     rows = [
-        SimpleNamespace(batch_id=batch, platform="messenger", unread=True, sender_name="Alice", thread_id="t1", preview="hi", meta={"intent": "business"}),
-        SimpleNamespace(batch_id=batch, platform="messenger", unread=False, sender_name="Bob", thread_id="t2", preview=None, meta={}),
-        SimpleNamespace(batch_id=batch, platform="instagram", unread=True, sender_name=None, thread_id="ig9", preview="yo", meta={}),
+        SimpleNamespace(batch_id=batch, platform="messenger", unread=True, sender_name="Alice", thread_id="t1", preview="hi"),
+        SimpleNamespace(batch_id=batch, platform="messenger", unread=False, sender_name="Bob", thread_id="t2", preview=None),
+        SimpleNamespace(batch_id=batch, platform="instagram", unread=True, sender_name=None, thread_id="ig9", preview="yo"),
     ]
     db = _FakeDB([_ScalarResult(newest), _ScaleResult(rows)])
     s = await IS.latest_summary(db, team)
@@ -178,8 +178,7 @@ async def test_capture_persists_batch(monkeypatch):
     import app.api.inbox as inbox_api
 
     monkeypatch.setattr(inbox_api, "fetch_team_conversations", AsyncMock(return_value=convs))
-    monkeypatch.setattr(IS, "_classify_preview", AsyncMock(return_value="question"))
-    db = _FakeDB([_AllResult([])])
+    db = _FakeDB([])
     out = await IS.capture(db, team)
     assert out["conversations"] == 2
     assert out["by_platform"] == {"messenger": 1, "whatsapp": 1}
@@ -187,109 +186,7 @@ async def test_capture_persists_batch(monkeypatch):
     snap = db.added[0]
     assert snap.team_id == team and snap.platform == "messenger"
     assert snap.preview is not None and len(snap.preview) == 500  # truncated
-    assert db.added[1].meta == {} and db.added[0].meta == {"url": "http://u", "intent": "question"}
-
-
-def _conversation(platform, account_id, thread_id, preview, timestamp, *, sender="Sender", url=None):
-    return SimpleNamespace(
-        platform=platform,
-        account_id=account_id,
-        account_name=f"{platform} account",
-        thread_id=thread_id,
-        sender_name=sender,
-        preview=preview,
-        unread=True,
-        e2ee=False,
-        timestamp=timestamp,
-        url=url,
-    )
-
-
-@pytest.mark.asyncio
-async def test_prior_triage_first_hit_per_thread():
-    team = uuid.uuid4()
-    newest = datetime.now(UTC).isoformat()
-    older = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
-    rows = [
-        ("messenger", "a1", "t1", newest, "business"),
-        ("messenger", "a1", "t1", older, "spam"),
-        ("messenger", "a1", "t2", older, "question"),
-    ]
-    out = await IS._prior_triage(_FakeDB([_AllResult(rows)]), team)
-    assert out[("messenger", "a1", "t1")] == (newest, "business")
-    assert out[("messenger", "a1", "t2")] == (older, "question")
-
-
-@pytest.mark.asyncio
-async def test_capture_triage_reuses_prior_and_alerts_once(monkeypatch):
-    team = uuid.uuid4()
-    ts = datetime.now(UTC).isoformat()
-    convs = [
-        _conversation("whatsapp", "a1", "reuse", "same thread", ts),
-        _conversation("messenger", "a2", "new-business", "what does it cost?", ts, sender="Buyer"),
-        _conversation("instagram", "a3", "new-personal", "hello there", ts, sender="Friend"),
-    ]
-    import app.api.inbox as inbox_api
-
-    monkeypatch.setattr(inbox_api, "fetch_team_conversations", AsyncMock(return_value=convs))
-    classifier = AsyncMock(side_effect=["business", "personal"])
-    alert = AsyncMock()
-    monkeypatch.setattr(IS, "_classify_preview", classifier)
-    monkeypatch.setattr(IS, "_alert_new_inbound", alert)
-
-    prior_rows = [("whatsapp", "a1", "reuse", ts, "greeting")]
-    db = _FakeDB([_AllResult(prior_rows)])
-    out = await IS.capture(db, team)
-
-    assert out["triaged"] == 2
-    assert out["alerts"] == 1
-    assert classifier.await_count == 2  # the unchanged prior thread is not re-classified
-    assert db.added[0].meta["intent"] == "greeting"
-    assert db.added[1].meta["intent"] == "business"
-    assert db.added[2].meta["intent"] == "personal"
-    alert.assert_awaited_once()
-    alerts = alert.await_args.args[0]
-    assert len(alerts) == 1 and alerts[0]["platform"] == "messenger" and alerts[0]["sender"] == "Buyer"
-
-
-@pytest.mark.asyncio
-async def test_classify_preview_calls_detector_and_fails_closed(monkeypatch):
-    import app.core.config as config
-    import app.services.messenger_chatbot as chatbot
-
-    monkeypatch.setattr(
-        config,
-        "get_settings",
-        lambda: SimpleNamespace(CLOUDFLARE_API_TOKEN="tok", CLOUDFLARE_ACCOUNT_ID="acct", DMR_BASE_URL="http://dmr"),
-    )
-    detect = AsyncMock(return_value="question")
-    monkeypatch.setattr(chatbot, "detect_intent", detect)
-    assert await IS._classify_preview("is this available?") == "question"
-    detect.assert_awaited_once_with("is this available?", "tok", "acct", "http://dmr")
-
-    monkeypatch.setattr(chatbot, "detect_intent", AsyncMock(side_effect=RuntimeError("down")))
-    assert await IS._classify_preview("anything") == "unknown"
-
-
-@pytest.mark.asyncio
-async def test_alert_new_inbound_consolidates_and_swallows_failures(monkeypatch):
-    import app.services.slack_notifications as slack
-
-    send = AsyncMock()
-    monkeypatch.setattr(slack, "send_telegram_alert", send)
-    alerts = [
-        {"platform": "messenger", "sender": f"S{i}", "intent": "business", "preview": f"preview {i}"} for i in range(6)
-    ]
-    await IS._alert_new_inbound(alerts)
-    send.assert_awaited_once()
-    severity, text = send.await_args.args
-    assert severity == "intel"
-    assert "6 inbound DM thread(s)" in text
-    assert "(+1 more)" in text
-    assert text.count("•") == 5
-
-    send.side_effect = RuntimeError("telegram down")
-    await IS._alert_new_inbound(alerts[:1])  # must not raise
+    assert db.added[1].meta == {} and db.added[0].meta == {"url": "http://u"}
 
 
 @pytest.mark.asyncio
@@ -405,6 +302,56 @@ async def test_run_report_builds_and_sends(monkeypatch):
     monkeypatch.setattr(svc, "_send", AsyncMock(return_value=sent))
     out = await FT._run_report("lead_pulse", send=True)
     assert out == {"report": "lead_pulse", "emailed": True, "email_error": None, "sections": 1}
+
+
+@pytest.mark.asyncio
+async def test_run_report_journals_each_team_brain(monkeypatch):
+    """send=True feeds the report back into every team's company_brain."""
+    import app.db.session as dbs
+    import app.services.company_brain as cb
+    import app.services.funnel_reports as svc
+
+    report = FR.FunnelReport(key="exec_digest", title="T", subject="s", preheader="p")
+    report.line("S", "x")
+    monkeypatch.setattr(svc, "BUILDERS", {"exec_digest": AsyncMock(return_value=report)})
+    monkeypatch.setattr(svc, "_send", AsyncMock(side_effect=lambda r: r))
+    remember = AsyncMock(return_value=True)
+    monkeypatch.setattr(cb, "company_brain_enabled", lambda: True)
+    monkeypatch.setattr(cb, "remember", remember)
+
+    tid = uuid.uuid4()
+    monkeypatch.setattr(_TeamResult, "all", lambda self: [tid])
+
+    class _AM:
+        async def __aenter__(self):
+            return _FakeDB([_TeamResult()])
+
+        async def __aexit__(self, *a):
+            return False
+
+    monkeypatch.setattr(dbs, "async_session_maker", lambda: _AM())
+    out = await FT._run_report("exec_digest", send=True)
+    assert out["report"] == "exec_digest"
+    assert remember.await_count == 1
+    args, kwargs = remember.await_args
+    assert args[0] == tid
+    assert args[1].startswith("funnel-report-exec_digest-")
+    assert "T" in args[2]
+    assert args[3]["kind"] == "funnel_report" and args[3]["report"] == "exec_digest"
+
+
+@pytest.mark.asyncio
+async def test_run_report_journal_failure_does_not_break_send(monkeypatch):
+    import app.db.session as dbs
+    import app.services.funnel_reports as svc
+
+    report = FR.FunnelReport(key="lead_pulse", title="T", subject="s", preheader="p")
+    report.line("S", "x")
+    monkeypatch.setattr(svc, "BUILDERS", {"lead_pulse": AsyncMock(return_value=report)})
+    monkeypatch.setattr(svc, "_send", AsyncMock(side_effect=lambda r: r))
+    monkeypatch.setattr(dbs, "async_session_maker", lambda: (_ for _ in ()).throw(RuntimeError("no db")))
+    out = await FT._run_report("lead_pulse", send=True)
+    assert out["report"] == "lead_pulse"
 
 
 class _TeamResult:

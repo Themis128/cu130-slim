@@ -104,6 +104,46 @@ def _dedupe_lock(key: str) -> Any:
         return None, None
 
 
+async def _journal_report(key: str, report: Any) -> None:
+    """Feed a finished report back into every team's company_brain.
+
+    The brains (central_brain daily plan, funnel_brain sweep, and any
+    other recall consumer) read company_brain — a report that is only
+    emailed out is invisible to them. One doc per team keyed
+    ``funnel-report-<key>-<day>`` upserts, so same-day reruns replace
+    rather than pile up. Never breaks delivery on failure.
+    """
+    try:
+        from sqlalchemy import select
+
+        from app.db.session import async_session_maker
+        from app.models.user import Team
+        from app.services import company_brain
+
+        if not company_brain.company_brain_enabled():
+            return
+        async with async_session_maker() as db:
+            team_ids = (await db.execute(select(Team.id))).scalars().all()
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+
+        day = datetime.now(ZoneInfo("Europe/Athens")).date().isoformat()
+        for tid in team_ids:
+            await company_brain.remember(
+                tid,
+                f"funnel-report-{key}-{day}",
+                report.to_text()[:6000],
+                {
+                    "kind": "funnel_report",
+                    "report": key,
+                    "day": day,
+                    "emailed": bool(report.emailed),
+                },
+            )
+    except Exception:  # noqa: BLE001 — journal is best-effort
+        logger.warning("funnel report journal failed for %s", key, exc_info=True)
+
+
 async def _run_report(key: str, send: bool) -> dict[str, Any]:
     from app.services.funnel_reports import BUILDERS, _send
 
@@ -112,6 +152,7 @@ async def _run_report(key: str, send: bool) -> dict[str, Any]:
     if send:
         report = await _send(report)
         emailed = report.emailed
+        await _journal_report(key, report)
         try:
             from app.services import nextcloud_export
 
