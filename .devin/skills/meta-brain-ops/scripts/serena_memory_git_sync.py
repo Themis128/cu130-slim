@@ -299,10 +299,16 @@ def merge_memory_trees(repo: Path, worktree: Path) -> dict[str, int]:
         local_text = blob_text(repo, local_oid)
         upstream_text = blob_text(repo, upstream_oid)
         dest = memory_destination(worktree, path)
-        if len(local_text) > len(upstream_text) and local_text.startswith(upstream_text):
+        base_text = blob_text(repo, base_oid) if base_oid else ""
+        if (
+            len(local_text) > len(upstream_text)
+            and local_text.startswith(upstream_text)
+            and upstream_text.startswith(base_text)
+        ):
             # Append-only memory lanes often propagate upstream first, then append
-            # locally before reconciliation. The exact-prefix form proves no
-            # upstream byte is lost, so taking local is a safe fast path.
+            # locally before reconciliation. Requiring both exact-prefix edges
+            # proves no upstream or base byte was edited/deleted, so taking
+            # local is a safe fast path.
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(local_text, encoding="utf-8")
             stats["taken_local"] += 1
@@ -311,7 +317,7 @@ def merge_memory_trees(repo: Path, worktree: Path) -> dict[str, int]:
             stats["kept_upstream"] += 1
             continue
         merged = merge_file_text(
-            blob_text(repo, base_oid) if base_oid else "",
+            base_text,
             local_text,
             upstream_text,
             path,
