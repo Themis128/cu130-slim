@@ -178,14 +178,6 @@ grounded in `services/ops_runbooks.py` → whitelisted reruns
 (`ALLOWED_RERUN_TASKS`, read-only) or Telegram escalation. Skills:
 `incident-resolution-ops`, `ntfy-ops`, `telegram-archive-ops`.
 
-Delegation loop (30-min WSL cron): `notify-brain-ops` `notify_ingest.py`
-sweeps escalated/open incidents, open ntfy clusters, and every watcher's
-liveness (gmail-watch estate, domain-mail watches, report-delivery),
-fingerprint-dedupes, and stages `### notify-*` actionable items into the
-serena `meta-brain-ledger`. The MetaBrainTick triages and delegates them.
-What ops-agent can't resolve escalates up; what notify-ingest stages, the
-meta-brain delegates.
-
 ## Container restart rules
 
 - `social-api` — restart after any `app/api/*.py`, `app/services/*.py`, `app/models/*.py`, or Alembic change. Files are bind-mounted — pull/checkout then restart; no cp needed.
@@ -812,6 +804,7 @@ Tasks are routed to dedicated queues via `task_routes` in `app/worker/celery_app
 - Worker env/volumes/depends_on are shared via YAML anchors (`x-worker-env`, `x-worker-volumes`, `x-worker-depends`) in `docker-compose.yml`.
 - The `social-worker-default` container consumes both `default` and `celery` queues — the `celery` queue catches any task that wasn't explicitly routed.
 - `meta_brain` runs on the `default` queue despite its name — the `meta` queue is reserved for Meta-platform isolation. It is the 30-minute funnel/publish supervisor: automatic action is limited to idempotent requeues; every sweep must leave an `audit_logs` row with `action=meta-brain-sweep`.
+- The out-of-stack meta-brain (`meta-brain-ops`, Windows schtasks `MetaBrainTick` 2h + WSL backup) owns cross-estate orchestration — including the standing `reporting-estate-orchestration` item (verify the report estate per tick via `report-orchestration-ops/scripts/report_estate_check.py`, delegate stale findings to owning lanes). Contract: `docs/ops/reporting-orchestration.md`.
 - Health checks use worker-specific hostnames: `publishing@%h`, `media@%h`, `default@%h`, `messenger@%h`, `meta@%h`.
 - Verify: `docker compose exec -T social-worker-publishing celery -A app.worker.celery_app inspect ping` — should show 5 nodes online.
 - Verify queue routing: `docker compose exec -T social-worker-publishing celery -A app.worker.celery_app inspect active_queues`.

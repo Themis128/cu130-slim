@@ -82,6 +82,14 @@ item with `state: actionable` + a pointer to the relevant skill lane.
   Windows-hosted claim/backoff dir, and legacy lane-local logs/output. One
   lane missing or uninspected is a redundancy warning, not estate death, when
   the sibling lane is armed and fresh.
+- `scripts/serena_mem_sync.py` — deployed to `C:\Users\tbaltzakis\scripts\`,
+  schtasks `SerenaMemSync` every 30 min. Union-syncs the two divergent
+  `.serena/memories` stores (Windows vs WSL — serena `write_memory` lands in
+  EITHER); newest-mtime-wins conflicts, no deletions. Drift across two sync
+  passes = a finding. See `docs/ops/reporting-orchestration.md` § parity.
+- Sister lane `report-orchestration-ops` — the standing
+  `reporting-estate-orchestration` item's verify tool
+  (`report_estate_check.py`), datalake gate, and lane-routing table.
 
 ## Operating rules (inherited, absolute)
 

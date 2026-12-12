@@ -5,7 +5,9 @@ in PR #3545 and hardened by the observability follow-up. It is a bounded
 supervisor over the funnel/publish/control-plane signals. The canonical
 cross-estate meta-brain is the out-of-stack `meta-brain-ops` cron lane in
 `.devin/skills/meta-brain-ops/`; it survives Docker/stack outages and owns
-cross-estate delegation. The Celery supervisor is subordinate to that lane and
+cross-estate delegation — including reporting orchestration and the
+datalake-source gate (`docs/ops/reporting-orchestration.md`). The Celery
+supervisor is subordinate to that lane and
 must never become a second unrestricted driver.
 
 ## Why it exists
