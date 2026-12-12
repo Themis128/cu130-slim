@@ -2597,3 +2597,26 @@ Two repo checkouts exist on OFFICE and they serve different masters:
 See `docs/infrastructure-automation-mcp.md` — the audited operations surface
 (inventory-driven docker/host/k8s tools) that agents should prefer over
 improvised SSH lanes.
+
+## Inbound comment-reply automation (2026-12-12)
+
+Owner directive: inbound comments on our own posts/newsletter/media get answered
+full-auto, with guardrails. Three cooperating lanes share one ownership/dedup
+contract (exactly one public reply per comment, ever):
+
+- `comment_autoreply_sweep` — full-auto lane: poll comments on recent own posts
+  (LinkedIn Company Page incl. newsletter comments, Facebook Page, Instagram) →
+  classify (spam/abuse/escalate/pricing/question/praise/lead) → DMR draft
+  grounded in post text → quality+groundedness+style triple gate → post via
+  official API, human-paced. Escalate bucket (legal/refund/fraud) pages the
+  owner on P2 Telegram instead of replying. Kill switch
+  `COMMENT_AUTOREPLY_ENABLED` + caps env-driven.
+- `social_community` / `linkedin_community` — gated moderation lanes: spam-hide
+  (alert-only by default) + seed `pending_human_gate` reply actions that the
+  full-auto lane respects as ownership markers.
+- DM auto-reply — private-message surface, separate from public comments.
+
+The webhook instant-reply lane (`comment_reply.py`) is CLOSED (superseded) —
+do not resurrect without dedup design. Full architecture, guardrail contract,
+platform coverage, and evidence commands: `docs/comment-reply-automation-architecture.md`;
+ops runbook: `.devin/skills/comment-autoreply-ops/SKILL.md`.
