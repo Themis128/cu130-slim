@@ -372,12 +372,14 @@ async def _generate_copy(
 ) -> tuple[str, list[str], dict | None]:
     """Full production chain — same services as /api/v1/ai/generate-content."""
     from app.services.content_guides import CONTENT_SCHEMA, HASHTAG_RULES, PLATFORM_GUIDES
+    from app.services.content_sanitizer import APPROVED_CLAIMS
     from app.services.inference import call_inference
     from app.services.plain_english import PLAIN_ENGLISH_RULES, SOFIA_POST_SPEC, rewrite_plain_english
     from app.services.quality_pipeline import apply_quality_pipeline
 
     guide = PLATFORM_GUIDES.get(action.platform, PLATFORM_GUIDES["linkedin"])
     brand_section = f"\n\nBRAND CONTEXT:\n{brand_ctx}\n" if brand_ctx else ""
+    claims = ", ".join(APPROVED_CLAIMS)
 
     # Trend-driven media rule: cite a live niche-filtered signal when one
     # exists — never fabricated, never forced (empty when the feed has no
@@ -395,6 +397,15 @@ Include emojis: true
 
 {PLAIN_ENGLISH_RULES}
 {SOFIA_POST_SPEC}
+
+CLAIMS RULE (hard gate — the publish path refuses violators):
+- Every specific number (percent, money, duration, counts, statistics) must
+  be a documented real outcome. Approved canon: {claims}.
+- If the instruction or brand context carries other numbers, drop them —
+  never echo an undocumented statistic. Write around it with qualitative
+  language instead.
+- Anonymous client stories carrying numbers ("a founder saved €X") are
+  banned.
 
 {HASHTAG_RULES}
 
