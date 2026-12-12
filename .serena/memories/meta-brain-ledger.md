@@ -1134,3 +1134,12 @@ last_reported: -
 ## Threads forced-refresh correction 2026-12-12T14:12Z — done
 
 Follow-up web research corrected the hard-reload chord: Edge documents `Ctrl+F5`/`Ctrl+Shift+R` as hard refresh, and Chromium/Workbox service-worker guidance identifies `Ctrl+Shift+R` as the Windows forced refresh that bypasses HTTP cache plus the active service worker for that navigation. `uiautomation` upstream examples confirm `{Ctrl}{Shift}r` chord syntax. PR #3751 merged and the deployed Windows copy now matches sha256 `6547472dc6b7efb4a34d4a6e8cc16bb61deba73c384657aa35736473ff28a279`; post-deploy dry pass succeeded in 12s with correct `cloudless.gr` identity and no blank-renderer events.
+### notify-ntfy-ops-cloudless-ops-agent-ops-fsbridge-auto-r-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless [ops-agent/ops] fsbridge auto-rebind failed: FRESH_MOUNT_FAILED mount: /tm (x1)
+topics=cloudless-alerts prio=3 window 12-12 16:21..12-12 16:21 sample: [ops-agent/ops] fsbridge auto-rebind failed: FRESH_MOUNT_FAILED
+mount: /tmp/ubnt: special device /dev/sdd does not exist.
+       dmesg(1) may have more informat
+first_seen: 2026-12-12T14:30:47Z
+last_reported: -
+
