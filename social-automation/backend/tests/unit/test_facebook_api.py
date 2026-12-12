@@ -882,3 +882,19 @@ async def test_hide_comment_posts_is_hidden(client):
     assert call["url"].endswith("/789")
     assert call["data"]["is_hidden"] == "false"
     assert call["data"]["access_token"] == "tok-123"
+
+
+@pytest.mark.asyncio
+async def test_create_reel_requires_video_url(client):
+    with pytest.raises(ValueError, match="video_url is required"):
+        await client.create_reel_post("")
+
+
+@pytest.mark.asyncio
+async def test_create_reel_start_requires_video_id_and_upload_url(client):
+    fake = _FakeAsyncClient(_FakeResponse(200, {"video_id": "only-id"}))
+    with patch("app.services.facebook_api.httpx.AsyncClient") as mock_client:
+        mock_client.return_value = fake
+
+        with pytest.raises(RuntimeError, match="no video_id/upload_url"):
+            await client.create_reel_post("https://cdn.example.com/video.mp4")

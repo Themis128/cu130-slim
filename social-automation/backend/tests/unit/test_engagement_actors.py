@@ -1134,6 +1134,7 @@ async def test_ig_api_comment_reply_missing_gate_and_no_lane(monkeypatch):
         "error": "ig: comment not auto-acted",
         "skip": True,
     }
+    assert await ig_actor.act(_action(action="share"), _DB(None)) == {"error": "ig: share not auto-acted", "skip": True}
 
     async def no_lane(db):
         return None, None
