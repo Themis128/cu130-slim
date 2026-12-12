@@ -986,24 +986,48 @@ last_reported: -
 source: notify-ingest | surface: ntfy | lane: threads-engagement
 2026-12-12 11:47 pass exit 7 was not logout/wrong-account: the Threads PWA window existed but was a blank renderer with no feed/nav DOM exposed to UIA. Root-caused with live windows-desktop/UIA probes plus online research; normal dedicated-process restart restored the feed and extension-free restart is retained as fallback. Structural autoheal is in cu130-slim PR #3715 (auto-merge armed) and the live deployed `C:\Users\tbaltzakis\devin-scripts\threads_pwa_engage.py` already carries it. Verified cold-launch dry pass: cloudless.gr identity, like/follow candidates, clean owned-window cleanup. No passkey or login human gate.
 last_reported: -
-### notify-telegram-channel-credential-expired-eng-brain-1212 — state: actionable
+### notify-telegram-channel-credential-expired-eng-brain-1212 — state: waiting
+2026-12-12T13:45Z reclassified: the incident already carries eng-brain delegation issue #3669 (twitter token refresh failure) — mesh treaty forbids re-delegating. Waiting on the eng-brain lane; related to the known twitter/TBaltzakis UNDERSTATED row (db expired, live probe active). Watcher verification next tick.
 source: notify-ingest | surface: incidents | lane: manual-triage
 ops-agent escalated: [critical] cloudless
 [2026-12-12 12:26] telegram-channel/credential_expired on eng-brain sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
 first_seen: 2026-12-12T12:30:28Z
 last_reported: -
 
-### notify-ntfy-docker-wsl-sync-event-starting-exited-conta-1212 — state: actionable
+### notify-ntfy-docker-wsl-sync-event-starting-exited-conta-1212 — state: done
+2026-12-12T13:45Z closed as recovery-noise/mesh-owned. Web research (docker/for-win#610, forums.docker.com 144966/147552): containers with restart policies intermittently fail to auto-start after Windows host/Docker Desktop restarts under WSL2 — a known platform defect class, not estate code. The sync event STARTING exited containers is the remedy firing correctly, not a problem. Container lifecycle belongs to stack-ops/compose-healer per the mesh treaty; root driver remains host RAM pressure (host-resource structural lane).
 source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
 ntfy open cluster: Docker-WSL Sync Event starting exited containers: metabase, env-manager-backend, env-manag (x1)
 topics=devoptimizer-alerts prio=4 window 12-12 03:15..12-12 03:15 sample: starting exited containers: metabase, env-manager-backend, env-manager-frontend, instagram-private-api, languagetool, linkedin-mcp-server, warp-proxy, portainer
 first_seen: 2026-12-12T12:30:28Z
 last_reported: -
 
-### notify-ntfy-ops-cloudless-warning-master-deploy-watch-9-1212 — state: actionable
+### notify-ntfy-ops-cloudless-warning-master-deploy-watch-9-1212 — state: done
+2026-12-12T13:45Z closed as transient: subagent e0587e01 verified this was the celery still-coming-up window during the PR #3711 deploy race; manual verification immediately after passed (API healthy, 7 celery nodes pong, all workers current images). The watcher's retry-next-run design absorbed it.
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: [ops] cloudless :warning: master-deploy-watch: 90515c8d97018d960740c88136e9809cd6d7de12 de (x1)
 topics=cloudless-alerts prio=3 window 12-12 14:20..12-12 14:20 sample: :warning: master-deploy-watch: 90515c8d97018d960740c88136e9809cd6d7de12 deployed but health gate failed (attempt 1/3) — will retry next run
 first_seen: 2026-12-12T12:30:28Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-engagement-dispatch-1212 — state: actionable
+source: notify-ingest | surface: incidents | lane: agent-workforce + external-call-budget
+ops-agent escalated: :warning: Worker task failed `app.worker.tasks.engagement.dispatch_engagements`
+[2026-12-12 12:55] telegram-channel/infra_alert on engagement.dispatch_engagements sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: post-success timeout class: persist before optional post-processing
+first_seen: 2026-12-12T13:00:24Z
+last_reported: -
+
+### notify-telegram-channel-credential-expired-comment-auto-1212 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: 📌 ops live-state — 2026-12-12 12:46Z
+[2026-12-12 12:55] telegram-channel/credential_expired on comment-autoreply sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-12T13:00:24Z
+last_reported: -
+
+### notify-telegram-channel-infra-alert-devapp-channel-acti-1212 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: [critical] cloudless
+[2026-12-12 12:50] telegram-channel/infra_alert on devapp_channel_actions.run_channel_actions sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-12T13:00:24Z
 last_reported: -
 
