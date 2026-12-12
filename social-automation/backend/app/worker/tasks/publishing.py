@@ -61,6 +61,10 @@ _STALE_LOCK_MINUTES = 25
 # timeout the item defers (PENDING, scheduled forward) so it retries when
 # the dependency recovers instead of burning attempts or dying locked.
 _GATE_TIMEOUT_S = float(get_settings().PUBLISH_GATE_TIMEOUT_S)
+# The pipeline gets a slightly smaller wall-clock budget than the outer
+# wait_for so degraded inference fails open through the gate's normal path
+# instead of repeatedly hitting the queue-level defer safety net.
+_GATE_INNER_BUDGET_S = max(1.0, _GATE_TIMEOUT_S - 5.0)
 _GATE_RETRY_DELAY_S = int(get_settings().PUBLISH_GATE_RETRY_DELAY_S)
 
 # Meta-family platforms handled by the dedicated `meta` queue lane
@@ -390,6 +394,7 @@ async def _enforce_publish_quality(post: Post, account: SocialAccount, db: Async
         hashtags=list(getattr(post, "hashtags", None) or []),
         db=db,
         team_id=getattr(post, "team_id", None),
+        time_budget_s=_GATE_INNER_BUDGET_S,
     )
     if gate.content and gate.content != text:
         post.content_text = gate.content

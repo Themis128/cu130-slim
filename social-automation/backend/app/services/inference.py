@@ -1,11 +1,13 @@
 """Unified inference service — routes to Ollama (local) or any OpenAI-compatible cloud API."""
 
+import asyncio
 import json
 import logging
 import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -528,6 +530,7 @@ async def _call_workers_ai_chat(
     api_key: str,
     schema: dict | None = None,
     max_tokens: int | None = None,
+    timeout: float | None = None,
 ) -> dict:
     """Call a Cloudflare Workers AI text-generation model.
 
@@ -573,7 +576,7 @@ async def _call_workers_ai_chat(
         payload["max_tokens"] = max_tokens
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
-    async with httpx.AsyncClient(timeout=300.0) as client:
+    async with httpx.AsyncClient(timeout=timeout or 300.0) as client:
         resp = await client.post(url, headers=headers, json=payload)
         if resp.status_code != 200:
             raise HTTPException(status_code=502, detail=f"Cloudflare Workers AI error {resp.status_code}: {resp.text[:400]}")
@@ -1699,16 +1702,19 @@ async def _do_call_inference(
     max_tokens: int | None = None,
     allow_fallback: bool = True,
     platform: str | None = None,
+    timeout: float | None = None,
 ) -> dict:
     """Call the requested inference provider and return parsed JSON or text dict."""
     if provider_name == "dmr":
-        return await _call_dmr_chat(
-            prompt,
-            schema=schema,
-            model_override=model_override,
-            max_tokens=max_tokens,
-            platform=platform,
-        )
+        dmr_kwargs: dict[str, Any] = {
+            "schema": schema,
+            "model_override": model_override,
+            "max_tokens": max_tokens,
+            "platform": platform,
+        }
+        if timeout is not None:
+            dmr_kwargs["timeout"] = timeout
+        return await _call_dmr_chat(prompt, **dmr_kwargs)
 
     if provider_name == "dmr-vllm":
         # Experimental vLLM backend — manual selection only, safetensors models.
@@ -1796,7 +1802,7 @@ async def _do_call_inference(
                     )
                 raise
         try:
-            return await _call_workers_ai_chat(prompt, model=model, api_key=api_key or "", schema=schema, max_tokens=max_tokens)
+            return await _call_workers_ai_chat(prompt, model=model, api_key=api_key or "", schema=schema, max_tokens=max_tokens, timeout=timeout)
         except HTTPException as exc:
             if not _is_cf_quota_error(exc):
                 raise
@@ -1827,7 +1833,7 @@ async def _do_call_inference(
                     max_tokens=max_tokens,
                 )
             raise
-    return await _call_openai_compat(prompt, base_url=base_url, model=model, api_key=api_key or "", schema=schema, max_tokens=max_tokens)
+    return await _call_openai_compat(prompt, base_url=base_url, model=model, api_key=api_key or "", schema=schema, max_tokens=max_tokens, timeout=timeout)
 
 
 async def _text_provider_chain(
@@ -1905,6 +1911,7 @@ async def call_inference(
     endpoint: str = "",
     brand_context: str | None = None,
     platform: str | None = None,
+    timeout: float | None = None,
 ) -> dict:
     """Public inference entry point with usage tracking.
 
@@ -1918,6 +1925,10 @@ async def call_inference(
     ``platform`` (e.g. "linkedin", "instagram") feeds DMR's platform-aware
     model routing — long-form platforms get the 8B model, short-form get the
     mid instruct model. Ignored by non-DMR providers.
+
+    ``timeout`` optionally bounds each provider attempt (including local DMR
+    setup/arbitration, not just the HTTP read). ``None`` preserves the
+    historical provider-specific defaults.
     """
     # Prepend brand context to the prompt if provided
     if brand_context:
@@ -1970,7 +1981,7 @@ async def call_inference(
                 effective_override = model_override if candidate == provider_name else None
                 if effective_override and candidate != "cloudflare" and _WORKERS_AI_MODEL_RE.fullmatch(effective_override.strip()):
                     effective_override = None
-                result = await _do_call_inference(
+                provider_call = _do_call_inference(
                     prompt,
                     provider_name=candidate,
                     db=db,
@@ -1980,7 +1991,12 @@ async def call_inference(
                     max_tokens=max_tokens,
                     allow_fallback=False,
                     platform=platform,
+                    timeout=timeout,
                 )
+                if timeout is not None and timeout > 0:
+                    result = await asyncio.wait_for(provider_call, timeout=timeout)
+                else:
+                    result = await provider_call
                 used_provider = candidate
                 if candidate != provider_name:
                     fallback_used = candidate
@@ -1989,6 +2005,13 @@ async def call_inference(
             except HTTPException as exc:
                 last_error = exc
                 _circuit_record_failure(candidate)
+            except TimeoutError:
+                last_error = HTTPException(
+                    status_code=502,
+                    detail=f"Inference provider '{candidate}' timed out after {(timeout or 0.0):.1f}s",
+                )
+                _circuit_record_failure(candidate)
+                logger.warning("[inference] provider %s timed out after %.1fs", candidate, timeout or 0.0)
         else:
             if last_error:
                 raise last_error
@@ -2054,6 +2077,7 @@ async def _call_dmr_chat(
     model_override: str | None = None,
     max_tokens: int | None = None,
     platform: str | None = None,
+    timeout: float | None = None,
 ) -> dict:
     """Call Docker Model Runner (llama.cpp, OpenAI-compatible API on the host).
 
@@ -2072,13 +2096,16 @@ async def _call_dmr_chat(
     from app.services.dmr import call_dmr_chat
 
     try:
-        result = await call_dmr_chat(
-            prompt,
-            schema=schema,
-            model_override=model_override,
-            max_tokens=max_tokens,
-            platform=platform,
-        )
+        dmr_kwargs: dict[str, Any] = {
+            "schema": schema,
+            "model_override": model_override,
+            "max_tokens": max_tokens,
+            "platform": platform,
+        }
+        if timeout is not None:
+            dmr_kwargs["timeout"] = timeout
+            dmr_kwargs["allow_cold_timeout_extension"] = False
+        result = await call_dmr_chat(prompt, **dmr_kwargs)
     except ConnectionError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     # Normalize: dmr.py returns {"json": dict} for schema, {"text": str} otherwise
@@ -2110,6 +2137,7 @@ async def _call_openai_compat(
     api_key: str,
     schema: dict | None = None,
     max_tokens: int | None = None,
+    timeout: float | None = None,
 ) -> dict:
     system = "You are a helpful assistant. When asked to return JSON, output only valid JSON — no markdown, no explanation."
     user_msg = prompt
@@ -2128,7 +2156,7 @@ async def _call_openai_compat(
 
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
-    async with httpx.AsyncClient(timeout=300.0) as client:
+    async with httpx.AsyncClient(timeout=timeout or 300.0) as client:
         resp = await client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
         if resp.status_code != 200:
             raise HTTPException(status_code=502, detail=f"Provider error {resp.status_code}: {resp.text[:400]}")

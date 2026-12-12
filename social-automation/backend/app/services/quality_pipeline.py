@@ -16,9 +16,12 @@ version of the content is returned with a diagnostic report.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeVar
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,6 +29,60 @@ from app.services.cf_models import CF_TEXT_FREE
 from app.services.spellcheck import auto_correct, detect_gibberish
 
 logger = logging.getLogger(__name__)
+
+T = TypeVar("T")
+_BUDGET_EPSILON_S = 0.02
+
+
+class _PipelineBudgetTimeout(Exception):
+    """A pipeline step consumed the caller-provided wall-clock budget."""
+
+
+def _deadline_from_budget(time_budget_s: float | None) -> float | None:
+    """Translate an optional relative budget into a monotonic deadline."""
+    if time_budget_s is None or time_budget_s <= 0:
+        return None
+    return time.monotonic() + time_budget_s
+
+
+def _remaining_budget(deadline: float | None) -> float | None:
+    if deadline is None:
+        return None
+    return max(0.0, deadline - time.monotonic())
+
+
+async def _await_within_budget(
+    factory: Callable[[], Awaitable[T]],
+    *,
+    step: str,
+    deadline: float | None,
+    result: QualityResult,
+) -> T:
+    """Await one advisory pipeline step inside the remaining wall-clock budget.
+
+    A timeout is treated exactly like the pipeline's existing infrastructure
+    exceptions: non-fatal, annotated, and the caller continues with the best
+    content already available. The factory form avoids creating coroutines we
+    intentionally do not start after the budget is exhausted.
+    """
+    remaining = _remaining_budget(deadline)
+    if remaining is not None and remaining <= _BUDGET_EPSILON_S:
+        result.budget_exhausted = True
+        if step not in result.timeout_steps:
+            result.timeout_steps.append(step)
+        logger.warning("Quality pipeline budget exhausted before %s", step)
+        raise _PipelineBudgetTimeout(step)
+
+    try:
+        if remaining is None:
+            return await factory()
+        return await asyncio.wait_for(factory(), timeout=remaining)
+    except TimeoutError as exc:
+        result.budget_exhausted = True
+        if step not in result.timeout_steps:
+            result.timeout_steps.append(step)
+        logger.warning("Quality pipeline step %s timed out with the remaining gate budget", step)
+        raise _PipelineBudgetTimeout(step) from exc
 
 
 @dataclass
@@ -41,6 +98,8 @@ class QualityResult:
     gibberish_tokens: list[str] = field(default_factory=list)
     iterations: int = 0
     improved: bool = False
+    budget_exhausted: bool = False
+    timeout_steps: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -53,6 +112,8 @@ class QualityResult:
             "gibberish_tokens": self.gibberish_tokens,
             "iterations": self.iterations,
             "improved": self.improved,
+            "budget_exhausted": self.budget_exhausted,
+            "timeout_steps": self.timeout_steps,
         }
 
 
@@ -72,6 +133,8 @@ async def apply_quality_pipeline(
     run_seo: bool = True,
     topic: str = "",
     tone: str = "professional",
+    time_budget_s: float | None = None,
+    inference_timeout_s: float | None = None,
 ) -> QualityResult:
     """Apply the full quality pipeline to generated content.
 
@@ -93,6 +156,13 @@ async def apply_quality_pipeline(
         Maximum number of improvement rounds (default 2).
     run_nlp, run_spellcheck, run_seo : bool
         Toggle individual quality steps.
+    time_budget_s : float | None
+        Optional wall-clock budget for the whole advisory pipeline. Steps that
+        cannot fit are skipped/cancelled and the best available content is
+        returned. ``None`` preserves the historical unbounded behavior.
+    inference_timeout_s : float | None
+        Optional per-provider inference budget used by NLP, SEO meta, and the
+        improvement loop. ``None`` preserves provider defaults.
 
     Returns
     -------
@@ -105,14 +175,22 @@ async def apply_quality_pipeline(
     hashtags = hashtags or []
     result = QualityResult(content=content, hashtags=hashtags)
     effective_model = model or (CF_TEXT_FREE if provider_name == "cloudflare" else None)
+    deadline = _deadline_from_budget(time_budget_s)
 
     # ── Step 1: Spellcheck ──────────────────────────────────────────────
     if run_spellcheck and content:
         try:
-            corrected = await auto_correct(content)
+            corrected = await _await_within_budget(
+                lambda: auto_correct(content),
+                step="spellcheck",
+                deadline=deadline,
+                result=result,
+            )
             if corrected and corrected.strip():
                 result.content = corrected
                 result.spellcheck_applied = True
+        except _PipelineBudgetTimeout:
+            pass
         except Exception as exc:
             logger.warning("Spellcheck failed (non-fatal): %s", exc)
 
@@ -121,20 +199,28 @@ async def apply_quality_pipeline(
         try:
             # run_nlp_check_and_fix expects slides + caption; we pass empty slides
             # and just the caption so it fixes the body text.
-            _slides, fixed_caption, nlp_report = await run_nlp_check_and_fix(
-                slides=[],
-                caption=result.content,
-                provider_name=provider_name,
-                model=effective_model,
-                db=db,
-                team_id=team_id,
-                force_fix=True,
-                allow_fallback=True,
-                platform=platform,
+            _slides, fixed_caption, nlp_report = await _await_within_budget(
+                lambda: run_nlp_check_and_fix(
+                    slides=[],
+                    caption=result.content,
+                    provider_name=provider_name,
+                    model=effective_model,
+                    db=db,
+                    team_id=team_id,
+                    force_fix=True,
+                    allow_fallback=True,
+                    platform=platform,
+                    inference_timeout_s=inference_timeout_s,
+                ),
+                step="nlp",
+                deadline=deadline,
+                result=result,
             )
             if fixed_caption and fixed_caption.strip():
                 result.content = fixed_caption
             result.nlp_report = nlp_report.to_dict()
+        except _PipelineBudgetTimeout:
+            pass
         except Exception as exc:
             logger.warning("NLP check failed (non-fatal): %s", exc)
 
@@ -145,17 +231,33 @@ async def apply_quality_pipeline(
     # round even when the SEO score already meets the target.
     if not run_seo and result.content:
         try:
-            result.gibberish_tokens = await detect_gibberish(result.content)
+            result.gibberish_tokens = await _await_within_budget(
+                lambda: detect_gibberish(result.content),
+                step="gibberish",
+                deadline=deadline,
+                result=result,
+            )
+        except _PipelineBudgetTimeout:
+            pass
         except Exception as exc:
             logger.warning("Gibberish check failed (non-fatal): %s", exc)
 
     if run_seo:
         for iteration in range(max_iterations + 1):
+            if result.budget_exhausted:
+                break
             result.iterations = iteration
             try:
                 if result.content:
                     try:
-                        result.gibberish_tokens = await detect_gibberish(result.content)
+                        result.gibberish_tokens = await _await_within_budget(
+                            lambda: detect_gibberish(result.content),
+                            step="gibberish",
+                            deadline=deadline,
+                            result=result,
+                        )
+                    except _PipelineBudgetTimeout:
+                        raise
                     except Exception as exc:
                         logger.warning("Gibberish check failed (non-fatal): %s", exc)
 
@@ -165,12 +267,18 @@ async def apply_quality_pipeline(
                     tag_str = " ".join(f"#{h.lstrip('#')}" for h in result.hashtags)
                     full_text = f"{full_text}\n\n{tag_str}"
 
-                seo_result = await seo_service.analyze_seo(
-                    text=full_text,
-                    platform=platform,
-                    db=db,
-                    team_id=team_id,
-                    provider_name=provider_name,
+                seo_result = await _await_within_budget(
+                    lambda: seo_service.analyze_seo(
+                        text=full_text,
+                        platform=platform,
+                        db=db,
+                        team_id=team_id,
+                        provider_name=provider_name,
+                        inference_timeout_s=inference_timeout_s,
+                    ),
+                    step="seo_analyze",
+                    deadline=deadline,
+                    result=result,
                 )
                 result.seo_score = seo_result.get("score", {})
                 overall = result.seo_score.get("overall", 0)
@@ -218,14 +326,20 @@ Return JSON with: content (string), hashtags (array of strings without #)"""
                     "required": ["content", "hashtags"],
                 }
 
-                improved = await call_inference(
-                    improve_prompt,
-                    provider_name=provider_name,
-                    db=db,
-                    team_id=team_id,
-                    schema=schema,
-                    model_override=effective_model,
-                    platform=platform,
+                improved = await _await_within_budget(
+                    lambda: call_inference(
+                        improve_prompt,
+                        provider_name=provider_name,
+                        db=db,
+                        team_id=team_id,
+                        schema=schema,
+                        model_override=effective_model,
+                        platform=platform,
+                        timeout=inference_timeout_s,
+                    ),
+                    step="seo_improve",
+                    deadline=deadline,
+                    result=result,
                 )
 
                 new_content = improved.get("content", "").strip()
@@ -235,7 +349,14 @@ Return JSON with: content (string), hashtags (array of strings without #)"""
                     # Spellcheck the improved content
                     if run_spellcheck:
                         try:
-                            new_content = await auto_correct(new_content)
+                            new_content = await _await_within_budget(
+                                lambda: auto_correct(new_content),
+                                step="improve_spellcheck",
+                                deadline=deadline,
+                                result=result,
+                            )
+                        except _PipelineBudgetTimeout:
+                            raise
                         except Exception:
                             pass
                     result.content = new_content
@@ -244,6 +365,8 @@ Return JSON with: content (string), hashtags (array of strings without #)"""
                 if new_hashtags:
                     result.hashtags = [h.lstrip("#").strip() for h in new_hashtags if h.strip()]
 
+            except _PipelineBudgetTimeout:
+                break
             except Exception as exc:
                 logger.warning("SEO scoring iteration %d failed (non-fatal): %s", iteration, exc)
                 break
@@ -291,6 +414,8 @@ async def apply_publish_gate(
     provider_name: str = "dmr",
     min_score: int | None = None,
     max_iterations: int | None = None,
+    time_budget_s: float | None = None,
+    inference_timeout_s: float | None = None,
 ) -> PublishGateResult:
     """Enforce the go-live quality bar on post content.
 
@@ -305,6 +430,9 @@ async def apply_publish_gate(
     settings = get_settings()
     threshold = settings.PUBLISH_MIN_SEO_SCORE if min_score is None else min_score
     iterations = settings.PUBLISH_QUALITY_MAX_ITERATIONS if max_iterations is None else max_iterations
+    if inference_timeout_s is None:
+        configured_timeout = float(getattr(settings, "PUBLISH_GATE_INFERENCE_TIMEOUT_S", 25.0) or 0)
+        inference_timeout_s = configured_timeout if configured_timeout > 0 else None
 
     if threshold <= 0 or not content or not content.strip():
         return PublishGateResult(
@@ -324,6 +452,8 @@ async def apply_publish_gate(
             provider_name=provider_name,
             target_score=threshold,
             max_iterations=iterations,
+            time_budget_s=time_budget_s,
+            inference_timeout_s=inference_timeout_s,
         )
     except Exception as exc:  # never block a publish on internal failure
         logger.warning("Publish gate failed open (non-fatal): %s", exc)
@@ -335,6 +465,21 @@ async def apply_publish_gate(
         )
 
     overall = int((quality.seo_score or {}).get("overall") or 0)
+    score_missing = not quality.seo_score or "overall" not in quality.seo_score
+    if score_missing and quality.budget_exhausted and not quality.gibberish_tokens:
+        # A timed-out provider is infrastructure failure, not a quality pass.
+        # Do not manufacture a score — ship the best-effort copy under the
+        # same fail-open contract as the existing gate_error path.
+        return PublishGateResult(
+            passed=True,
+            content=quality.content,
+            overall=0,
+            min_score=threshold,
+            improved=quality.improved or quality.spellcheck_applied,
+            reason="gate_infra_timeout",
+            report=quality.to_dict(),
+        )
+
     passed = overall >= threshold and not quality.gibberish_tokens
     reason = ""
     if not passed:

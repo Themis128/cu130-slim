@@ -106,6 +106,22 @@ class TestColdLoadTimeout:
         # schema calls default to 180s; cold extends them to DMR_COLD_TIMEOUT
         assert all(t == dmr.settings.DMR_COLD_TIMEOUT for t in client.timeouts)
 
+    @pytest.mark.asyncio
+    async def test_hard_budget_disables_cold_timeout_extension(self, monkeypatch):
+        """Publish-gate inference passes an explicit hard budget: a cold or
+        wedged model must fail fast enough for provider fallback to engage."""
+        client = _patch_common(monkeypatch, running=set())
+        monkeypatch.setattr(dmr, "_get_client", AsyncMock(return_value=client))
+        result = await dmr.call_dmr_chat(
+            "hi",
+            model_override=MODEL,
+            max_tokens=5,
+            timeout=25.0,
+            allow_cold_timeout_extension=False,
+        )
+        assert result["text"] == "ok"
+        assert all(t == 25.0 for t in client.timeouts)
+
 
 class TestRetryErrorMessage:
     @pytest.mark.asyncio

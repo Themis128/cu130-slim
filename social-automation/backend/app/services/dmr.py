@@ -1348,6 +1348,7 @@ async def _call_dmr_chat_internal(
     stream: bool = False,
     timeout: float = 180.0,
     platform: str | None = None,
+    allow_cold_timeout_extension: bool = True,
     _skip_health_check: bool = False,
 ) -> dict[str, Any]:
     """Internal DMR chat call with retry, CLI fallback, streaming, and tool calling.
@@ -1443,9 +1444,11 @@ async def _call_dmr_chat_internal(
     # 30s non-schema timeout can never span — the "cold-start retry" then
     # burned both attempts and fell back. Stretch the timeout only when
     # the target model isn't resident; warm calls keep the caller's
-    # tight timeout so a wedged runner still fails fast.
+    # tight timeout so a wedged runner still fails fast. Callers with a hard
+    # wall-clock budget (notably the publish quality gate) disable the
+    # extension so the provider fallback chain gets a chance to run.
     cold_timeout = float(getattr(settings, "DMR_COLD_TIMEOUT", 240.0))
-    if cold_timeout > timeout and not _is_resident(model, await _running_dmr_models()):
+    if allow_cold_timeout_extension and cold_timeout > timeout and not _is_resident(model, await _running_dmr_models()):
         logger.info("DMR: %s not resident — cold-load timeout %.0fs", sanitize_log_text(model, 120), cold_timeout)
         timeout = cold_timeout
 
@@ -1585,6 +1588,7 @@ async def call_dmr_chat(
     top_k: int | None = None,
     platform: str | None = None,
     timeout: float | None = None,
+    allow_cold_timeout_extension: bool = True,
 ) -> dict[str, Any]:
     """Call DMR for chat completion with all improvements active.
 
@@ -1612,6 +1616,7 @@ async def call_dmr_chat(
         stream=stream,
         timeout=dmr_timeout,
         platform=platform,
+        allow_cold_timeout_extension=allow_cold_timeout_extension,
     )
 
 

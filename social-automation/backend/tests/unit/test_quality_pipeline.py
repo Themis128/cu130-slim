@@ -1,5 +1,7 @@
 """Unit tests for the shared quality pipeline gibberish guard."""
 
+import asyncio
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -417,3 +419,70 @@ async def test_gate_uses_settings_threshold_by_default(monkeypatch):
     result = await qp.apply_publish_gate(content="raw", platform="linkedin")
     assert result.passed is True
     assert result.min_score == 80
+
+
+@pytest.mark.asyncio
+async def test_gate_hanging_inference_fails_open_inside_budget(monkeypatch):
+    """Regression: a wedged DMR/NLP call must exhaust the bounded gate as an
+    infrastructure failure, not repeatedly hit the outer 900s publish defer."""
+    monkeypatch.setattr(qp, "auto_correct", AsyncMock(side_effect=lambda text: text))
+    monkeypatch.setattr(qp, "detect_gibberish", AsyncMock(return_value=[]))
+    monkeypatch.setattr(plain_english, "sofia_nlp_score", lambda text: (80, []))
+
+    async def hang_forever(**_kwargs):
+        await asyncio.sleep(3600)
+        raise AssertionError("unreachable")
+
+    monkeypatch.setattr(plain_english, "run_nlp_check_and_fix", hang_forever)
+    analyze = AsyncMock(return_value={"score": {"overall": 95, "recommendations": []}})
+    monkeypatch.setattr(seo_service, "analyze_seo", analyze)
+
+    started = time.monotonic()
+    result = await qp.apply_publish_gate(
+        content="raw but publishable copy",
+        platform="linkedin",
+        min_score=80,
+        time_budget_s=0.2,
+        inference_timeout_s=0.05,
+    )
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 1.0
+    assert result.passed is True
+    assert result.reason == "gate_infra_timeout"
+    assert result.overall == 0  # no synthetic quality pass/score is manufactured
+    assert result.report["budget_exhausted"] is True
+    assert "nlp" in result.report["timeout_steps"]
+    analyze.assert_not_awaited()  # the whole budget was consumed before SEO scoring
+
+
+@pytest.mark.asyncio
+async def test_gate_budget_timeout_does_not_pass_known_gibberish(monkeypatch):
+    """Budget fail-open is infrastructure-only: a deterministic quality defect
+    already detected before the timeout must still block the publish."""
+    monkeypatch.setattr(qp, "auto_correct", AsyncMock(side_effect=lambda text: text))
+    monkeypatch.setattr(qp, "detect_gibberish", AsyncMock(return_value=["GGr"]))
+    monkeypatch.setattr(plain_english, "sofia_nlp_score", lambda text: (80, []))
+    monkeypatch.setattr(
+        plain_english,
+        "run_nlp_check_and_fix",
+        AsyncMock(return_value=([], "raw cloudless.g GGr copy", SimpleNamespace(to_dict=lambda: {}))),
+    )
+
+    async def hanging_analyze(**_kwargs):
+        await asyncio.sleep(3600)
+        raise AssertionError("unreachable")
+
+    monkeypatch.setattr(seo_service, "analyze_seo", hanging_analyze)
+
+    result = await qp.apply_publish_gate(
+        content="raw cloudless.g GGr copy",
+        platform="linkedin",
+        min_score=80,
+        time_budget_s=0.2,
+        inference_timeout_s=0.05,
+    )
+
+    assert result.passed is False
+    assert "GGr" in result.reason
+    assert result.report["budget_exhausted"] is True
