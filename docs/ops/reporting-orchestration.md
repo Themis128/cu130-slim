@@ -67,10 +67,12 @@ meta-brain-ops lane.
 File parity is not git synchronization. The WSL store is also the canonical
 operational git store, so a second lane,
 `.devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py`, runs from
-WSL cron at `9,39 * * * *` with `--reconcile`. It buffers memory-only dirt
-in the shared checkout, propagates the memory tree through a fresh detached worktree branch
+WSL cron at `9,39 * * * *` with `--reconcile` against the deployed
+`~/scripts/serena_memory_git_sync.py` copy. It buffers memory-only dirt
+in the shared checkout with path-limited commits, propagates the memory tree through a fresh detached worktree branch
 (`serena/memory-git-sync-*`), reuses one open batched PR, verifies pushes with
-`git ls-remote`, and arms squash auto-merge. It hard-stops on non-memory dirty
+`git ls-remote`, and arms squash auto-merge pinned to the verified head.
+It hard-stops on non-memory dirty
 paths, memory deletions, and plaintext-secret scanner findings; it never
 pushes master and never deletes memories.
 

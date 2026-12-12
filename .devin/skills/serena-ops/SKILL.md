@@ -149,7 +149,8 @@ python3 .devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py --status
 python3 .devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py --dry-run
 ```
 
-The cron lane (`9,39 * * * *`, invoked with `--reconcile`) commits
+The cron lane (`9,39 * * * *`, invoked with `--reconcile` against the
+deployed `~/scripts/serena_memory_git_sync.py` copy) commits
 memory-only buffers, propagates the memory tree through a fresh detached
 worktree PR, reuses one open
 `serena/memory-git-sync*` PR while it exists, verifies pushes with
