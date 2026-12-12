@@ -1078,3 +1078,11 @@ last_reported: -
 ## Harvest 2026-12-12T15:05Z — continuwuity OOM loop FIXED
 
 - continuwuity restart loop: root-caused conclusively — upstream cache defaults scale per-core (db_cache 128+64×8=640MB on this 8-core host) inside mem_limit 384m → silent cgroup-OOM SIGKILL every ~10min at cache-fill. Zero panics in 11k log lines; OOMKilled=false masked by mass-wave SIGTERMs. Fix in PR #3742 (db_cache 96/write 32/modifier 0.5, fits 384m), auto-merge armed, cherry-picked onto clean branch via worktree since the main checkout rides other agents' unpushed commits. Mesh action post-merge: recreate continuwuity. Secondary findings for future triage: corrupt room !wCe4b4y3_IjYcnn-Gvh3Z3pPE19hMQs6ibAgZZWiQcE hammered by facebookbot; mautrix-meta crash-loops ~30s when homeserver unreachable. Verification lane: docker stats plateau <384MiB + no silent log gaps over 24h.
+
+## Threads PWA web-research follow-up 2026-12-12T14:05Z — done
+
+- PR #3728 merged: media/R2 retry classification, bounded inference handling, and Threads blank-renderer hard reload (`Shift+F5`) before restart. Microsoft documents `Shift+F5`/`Ctrl+F5` as reload-ignoring-cache; cache bypass does not clear cookies/session.
+- Live exercise exposed why the 15:12 recovery pass ended at zero actions: `pid-still-alive` was a FALSE liveness verdict. Microsoft process docs say a process object can remain valid after termination until all handles close; `OpenProcess` success is not liveness. `GetExitCodeProcess` returns `STILL_ACTIVE`(259) only while running.
+- PR #3741 merged: restart liveness now uses `GetExitCodeProcess`; taskkill stderr/stdout is captured for diagnosis. Live ctypes probe verified current PID alive and an exited `cmd.exe` PID dead even while a handle remained open.
+- PR #3744 merged: cleanup no longer force-kills an already-exited owned process, preventing expected `taskkill-failed rc=128 process not found` noise.
+- Final deployed Windows copy matches origin/master sha256 `4dda13e1b3720e1017d00174d2eff269e99fa3fcd8c101beca460597b4fdff48`; post-deploy dry pass succeeded in 17s (`cloudless.gr` identity, dry like+follow) with no new taskkill error.
