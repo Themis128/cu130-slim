@@ -877,6 +877,17 @@ Beat Schedule:
 │ process-recurring-posts  │ recurring.process_recurring    │ 300s     │
 │ export-datalake          │ datalake_export.export_datalake │ 6h :10   │
 │ swetrix-sync            │ swetrix_sync.sync_swetrix    │ 6h :08   │
+│ devapps-sync             │ devapps_sync.sync_devapps       │ 6h :05   │
+│                          │  (dev-app health/insights/      │          │
+│                          │   quota → lake before export)   │          │
+│ datalake-insights-sweep  │ datalake_insights.              │ 6h :20   │
+│                          │  datalake_insights_sweep        │          │
+│ devapp-channel-actions   │ devapp_channel_actions.         │ 6h :30   │
+│                          │  run_channel_actions            │          │
+│ sync-nextcloud-docs      │ nextcloud_docs.                 │ 6h :45   │
+│                          │  sync_nextcloud_docs_task       │          │
+│                          │  (merged docs → Nextcloud       │          │
+│                          │   SocialAuto/docs/repo/)        │          │
 │ daily-strategy-report    │ notebook_reports.               │ daily    │
 │                          │  run_notebook_report            │ 10:30    │
 │                          │  (papermill → email; falls back │ EEST     │
@@ -929,6 +940,13 @@ Beat Schedule:
 │ poll-linkedin-messenger  │ linkedin_messenger.poll        │ 6h       │
 │                          │  (LinkedIn rate-limits browser  │          │
 │                          │   DM polling hard)              │          │
+│ inbox-snapshot           │ inbox_snapshot.run_inbox_       │ 6h :15   │
+│                          │  snapshot (unread-DM semantic   │          │
+│                          │   triage → InboxSnapshot.intent)│          │
+│ fleet-brain-orchestrate  │ fleet_brain.run_fleet_brain_    │ */15m    │
+│                          │  orchestrate                    │          │
+│ meta-ops-orchestrator    │ meta_ops_orchestrator.          │ */15m    │
+│                          │  drain_meta_ops_inbox           │          │
 │ ops-agent-sweep          │ ops_agent.ops_agent_sweep       │ */5      │
 │ telegram-incidents-ingest│ telegram_incidents.ingest       │ */5      │
 │ notify-archive-ingest    │ notify_archive.ingest           │ */5 :03  │
