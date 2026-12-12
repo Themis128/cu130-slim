@@ -47,6 +47,18 @@ Only one lane may run per 2h UTC slot. The claim is a directory named
 after the winning tick exits, so a fast IDLE tick is not rerun by the backup
 lane two minutes later. Never run both lanes without this arbitration.
 
+## The senses — notify-brain-ops (companion)
+
+The brain does not poll notification surfaces itself. `notify-brain-ops`
+(`.devin/skills/notify-brain-ops`, WSL cron `*/30`) is the deterministic
+ingest front-end: it sweeps `ops_incidents` (escalated + stale-open),
+open ntfy clusters, and watcher-liveness state files, dedupes by
+fingerprint (7d TTL), and appends `### notify-*` actionable items to the
+ledger. The tick reads `~/.local/state/notify-brain/last-ingest.json`
+each run — a `ts` older than ~90 min means the ingest itself is dead and
+is a finding. Staged `lane:` fields are ROUTES-table hints; the brain
+re-verifies fit before delegating. Verified end-to-end 2026-12-12.
+
 ## The ledger — serena memory `meta-brain-ledger`
 
 Single canonical outstanding-items register in the cu130-slim project
