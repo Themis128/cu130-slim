@@ -70,6 +70,22 @@ def git(repo: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProces
     return run(["git", *args], repo, timeout=timeout)
 
 
+def git_index_write(repo: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+    """Run an index-writing git command with bounded index.lock contention retry.
+
+    Other estate lanes may hold `.git/index.lock` briefly. Never delete that
+    lock; wait for the owner process to finish and retry only while git itself
+    reports index-lock contention.
+    """
+    proc = git(repo, *args, timeout=timeout)
+    for _ in range(8):
+        if proc.returncode == 0 or "index.lock" not in proc.stderr.lower():
+            return proc
+        time.sleep(0.75)
+        proc = git(repo, *args, timeout=timeout)
+    return proc
+
+
 def git_out(repo: Path, *args: str, timeout: int = 60) -> str:
     proc = git(repo, *args, timeout=timeout)
     if proc.returncode != 0:
@@ -128,7 +144,7 @@ def commit_memory_buffer(repo: Path, dry_run: bool = False) -> bool:
     if dry_run:
         log(f"dry-run: would commit {len(memory_dirty)} memory path(s) as a local buffer")
         return True
-    add = git(repo, "add", "--", MEM_ROOT)
+    add = git_index_write(repo, "add", "--", MEM_ROOT)
     if add.returncode != 0:
         raise SyncError(f"git add memories failed: {add.stderr.strip()[:300]}")
     cached = git(repo, "diff", "--cached", "--quiet", "--", MEM_ROOT)
@@ -136,7 +152,7 @@ def commit_memory_buffer(repo: Path, dry_run: bool = False) -> bool:
         return False
     stamp = utc_stamp()
     msg = f"chore(serena): memory writeback {stamp}"
-    proc = git(
+    proc = git_index_write(
         repo,
         "commit",
         "-m",
