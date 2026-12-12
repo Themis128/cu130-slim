@@ -13,8 +13,8 @@ unguarded.
 
 | Lane | Cadence | Behavior | Status |
 |---|---|---|---|
-| `comment_autoreply_sweep` (worker task, `app/worker/tasks/comment_autoreply.py`) | every `COMMENT_AUTOREPLY_INTERVAL_MIN` (30m) | fetch comments → classify → DMR draft → quality+groundedness+style gates → post via official API | **PR #3625** — auto-merge armed; env staged in `deploy/socialauto-standalone/.env` |
-| `social_community` moderation (`app/services/social_community.py` + `moderate_social_community` beat) | 2h RotatingPhaseSchedule | classify → spam hide (`IG_COMMENT_HIDE`/`FB_COMMENT_HIDE`, default alert-only) → lead/question ops alerts; legacy gated reply seeding is opt-in via `SOCIAL_COMMUNITY_SEED_REPLIES=1` and reverse-dedupes against `comment_autoreply` | durable rebuild lane |
+| `comment_autoreply_sweep` (worker task, `app/worker/tasks/comment_autoreply.py`) | every `COMMENT_AUTOREPLY_INTERVAL_MIN` (30m) | fetch comments → classify → DMR draft → quality+groundedness+style gates → post via official API | landed via **PR #3625**; env staged in `deploy/socialauto-standalone/.env` |
+| `social_community` moderation (`app/services/social_community.py` + `moderate_social_community` beat) | 2h RotatingPhaseSchedule | classify → spam hide (`IG_COMMENT_HIDE`/`FB_COMMENT_HIDE`, default alert-only) → lead/question ops alerts; legacy gated reply seeding is opt-in via `SOCIAL_COMMUNITY_SEED_REPLIES=1` and reverse-dedupes against `comment_autoreply` | durable rebuild in **PR #3672** |
 | Webhook instant-reply (`app/services/comment_reply.py` + messenger webhook) | real-time | immediate public reply, no review | **CLOSED — PR #3623**, superseded; do not resurrect without dedup design |
 | DM auto-reply (`messenger_auto_reply` / `linkedin_auto_reply` / `threads_auto_reply` / `instagram_auto_reply` in `meta_data`) | per-platform poll/webhook | AI DM replies, already live | FB page + LinkedIn + Threads ON; IG config ON but platform-blocked (see below) |
 
@@ -28,12 +28,13 @@ Exactly **one** public reply per comment, ever:
    what happened (`replied`, `skipped-*`, `draft-failed`, `alerted`,
    `owned-by-gate-queue`, `hourly-capped` is NOT recorded so it retries).
 2. `engagement_actions` `pending_human_gate` rows carrying
-   `meta_data.reply_to_comment` — seeded by gated lanes (LinkedIn community,
-   Meta community #3622). `comment_autoreply` skips any comment found there
+   `meta_data.reply_to_comment` — seeded only when a gated lane's opt-in
+   seeding flag is enabled. `comment_autoreply` skips any comment found there
    (`_seeded_in_human_gate`, extended to all platforms in `e10e14733`).
-3. Residual race: if the autoreply lane replies FIRST, #3622 can still seed a
-   gated action for the same comment — flagged on #3622; the durable fix is
-   #3622 gating its FB/IG reply-seeding behind an env flag (moderation stays).
+3. Reverse dedupe: before `social_community` seeds a gated reply, it checks
+   the autoreply analytics marker. With `SOCIAL_COMMUNITY_SEED_REPLIES`
+   default-off, public replies have exactly one owner; if a double reply is
+   ever observed, treat it as a regression, not an accepted race.
 
 ## Env surface (`deploy/socialauto-standalone/.env` — prod compose only)
 
@@ -112,7 +113,7 @@ dedupe marker, so re-enabling does not replay old comments.
 | `draft-failed` outcomes | DMR/CF AI unreachable or quality gates rejecting — check worker logs for the `reason` |
 | `fetch failed` errors | token expired / missing scope — run `meta-graph-ops` / `instagram-graph-ops` token probes |
 | `hourly-capped` | working as designed; replies resume next hour |
-| double replies | gated-lane race — see ownership contract; check `engagement_actions` for a seeded action on the same comment id |
+| double replies | ownership-contract regression — check both `analytics_events` autoreply markers and `engagement_actions` seeds for the same comment id; never treat this as acceptable |
 
 
 ## Ops CLI — first stop for every question
@@ -167,8 +168,9 @@ the contract — keep them green).
 - `linkedin_community` moderation lane keeps spam-hide but its human-gate
   reply seeding DEFERS to this lane when enabled — do not "fix" the missing
   seeds, that's the design.
-- FB API methods live in `facebook_api.py`: `list_page_posts` /
-  `list_post_comments` / `reply_to_comment`.
+- FB API methods live in `facebook_api.py`: autoreply uses `list_page_posts` /
+  `list_post_comments` / `reply_to_comment`; moderation uses the merged
+  `list_published_posts` / `list_comments` / `hide_comment` methods.
 - IG `list_recent_media` carries comments_count since this PR.
 - Legacy outbound engagement (`engagement.py`, commenting on OTHER people's
   posts) is a separate lane — COMMENT_REQUIRE_APPROVAL there is unrelated
