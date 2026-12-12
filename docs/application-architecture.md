@@ -1033,6 +1033,16 @@ Beat Schedule:
 │                          │   → note + status + Slack)      │          │
 │ crm-hygiene              │ crm_hygiene.run_crm_hygiene     │ Mon      │
 │                          │  (dedupe/quarantine, Dead mark) │ 07:30    │
+│ daily-exec-digest        │ funnel_reports.run_exec_digest  │ daily    │
+│                          │  (publishing truth + funnel     │ EXEC_    │
+│                          │   pulse → email; journals into  │ DIGEST_* │
+│                          │   company_brain for all brains) │          │
+│ weekly-content-scoreboard│ funnel_reports.run_content_     │ Mon      │
+│                          │  weekly (7d-vs-prior top/flop → │          │
+│                          │   email + company_brain)        │          │
+│ monthly-funnel-economics │ funnel_reports.run_funnel_      │ 1st      │
+│                          │  monthly (leads→won + Polar +   │          │
+│                          │   ad spend → email + journal)   │          │
 └──────────────────────────┴────────────────────────────────┴──────────┘
 
 > The **daily Slack digest is NOT a beat entry** — the n8n workflow

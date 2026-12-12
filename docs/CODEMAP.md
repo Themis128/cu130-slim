@@ -151,7 +151,10 @@ worker/tasks/      publishing, *_messenger pollers, session checks/refreshes,
                    comment_autoreply (full-auto replies to inbound comments on
                    own posts — docs/comment-reply-automation-architecture.md),
                    social_community (Meta comment moderation + gated reply seeds),
-                   notebook_reports (papermill report runner)
+                   notebook_reports (papermill report runner),
+                   funnel_reports (exec digest / lead-pulse / attribution /
+                   weekly scoreboard / monthly economics — every send=True run
+                   also journals into company_brain)
 notebooks/         report templates (reports/) executed by the worker via
                    papermill; rendered artifacts land in output/ (same dir
                    is mounted into social-jupyter → visible in Jupyter UI)
