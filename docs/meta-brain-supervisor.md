@@ -16,6 +16,9 @@ The existing brains decide inside their own domains:
 - `funnel_brain` chooses funnel cohort actions.
 - `company_brain` remembers outcomes.
 - `ops-agent` handles incident first response.
+- `engineering_brain` (PR #3542) converts automation-exhausted incidents into
+  agent-ready GitHub issues — the delegation layer one level above first
+  response; `engineering-brain-sweep` runs every 30 min.
 
 Before the supervisor, nothing watched whether those loops were themselves
 starved. The Dec-11 incident class was a silent dependency failure: Docker/WSL
