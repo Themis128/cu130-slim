@@ -14,22 +14,10 @@ import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-HEAL_SCRIPT = (
-    REPO_ROOT
-    / ".devin/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
-)
-AUTOHEAL_SCRIPT = (
-    REPO_ROOT
-    / ".devin/skills/daily-report-triage/scripts/autoheal.py"
-)
-CURSOR_HEAL_MIRROR = (
-    REPO_ROOT
-    / ".cursor/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
-)
-CURSOR_AUTOHEAL_MIRROR = (
-    REPO_ROOT
-    / ".cursor/skills/daily-report-triage/scripts/autoheal.py"
-)
+HEAL_SCRIPT = REPO_ROOT / ".devin/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
+AUTOHEAL_SCRIPT = REPO_ROOT / ".devin/skills/daily-report-triage/scripts/autoheal.py"
+CURSOR_HEAL_MIRROR = REPO_ROOT / ".cursor/skills/meta-web-auth-ops/scripts/ig_session_heal.py"
+CURSOR_AUTOHEAL_MIRROR = REPO_ROOT / ".cursor/skills/daily-report-triage/scripts/autoheal.py"
 
 
 def _load_heal_module():
@@ -93,6 +81,4 @@ def test_no_secret_values_in_scripts():
     for path in (HEAL_SCRIPT, AUTOHEAL_SCRIPT):
         text = path.read_text()
         # flag any assignment-like literal that looks like a raw base32 seed
-        assert not re.search(r"(?i)(seed|secret)\s*=\s*[\"'][A-Z2-7]{16,32}[\"']", text), (
-            f"possible plaintext TOTP seed in {path}"
-        )
+        assert not re.search(r"(?i)(seed|secret)\s*=\s*[\"'][A-Z2-7]{16,32}[\"']", text), f"possible plaintext TOTP seed in {path}"

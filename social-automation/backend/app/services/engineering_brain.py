@@ -98,11 +98,7 @@ def already_delegated(inc: OpsIncident) -> dict | None:
 async def select_candidates(db: AsyncSession, now: datetime) -> list[OpsIncident]:
     s = _settings()
     min_age = timedelta(minutes=s.ENG_BRAIN_MIN_AGE_MINUTES)
-    rows = (
-        (await db.execute(select(OpsIncident).where(OpsIncident.status.in_(LIVE_STATUSES)).order_by(OpsIncident.first_seen)))
-        .scalars()
-        .all()
-    )
+    rows = (await db.execute(select(OpsIncident).where(OpsIncident.status.in_(LIVE_STATUSES)).order_by(OpsIncident.first_seen))).scalars().all()
     out = []
     for inc in rows:
         if already_delegated(inc):
@@ -141,7 +137,7 @@ This issue is the delegation packet — a coding agent can execute it as-is.
 | kind | `{inc.kind}` |
 | target | `{inc.target}` |
 | severity | `{severity}` |
-| first seen | {inc.first_seen.isoformat() if inc.first_seen else '?'} |
+| first seen | {inc.first_seen.isoformat() if inc.first_seen else "?"} |
 | recurrences | {inc.recurrence_count} |
 | ops-agent attempts | {inc.agent_attempts} |
 
@@ -317,11 +313,7 @@ async def reconcile_delegations(db: AsyncSession) -> dict:
     resolution comment so the work queue stays truthful.
     """
     stats = {"reconciled": 0, "errors": 0}
-    rows = (
-        (await db.execute(select(OpsIncident).where(OpsIncident.status == IncidentStatus.RESOLVED)))
-        .scalars()
-        .all()
-    )
+    rows = (await db.execute(select(OpsIncident).where(OpsIncident.status == IncidentStatus.RESOLVED))).scalars().all()
     for inc in rows:
         deleg = already_delegated(inc)
         if not deleg or deleg.get("closed"):
@@ -389,9 +381,7 @@ async def sweep(db: AsyncSession) -> dict:
                 continue
             mark_delegated(inc, issue)
             stats["delegated"] += 1
-            delegated_lines.append(
-                f"- #{issue['number']} {inc.kind}/{inc.target or '-'}: {inc.title[:80]} — {issue.get('url', '')}"
-            )
+            delegated_lines.append(f"- #{issue['number']} {inc.kind}/{inc.target or '-'}: {inc.title[:80]} — {issue.get('url', '')}")
 
             # telegram rail — severity-routed, same lane ops-agent alerts use
             try:

@@ -76,13 +76,7 @@ async def _seeded_in_human_gate(db, comment_urn: str) -> bool:
         return False
     from app.models.engagement import EngagementAction
 
-    row = (
-        await db.execute(
-            select(EngagementAction.id)
-            .where(EngagementAction.meta_data["reply_to_comment"].astext == comment_urn)
-            .limit(1)
-        )
-    ).first()
+    row = (await db.execute(select(EngagementAction.id).where(EngagementAction.meta_data["reply_to_comment"].astext == comment_urn).limit(1))).first()
     return row is not None
 
 

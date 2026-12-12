@@ -123,9 +123,23 @@ def classify_inbound(text: str) -> str:
     if any(
         w in low
         for w in (
-            "great", "awesome", "love", "nice", "thanks", "thank you", "amazing",
-            "congrats", "well done", "impressive", "useful", "bravo", "ευχαριστ",
-            "συγχαρητ", "μπράβο", "τέλειο", "καταπληκτ",
+            "great",
+            "awesome",
+            "love",
+            "nice",
+            "thanks",
+            "thank you",
+            "amazing",
+            "congrats",
+            "well done",
+            "impressive",
+            "useful",
+            "bravo",
+            "ευχαριστ",
+            "συγχαρητ",
+            "μπράβο",
+            "τέλειο",
+            "καταπληκτ",
         )
     ):
         return "praise"
@@ -327,8 +341,7 @@ async def alert_escalation(platform: str, author: str, text: str, post_url: str)
 
         await send_telegram_alert(
             "P2",
-            f"⚠️ Sensitive comment on {platform} — needs YOUR judgment, no auto-reply posted.\n"
-            f"{author}: {text[:220]}\n{post_url or ''}",
+            f"⚠️ Sensitive comment on {platform} — needs YOUR judgment, no auto-reply posted.\n{author}: {text[:220]}\n{post_url or ''}",
         )
     except Exception as exc:  # alerting must never break the sweep
         logger.warning("autoreply escalation alert failed: %r", exc)

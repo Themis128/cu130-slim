@@ -198,8 +198,7 @@ WORKFORCE = [
                 # filter, posts later archived or published by a human keep
                 # the escalation count (and the 30-min ntfy/Slack re-alert)
                 # alive forever after the decision was already made.
-                "SELECT count(*) FROM posts WHERE meta_data->>'media_heal_alerted' = 'true'"
-                " AND status IN ('failed','suppressed')",
+                "SELECT count(*) FROM posts WHERE meta_data->>'media_heal_alerted' = 'true' AND status IN ('failed','suppressed')",
                 "branded media still fails QA — copy/media mismatch needs a human rewrite",
             )
         ],
@@ -840,10 +839,7 @@ WORKFORCE = [
         "app.worker.tasks.meta_brain.run_meta_brain",
         "default",
         1800,
-        goal=(
-            "Supervise the funnel/channel brains and their input lanes, requeueing only "
-            "idempotent maintenance tasks and escalating human-shaped failures"
-        ),
+        goal=("Supervise the funnel/channel brains and their input lanes, requeueing only idempotent maintenance tasks and escalating human-shaped failures"),
         guardrails=(
             "never raises lane paces, bypasses approvals, or publishes content",
             "auto-actuation limited to idempotent requeues plus internal company_brain memory feedback",

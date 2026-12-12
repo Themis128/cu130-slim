@@ -277,9 +277,7 @@ async def test_alert_new_inbound_consolidates_and_swallows_failures(monkeypatch)
 
     send = AsyncMock()
     monkeypatch.setattr(slack, "send_telegram_alert", send)
-    alerts = [
-        {"platform": "messenger", "sender": f"S{i}", "intent": "business", "preview": f"preview {i}"} for i in range(6)
-    ]
+    alerts = [{"platform": "messenger", "sender": f"S{i}", "intent": "business", "preview": f"preview {i}"} for i in range(6)]
     await IS._alert_new_inbound(alerts)
     send.assert_awaited_once()
     severity, text = send.await_args.args

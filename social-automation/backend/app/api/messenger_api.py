@@ -618,9 +618,7 @@ async def receive_webhook(
                 if not ig_auto_reply.get("enabled", False):
                     continue
                 try:
-                    await _generate_and_send_instagram_auto_reply(
-                        ig_account, sender_psid, message_text, ig_auto_reply
-                    )
+                    await _generate_and_send_instagram_auto_reply(ig_account, sender_psid, message_text, ig_auto_reply)
                     processed += 1
                 except Exception as e:
                     logger.error(
