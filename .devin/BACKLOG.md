@@ -7453,7 +7453,11 @@ mounted in this session's server list.
   for overlapping file edits, and hard-stops on real conflicts or deletion
   conflicts. Verified in temp remotes: separate-line edits merged cleanly;
   upstream modifications/additions survived a local unrelated memory add;
-  adjacent conflicting edits hard-stopped instead of clobbering.
+  adjacent conflicting edits hard-stopped instead of clobbering. A live
+  ledger conflict then exposed the common append-only case where local is an
+  exact upstream-prefix extension (the upstream bytes came from earlier local
+  writeback); that case is now a proven-safe fast path, while true overlaps
+  still hard-stop.
 - Restored the missing repo source copy of `serena_mem_sync.py`; that lane is
   Windows↔WSL file parity only, not git sync.
 - Verified end-to-end in a temporary local git remote with a mocked `gh`: a
