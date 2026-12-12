@@ -31,6 +31,13 @@ double-mail. Builders live in `app/services/funnel_reports.py` +
 `app/services/exec_digest.py`; the `FunnelReport`/`_send`/`BUILDERS`
 contract is the extension point for new reports.
 
+Every `send=True` run also journals the report into `company_brain` —
+`_journal_report` in `app/worker/tasks/funnel_reports.py` writes one
+`funnel-report-<key>-<Athens-day>` doc per team (upsert — same-day reruns
+replace) with `kind=funnel_report` metadata, so central_brain's daily
+plan, funnel_brain sweeps, and any recall consumer see the latest
+daily/weekly/monthly output. Journal failure never breaks delivery.
+
 ## Data sources each report reads
 
 - **exec_digest** — `post_targets` joined to `social_accounts` +
