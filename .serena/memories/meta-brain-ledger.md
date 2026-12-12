@@ -5,9 +5,23 @@ Owned by the meta-brain tick (.devin/skills/meta-brain-ops). Schema per item:
 skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
-last_tick: 2026-12-12T06:50:00Z
-tick_note: 3 delegations all landed — cred drift repaired (38/0 audit clean), Meta validator false positives fixed in PR #3679 + FB row healed active, media-heal x16 spam root-caused (PR #3678) with one owner kill-or-rewrite decision on post 339c8d68; overnight notify noise batch-closed after live health verification; all waiting-item watchers alive.
+last_tick: 2026-12-12T08:45:00Z
+tick_note: morning escalation cluster (publish_retry, telegram_incidents, cam-nc220, matrix, host-gates RAM) verified transient fallout of 3 unexplained restart waves 06:18-06:34Z under host RAM pressure — estate healthy, cam-nc220 pings fine, account_truth all MATCH (twitter row UNDERSTATED but probe-active). PRs #3678/#3679 merged so IG validator noise is dead post-deploy. DELEGATED+DONE report-delivery false-stale: real bug was notify_ingest probing a /mnt/c relic path — PR #3684 (heartbeat + correct WSL path + 960m limit). DISM elevation fix delegated, harvest next tick. DMR recovered (1.4s chat). NOTE: compose-healer reports fsbridge mounts poisoned again — mesh recommendation: wsl --shutdown window needed.
 
+
+## Tick delta 2026-12-12T08:45Z (WSL cron lane)
+
+Verification/delegation evidence this tick:
+
+- Estate healthy: social/cloudless/ntfy endpoints 200/307/200; report_estate_check BEAT/WORKERS/DELIVERY/SERENA all OK (103 due-tasks in 15m). DMR serving recovered — 1.4s chat completion via :12436 (was degraded last tick).
+- account_truth live: all rows MATCH except twitter/TBaltzakis UNDERSTATED (db expired, probe active — refresh/reconcile lane item, not a publish blocker).
+- cam-nc220: 0% packet loss now — 06:18 alert was flap-window probe noise.
+- compose-healer converging (mail-probe OK) but journaled 'fsbridge mounts poisoned — skipping (heal via wsl --shutdown)' — fsbridge poison recurred; mesh/host lane owns the shutdown window, journaled as recommendation only.
+- Mass-restart chronicity: 38 waves/24h per flap-verdict; 3 unexplained waves 06:18-06:34Z. Root cause chain: host RAM pressure -> WSL/Docker Desktop flapping. Not app code.
+- DELEGATED+DONE report-delivery false-stale (subagent f5394bff): REAL root cause = notify_ingest probed /mnt/c Windows relic path nothing updates; watcher writes WSL ~/.local/state fine. PR #3684 opened+auto-merge-armed: probe path fix, heartbeat write every run, lane limit 600m->960m. Live cron scripts carry the heartbeat already.
+- DELEGATED-IN-FLIGHT DISM error 740 (subagent d73b99af): elevation fix or guard, harvest next tick.
+- PR estate: #3672 still BLOCKED (conveyor-owned); #3678/#3679 merged 06:45-06:48Z; pr-ci-fix-watch ARMED-A.
+- Waiting-item watchers fresh: meta-reply scanned=5 new=0, li-grant no transitions, app-review ready zero=[], meta-review-status state updated 09:17.
 
 ## Tick delta 2026-12-12T04:39Z (WSL cron lane)
 
@@ -428,7 +442,7 @@ topics=cloudless-alerts prio=4 window 12-11 15:00..12-11 20:45 sample: worker-he
 first_seen: 2026-12-12T01:00:52Z
 last_reported: -
 
-### notify-ntfy-admin-cleanup-dism-failed-dism-startcompone-1212 — state: actionable
+### notify-ntfy-admin-cleanup-dism-failed-dism-startcompone-1212 — state: actionable (delegated subagent d73b99af 08:30Z — elevation/guard fix, harvest next tick)
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: Admin Cleanup: DISM Failed DISM /StartComponentCleanup exited with code <n>. Output: ; Err (x1)
 topics=devoptimizer-alerts prio=4 window 12-12 02:14..12-12 02:14 sample: DISM /StartComponentCleanup exited with code 740. Output: ; Error: 740; ; Elevated permissions are required to run DISM. ; Use an elevated command prompt to com
@@ -448,7 +462,7 @@ ntfy open cluster: [ops] cloudless *Agent workforce needs a human* • `media-he
 topics=cloudless-alerts prio=3 window 12-11 19:16..12-12 02:41 sample: *Agent workforce needs a human*
 • `media-heal` — escalation | posts exhausted media-heal attempts=5 — branded media still fails QA — copy/media mismatch needs a
 first_seen: 2026-12-12T01:00:52Z
-last_reported: -
+last_reported: 2026-12-12T08:55:00Z
 
 ### notify-ntfy-ops-cloudless-warning-instagram-re-auth-att-1212 — state: done-noise-2026-12-12T06:50Z
 2026-12-12T04:39Z tick: false-positive cascade. instagram_reauth misprobes unified_login tokens on graph.instagram.com; correct host is graph.facebook.com. Sidecar currently authenticated. Repair probe routing, no human reauth.
@@ -495,9 +509,9 @@ topics=cloudless-alerts prio=4 window 12-12 03:09..12-12 03:09 sample: [ops-agen
 hooks supervisor or sshd not running — phone automation degraded
 src=telegram-channel kind=infra_alert target=
 first_seen: 2026-12-12T01:30:51Z
-last_reported: -
+last_reported: 2026-12-12T08:55:00Z
 
-### notify-ntfy-ops-cloudless-warning-worker-task-failed-ap-1212 — state: actionable
+### notify-ntfy-ops-cloudless-warning-worker-task-failed-ap-1212 — state: done-noise-2026-12-12T08:45Z (postgres mid-startup in restart wave, one-shot)
 source: notify-ingest | surface: ntfy | lane: agent-workforce + external-call-budget
 ntfy open cluster: [ops] cloudless :warning: Worker task failed `app.worker.tasks.matrix_messenger.poll_matri (x2)
 topics=cloudless-alerts prio=3 window 12-12 02:16..12-12 02:17 sample: :warning: Worker task failed `app.worker.tasks.matrix_messenger.poll_matrix_messenger`
@@ -514,21 +528,21 @@ dead watcher: gmail-devinwatch stale 24009m (limit 60m)
 first_seen: 2026-12-12T01:30:51Z
 last_reported: -
 
-### notify-telegram-channel-infra-alert-comment-autoreply-1212 — state: actionable
+### notify-telegram-channel-infra-alert-comment-autoreply-1212 — state: done-noise-2026-12-12T08:45Z (media-heal escalation already fixed in #3678; remainder is the owner-gate post 339c8d68)
 source: notify-ingest | surface: incidents | lane: agent-workforce + media-qa-jupyter
 ops-agent escalated: *Agent workforce needs a human*
 [2026-12-12 01:59] telegram-channel/infra_alert on comment-autoreply sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: escalated workers exhausted retries; media objects may need regen
 first_seen: 2026-12-12T02:00:32Z
 last_reported: -
 
-### notify-telegram-channel-infra-alert-token-refresh-refre-1212 — state: actionable
+### notify-telegram-channel-infra-alert-token-refresh-refre-1212 — state: done-noise-2026-12-12T08:45Z (flap-window kill; tokens healthy per account_truth)
 source: notify-ingest | surface: incidents | lane: agent-workforce + external-call-budget
 ops-agent escalated: :warning: Worker task failed `app.worker.tasks.token_refresh.refresh_expiring_tokens`
 [2026-12-12 00:20] telegram-channel/infra_alert on token_refresh.refresh_expiring_tokens sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: post-success timeout class: persist before optional post-processing
 first_seen: 2026-12-12T02:00:32Z
 last_reported: -
 
-### notify-ntfy-ops-cloudless-ops-agent-ops-meta-app-review-1212 — state: actionable
+### notify-ntfy-ops-cloudless-ops-agent-ops-meta-app-review-1212 — state: done-noise-2026-12-12T08:45Z (cdp probe transient during flap; app-review-watch fresh ready zero=[])
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: [ops] cloudless [ops-agent/ops] Meta App Review watch: probe failed (cdp_down ) — CDP rela (x1)
 topics=cloudless-alerts prio=4 window 12-11 23:19..12-11 23:19 sample: [ops-agent/ops] Meta App Review watch: probe failed (cdp_down ) — CDP relay down?
@@ -536,7 +550,7 @@ src=telegram-channel kind=infra_alert target=watch sev=critical seen=2026-12-1
 first_seen: 2026-12-12T02:00:32Z
 last_reported: -
 
-### notify-ntfy-ops-cloudless-instagram-account-needs-recon-1212 — state: actionable
+### notify-ntfy-ops-cloudless-instagram-account-needs-recon-1212 — state: done-2026-12-12T08:45Z (PR #3679 merged+deployed 07:26Z wave; account_truth all MATCH)
 2026-12-12T04:39Z tick: false positive. Root cause instagram_token_refresh deprecated `username` field + OAuthException code 12 misclassified as expiry; live facebook/Themistoklis token valid. Repair validator, no human reauth.
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: [ops] cloudless *Instagram account needs reconnection* • Account: @Themistoklis Baltzakis  (x1)
@@ -547,14 +561,14 @@ topics=cloudless-alerts prio=3 window 12-12 03:42..12-12 03:42 sample: *Instagra
 first_seen: 2026-12-12T02:00:32Z
 last_reported: -
 
-### notify-stale-lane-report-delivery-1212 — state: actionable
+### notify-stale-lane-report-delivery-1212 — state: done-2026-12-12T08:45Z (PR #3684: probe-path bug + heartbeat + 960m limit)
 source: notify-ingest | surface: liveness | lane: report-delivery-ops
 dead watcher: report-delivery stale 600m (limit 600m)
 /mnt/c/Users/tbaltzakis/.local/state/report-delivery-watch last touched 2026-12-11T16:00:29Z — report-delivery-watch state dir stale (fires 10/14/20 EET). Silence here means the channel is blind, not idle.
 first_seen: 2026-12-12T02:00:32Z
 last_reported: -
 
-### notify-ntfy-ops-cloudless-ops-agent-ops-dmr-ram-guard-e-1212 — state: actionable
+### notify-ntfy-ops-cloudless-ops-agent-ops-dmr-ram-guard-e-1212 — state: done-noise-2026-12-12T08:45Z (DMR recovered, serving 1.4s chat)
 source: notify-ingest | surface: ntfy | lane: dmr-ops
 ntfy open cluster: [ops] cloudless [ops-agent/ops] dmr-ram-guard: evicted 1 resident model(s) — host RAM was  (x1)
 topics=cloudless-alerts prio=3 window 12-12 01:28..12-12 01:28 sample: [ops-agent/ops] dmr-ram-guard: evicted 1 resident model(s) — host RAM was 503MB free
@@ -562,7 +576,7 @@ src=telegram-channel kind=infra_alert target=dmr-ram-guard sev=critical see
 first_seen: 2026-12-12T02:30:08Z
 last_reported: -
 
-### notify-ntfy-critical-cloudless-ops-agent-critical-autoh-1212 — state: actionable
+### notify-ntfy-critical-cloudless-ops-agent-critical-autoh-1212 — state: done-noise-2026-12-12T08:45Z (autoheal repaired /notebooks/output itself)
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: [critical] cloudless [ops-agent/critical] autoheal: /notebooks/output was inside workers ( (x3)
 topics=cloudless-alerts prio=5 window 12-11 18:26..12-12 05:29 sample: [ops-agent/critical] autoheal: /notebooks/output was  inside workers (papermill crash) — replaced with a real dir
@@ -570,7 +584,7 @@ src=telegram-channel kind=infra_alert target=a
 first_seen: 2026-12-12T03:30:30Z
 last_reported: -
 
-### notify-ntfy-critical-cloudless-ops-agent-critical-talk-1212 — state: actionable
+### notify-ntfy-critical-cloudless-ops-agent-critical-talk-1212 — state: done-noise-2026-12-12T08:45Z (talk-sip-bridge re-registered; transient)
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: [critical] cloudless [ops-agent/critical] talk-sip-bridge restarted Unregistered for ~6 mi (x1)
 topics=cloudless-alerts prio=4 window 12-12 05:28..12-12 05:28 sample: [ops-agent/critical] talk-sip-bridge restarted
@@ -580,7 +594,7 @@ src=telegram-
 first_seen: 2026-12-12T03:30:30Z
 last_reported: -
 
-### notify-ntfy-ops-cloudless-lock-instagram-re-auth-needs-1212 — state: actionable
+### notify-ntfy-ops-cloudless-lock-instagram-re-auth-needs-1212 — state: done-2026-12-12T08:45Z (same validator FP cascade — fixed by #3679)
 2026-12-12T04:39Z tick: same validator false-positive cascade; not a genuine lock. Keep as repair target until instagram_reauth host-aware fix lands.
 source: notify-ingest | surface: ntfy | lane: meta-oauth-ops + meta-account-lock-ops
 ntfy open cluster: [ops] cloudless :lock: Instagram re-auth needs a human — FB sidecar session is logged out  (x4)
@@ -788,49 +802,49 @@ ops-agent sweep suspect — 1 open incidents, 1 stale >60min
 first_seen: 2026-12-12T06:01:02Z
 last_reported: -
 
-### notify-telegram-channel-infra-alert-publish-retry-run-p-1212 — state: actionable
+### notify-telegram-channel-infra-alert-publish-retry-run-p-1212 — state: done-noise-2026-12-12T08:45Z (task died with container in 06:18Z wave; no repeat)
 source: notify-ingest | surface: incidents | lane: agent-workforce + external-call-budget
 ops-agent escalated: :warning: Worker task failed `app.worker.tasks.publish_retry.run_publish_retry_sweep`
 [2026-12-12 06:18] telegram-channel/infra_alert on publish_retry.run_publish_retry_sweep sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: post-success timeout class: persist before optional post-processing
 first_seen: 2026-12-12T06:30:35Z
 last_reported: -
 
-### notify-telegram-channel-infra-alert-telegram-incidents-1212 — state: actionable
+### notify-telegram-channel-infra-alert-telegram-incidents-1212 — state: done-noise-2026-12-12T08:45Z (same 06:18Z wave kill)
 source: notify-ingest | surface: incidents | lane: manual-triage
 ops-agent escalated: [ops] cloudless
 [2026-12-12 06:18] telegram-channel/infra_alert on telegram_incidents.telegram_incidents_ingest sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
 first_seen: 2026-12-12T06:30:35Z
 last_reported: -
 
-### notify-telegram-channel-infra-alert-cam-nc220-1212 — state: actionable
+### notify-telegram-channel-infra-alert-cam-nc220-1212 — state: done-noise-2026-12-12T08:45Z (ping 0% loss post-flap)
 source: notify-ingest | surface: incidents | lane: manual-triage
 ops-agent escalated: [OMV-HA] DOWN: cam-nc220 — timed out (fails=2)
 [2026-12-12 06:18] telegram-channel/infra_alert on cam-nc220 sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
 first_seen: 2026-12-12T06:30:35Z
 last_reported: -
 
-### notify-telegram-channel-infra-alert-ops-parity-audit-1212 — state: actionable
+### notify-telegram-channel-infra-alert-ops-parity-audit-1212 — state: done-noise-2026-12-12T08:45Z (informational audit output, not an incident; TG-only-emitter hygiene is backlog)
 source: notify-ingest | surface: incidents | lane: manual-triage
 ops-agent escalated: ops-parity-audit findings:
 [2026-12-12 06:18] telegram-channel/infra_alert on ops-parity-audit sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
 first_seen: 2026-12-12T06:30:35Z
 last_reported: -
 
-### notify-telegram-channel-infra-alert-host-gates-1212 — state: actionable
+### notify-telegram-channel-infra-alert-host-gates-1212 — state: done-noise-2026-12-12T08:45Z (host-gates degraded=none at 08:15Z; RAM pressure chronic — host-resource lane owns)
 source: notify-ingest | surface: incidents | lane: host-gates-ops
 ops-agent escalated: 🖥️ host-gates degraded (ram):
 [2026-12-12 06:18] telegram-channel/infra_alert on host-gates sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: RAM pressure on Windows host evicts DMR models; check ram gate first
 first_seen: 2026-12-12T06:30:35Z
 last_reported: -
 
-### notify-telegram-channel-container-restart-loop-matrix-1212 — state: actionable
+### notify-telegram-channel-container-restart-loop-matrix-1212 — state: done-noise-2026-12-12T08:45Z (matrix-bridge-watch self-healed 03:40Z; chronic continuwuity stale-conn root cause journaled to mesh)
 source: notify-ingest | surface: incidents | lane: manual-triage
 ops-agent escalated: matrix bridge: appservice ping broken (stale conn after restart) — auto-restarted continuw
 [2026-12-12 05:20] telegram-channel/container_restart_loop on matrix sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
 first_seen: 2026-12-12T06:30:35Z
 last_reported: -
 
-### notify-ntfy-critical-cloudless-ops-agent-critical-ops-p-1212 — state: actionable
+### notify-ntfy-critical-cloudless-ops-agent-critical-ops-p-1212 — state: done-noise-2026-12-12T08:45Z (same ops-parity informational output)
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: [critical] cloudless [ops-agent/critical] ops-parity-audit findings: TG-only emitters (no  (x1)
 topics=cloudless-alerts prio=4 window 12-12 08:25..12-12 08:25 sample: [ops-agent/critical] ops-parity-audit findings:
@@ -840,7 +854,7 @@ TG-only emitters (no ntfy):
 first_seen: 2026-12-12T06:30:35Z
 last_reported: -
 
-### notify-ntfy-ops-cloudless-ops-agent-ops-morning-brief-c-1212 — state: actionable
+### notify-ntfy-ops-cloudless-ops-agent-ops-morning-brief-c-1212 — state: done-noise-2026-12-12T08:45Z (the 1-down account was the pre-deploy validator FP; cleared post-#3679)
 source: notify-ingest | surface: ntfy | lane: manual-triage
 ntfy open cluster: [ops] cloudless [ops-agent/ops] Morning Brief — Cloudless SocialAuto ===================== (x1)
 topics=cloudless-alerts prio=3 window 12-12 08:25..12-12 08:25 sample: [ops-agent/ops] Morning Brief — Cloudless SocialAuto
@@ -850,5 +864,45 @@ BOTTOM LINE
 -----------
 ⚠️ 1 account(s) down; 1 item(s) awaiting revi
 first_seen: 2026-12-12T06:30:35Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-pr-ci-fix-watch-pr-n-failed-c-1212 — state: done-noise-2026-12-12T08:55Z (pr-ci-fix/pr-agent-sweep lanes own this per treaty — not brain-duplicated)
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless [pr-ci-fix-watch] PR #<n> failed CI (Themis128/cu130-slim): run <n> — test (x1)
+topics=cloudless-alerts prio=4 window 12-12 04:00..12-12 04:00 sample: [pr-ci-fix-watch] PR #3672 failed CI (Themis128/cu130-slim):
+run 48914821755 — test
+test: 2026-12-12T01:54:24.7707516Z Remove container network: github_network_
+first_seen: 2026-12-12T08:30:54Z
+last_reported: -
+
+### notify-ntfy-critical-cloudless-ops-agent-critical-edge-1212 — state: done-noise-2026-12-12T08:55Z (05:29Z flap window; social.cloudless.gr 200 now)
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [critical] cloudless [ops-agent/critical] 🔴 [edge-canary] social-stack DOWN (P1) — https:/ (x1)
+topics=cloudless-alerts prio=4 window 12-12 05:29..12-12 05:29 sample: [ops-agent/critical] 🔴 [edge-canary] social-stack DOWN (P1) — https://social.cloudless.gr/ failing from Cloudflare edge (HTTP 530). House/tunnel/origin outage l
+first_seen: 2026-12-12T08:30:54Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-warning-quality-gate-timed-ou-1212 — state: actionable
+2026-12-12T08:55Z brain probe: REAL ongoing degradation, not noise. ai/qwen3:8b-q4_K_M chat completion times out at 60s via dmr-lan-proxy (model present but cannot load/serve — host RAM starvation after eviction waves). llama3.2 serves in 1.4s. LinkedIn posts deferring 900s. Root cause = host RAM pressure (host-resource-ops structural lane). Open question for next-tick delegation: why doesn't the quality gate fall back to CF Workers AI or the lighter model instead of deferring — inspect publish-path fallback logic.
+source: notify-ingest | surface: ntfy | lane: dmr-ops
+ntfy open cluster: [ops] cloudless :warning: *Quality gate timed out* — linkedin target of post `<id>` deferr (x2)
+topics=cloudless-alerts prio=3 window 12-12 09:40..12-12 10:05 sample: :warning: *Quality gate timed out* — linkedin target of post `e5f82ab4-1632-40cf-aa7a-443d367e9e7e` deferred 900s. Check DMR model health (ai/qwen3:8b) — a wedg
+first_seen: 2026-12-12T08:30:54Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-satellite-antenna-sidecar-lan-1212 — state: done-noise-2026-12-12T08:55Z (informational landscape audit, no action required)
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless :satellite_antenna: *Sidecar landscape audit* — 2 delta(s) • new candidate (x1)
+topics=cloudless-alerts prio=3 window 12-12 10:01..12-12 10:01 sample: :satellite_antenna: *Sidecar landscape audit* — 2 delta(s)
+• new candidate above 1.0k★: Kaliiiiiiiiii-Vinyzu/patchright (5.4k★)
+• new candidate above 1.0k★: oss
+first_seen: 2026-12-12T08:30:54Z
+last_reported: -
+
+### notify-ntfy-host-guard-ram-down-available-n-prev-band-l-1212 — state: done-noise-2026-12-12T08:55Z (band-transition churn; host-guard manages, host-resource-ops owns structural fix)
+source: notify-ingest | surface: ntfy | lane: host-gates-ops
+ntfy open cluster: Host Guard - RAM down Available <n> (prev band low) (x15)
+topics=devoptimizer-alerts prio=1 window 12-11 23:05..12-12 10:06 sample: Available 5722 MB (prev band low)
+first_seen: 2026-12-12T08:30:54Z
 last_reported: -
 
