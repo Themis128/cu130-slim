@@ -148,6 +148,9 @@ worker/tasks/      publishing, *_messenger pollers, session checks/refreshes,
                    telegram_incidents (archive → _classify → ops_incidents),
                    ops_agent (open-incident sweep → LLM RCA → rerun/escalate),
                    skool_watch (VEC Skool scrape → LinkedIn drafts),
+                   comment_autoreply (full-auto replies to inbound comments on
+                   own posts — docs/comment-reply-automation-architecture.md),
+                   social_community (Meta comment moderation + gated reply seeds),
                    notebook_reports (papermill report runner)
 notebooks/         report templates (reports/) executed by the worker via
                    papermill; rendered artifacts land in output/ (same dir

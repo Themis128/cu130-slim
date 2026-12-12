@@ -101,6 +101,11 @@ Each loop must answer: **Trigger** (when it fires) · **Code** (where it lives) 
 | omv mail stack | SMTP | postfix/dovecot | transactional mail | ✅ live |
 | Slack escalation backbone | every loop | slack notify | alert msgs | ✅ live (webhook→bot-token fallback) |
 | Viber bot | webhook | `viber` client | replies | ✅ live |
+| Comment autoreply sweep (LinkedIn/FB/IG own-post comments) | `COMMENT_AUTOREPLY_INTERVAL_MIN` (30m) | `tasks/comment_autoreply.py` + `services/comment_autoreply.py` | `analytics_events` `comment_autoreply` outcomes; `autoreply_tool.py status` | 🟡 landing (PR #3625; `COMMENT_AUTOREPLY_ENABLED` staged in prod env) |
+| Social community moderation (Meta comment classify/hide + gated reply seeds) | 2h RotatingPhaseSchedule | `services/social_community.py` + `tasks/social_community.py` | `engagement_actions` `pending_human_gate` rows | 🟡 landing (PR #3622/#3642) |
+
+One-reply-per-comment ownership contract shared by both lanes:
+`docs/comment-reply-automation-architecture.md` — do not regress.
 
 ## 8. Platform & Security
 
