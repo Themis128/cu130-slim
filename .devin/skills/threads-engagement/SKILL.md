@@ -70,7 +70,9 @@ Facts and hazards:
   where a hard refresh can recover, so the driver now sends one Shift+F5 first (normal F5 can remain service-worker-controlled).
   If the feed DOM is still absent it restarts the PWA normally, then
   retries with `--disable-extensions` ONLY when that browser process owns
-  no non-Threads windows; shared browser processes are never killed.
+  no non-Threads windows; shared browser processes are never killed. The
+  restart path checks process exit with `GetExitCodeProcess` because an
+  open Windows process HANDLE can outlive the terminated process.
   Windows it launched/restarted are closed again after the pass so
   normal Edge use does not inherit the no-extensions flag.
 - UIA clicks move the real cursor — idle hours only, never concurrent

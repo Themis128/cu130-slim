@@ -68,3 +68,13 @@ pass the same semantic validation where possible. SocialAuto's publish gate is
 deliberately fail-open for infrastructure timeout, so this remains a policy
 tradeoff to review if semantic regressions appear; do not silently weaken the
 gate further.
+
+
+## Windows process-exit verification
+
+The first live blank-renderer exercise exposed a `pid-still-alive` restart
+failure. Microsoft process docs explain why the original probe was wrong: a
+process object remains valid until every open handle closes, so successfully
+opening the PID does not prove the process is running. `GetExitCodeProcess`
+returns `STILL_ACTIVE` (259) only while it is executing. The restart path now
+uses that API and logs taskkill return details instead of discarding them.
