@@ -25,3 +25,7 @@
 - The shared cu130 checkout remains ahead/behind because serena-memory sync plus hot-lane WIP are converging. Do not reset it. Let the guarded serena-memory/pr-land lanes reconcile now that PR #3737/#3743 content is upstream.
 
 Written: 2026-12-12T13:58:04Z.
+
+## Home-ops git automation hardening (14:05Z)
+
+`homeops_autocommit.sh` was committing locally but repeatedly failing non-fast-forward pushes because skill-sync PRs keep advancing `origin/main`. The lane now fetches every pass, rebases only committed state (never autostashing active tracked WIP), pushes pre-existing ahead commits even when no new commit is created, and logs the real push error. `automation_coverage_audit.py` now covers that cron lane and script as part of the self-healing lattice. Validation: `bash -n` clean; audit compile clean. The first push may wait one quiescence cycle because the hardening edit itself is active WIP — that is deliberate, not a failure.
