@@ -644,18 +644,29 @@ async def _run(limit: int):
                 # DMR/sidecar waits idle the pooled conn until asyncpg reaps
                 # it — rollback clears the dead conn and the row retries on
                 # the next beat instead of killing the whole pass.
+                # Snapshot row attributes BEFORE the rollback: Session.rollback()
+                # expires every ORM object unconditionally (regardless of
+                # expire_on_commit=False), and touching r.* afterwards is an
+                # implicit lazy refresh — MissingGreenlet in an async session,
+                # which is what crashed this task every pass in production.
+                author = r.target_author
                 await db.rollback()
-                failed.append(f"{r.target_author}:db-conn-lost")
+                failed.append(f"{author}:db-conn-lost")
             except (httpx.HTTPError, OSError) as exc:
                 # Transient transport failure (sidecar/DMR/network drop). One
                 # lane's dead socket must not abort the sweep — every other
                 # platform's pending rows would starve behind it. Roll back,
                 # record the error, leave the row pending for the next pass.
-                await db.rollback()
+                # Attribute reads must happen BEFORE rollback (see above);
+                # attribute WRITES on the expired object are IO-free and flush
+                # fine on the final commit.
                 md = dict(r.meta_data or {})
+                author = r.target_author
+                err_name = type(exc).__name__
+                await db.rollback()
                 md["last_error"] = _redact_error(exc)
                 r.meta_data = md
-                failed.append(f"{r.target_author}:{type(exc).__name__}")
+                failed.append(f"{author}:{err_name}")
         try:
             await db.commit()
         except InterfaceError:
