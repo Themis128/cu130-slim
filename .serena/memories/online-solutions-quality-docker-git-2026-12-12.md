@@ -12,6 +12,8 @@ Best-fit online pattern: ordered fallback chain with explicit timeout eligibilit
 
 Action: thread a bounded per-call timeout through the publish quality pipeline into `call_inference`/`call_dmr_chat`, then let the existing fallback chain reach Cloudflare quickly when DMR is wedged. Do not bypass the publish gate.
 
+2026-12-12: publish-gate inference budget fix landed via PR #3711 — quality pipeline now bounded by `time_budget_s` + `PUBLISH_GATE_INFERENCE_TIMEOUT_S=25s`; a hung DMR inference now fails open as `gate_infra_timeout` inside the publish-gate budget instead of producing infinite 900s publish defers.
+
 ## dev-* compose DNS/container churn
 
 Docker Compose networking docs confirm service-name DNS depends on containers being attached to the same compose network. Online WSL2/Docker Desktop reports show the default implicit network can sometimes fail DNS resolution; a proven workaround is an explicit bridge network. Another reported fix is pruning stale networks. In our incident `dev-social-postgres`/`dev-redis` were stuck Created while `dev-social-api` exited with `socket.gaierror`; therefore first verify network attachment/topology before treating it as app code. Mesh still owns restarts/recreates; meta-brain should only journal the diagnosis/recommendation.
