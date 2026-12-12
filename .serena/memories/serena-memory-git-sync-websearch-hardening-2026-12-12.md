@@ -18,6 +18,11 @@ The permanent Serena-memory git synchronization lane was implemented for `cu130-
 - The script is deployed at `~/scripts/serena_memory_git_sync.py`; cron uses that deployed copy at `9,39 * * * *` with `--reconcile`. This avoids the chicken-and-egg state where the shared checkout is too divergent/dirty to contain the repo copy.
 - The canonical operational memory store remains the main WSL checkout `/home/tbaltzakis/cu130-slim/.serena/memories/`.
 
+## Live verification
+- 2026-12-12T13:33:55Z: the deployed `~/scripts/serena_memory_git_sync.py` ran against the canonical checkout, logged the unrelated non-memory `wsl-fsbridge` dirt as untouched, committed memory-only buffer `chore(serena): memory writeback 20261212T133355Z`, pushed verified head `32cd0ed1b7fa7714290ec36ddf23a06e912fac4b`, opened PR #3734, and armed exact-head squash auto-merge.
+- PR #3734 contained only `.serena/memories/meta-brain-ledger.md` and `.serena/memories/serena-memory-git-sync-websearch-hardening-2026-12-12.md`; it merged successfully. The unrelated `wsl-fsbridge` dirty/untracked files remained uncommitted in the shared checkout.
+- Reconciliation correctly declined because the shared checkout is dirty. Until it is clean, upstream-only memory files can make the symmetric memory diff stay nonzero; propagation may do a no-op worktree scan, but it must not delete upstream memories.
+
 ## Operating contract
 - Never manually reset, force-pull, force-push, or delete memory files to reconcile the shared checkout.
 - The lane may buffer only `.serena/memories` dirt. Non-memory dirty or untracked paths are never staged or committed; they are logged and left untouched during propagation. They remain a hard stop only for local-master reconciliation.
