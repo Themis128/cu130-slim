@@ -5,10 +5,21 @@ Owned by the meta-brain tick (.devin/skills/meta-brain-ops). Schema per item:
 skill/watcher; `last_reported` dedups TG escalation. Agents may ADD items
 but not rewrite state — write a dated memory instead, the brain merges.
 
-last_tick: 2026-12-12T12:15:00Z
-tick_note: midday recovery/writeback tick — quality-gate budget PR #3711 merged; threads-pwa-engage exit-7 root-caused as blank PWA renderer/no UIA feed DOM (not logout), fixed with verified autoheal PR #3715 + live deployed copy; report-watch newline false-positive fixed in home-ops PR #10; media-integrity errors were transient R2 transport; 10:23-11:35 restart/task escalation cluster closed as compose/DNS/deploy-wave noise with fleet healthy. PR #3715 open auto-merge-armed, checks queued.
+last_tick: 2026-12-12T12:33:34Z
+tick_note: midday watcher-of-watchers repair tick — report estate initially flagged SERENA parity drift and meta_brain_status false-STALE; both root-caused as canonical/deployed-copy drift and repaired inline, report estate now all-OK, meta-brain verdict ARMED. PR #3715 is merged/deployed, account_truth has zero drift, waiting watchers are fresh, and no new human gate appeared.
 
 
+
+## Tick delta 2026-12-12T12:30Z (Windows schtasks lane)
+
+Verification/delegation evidence this tick:
+
+- Standing reporting-estate verification ran inline. Initial result: BEAT/WORKERS/DELIVERY OK, SERENA FAIL with `win=128 wsl=128 missing=0 size-diff=1`. Root cause was not store loss: the only differing file was `meta-brain-ledger.md`, where canonical WSL was 107 bytes newer than the Windows mirror because the post-writeback mirror sync had not yet caught the quality-gate resolution line. Copied canonical WSL ledger over the Windows mirror and reran: BEAT/WORKERS/DELIVERY/SERENA all OK (`win=128 wsl=128 missing=0 size-diff=0`). Process correction: every future ledger writeback must sync the mirror immediately after writing canonical WSL.
+- `meta_brain_status.py --json` initially reported STALE/962min despite fresh ledger ticks. Root cause was deployment drift, not a dead brain: `/home/tbaltzakis/scripts/meta_brain_status.py` was still the pre-PR-#3575 WSL-only probe while the repo canonical script understood the shared Windows/WSL topology. Deployed the canonical script to `~/scripts` (old copy backed up to `/tmp/meta_brain_status.py.bak`) and reran: verdict ARMED, no problems, Windows primary task Running with current cross-lane claim, WSL backup cron armed. No overlapping brain evidence; current slot is owned by this Windows lane.
+- PR estate: #3715 (`fix/threads-engagement` blank-PWA autoheal) is MERGED at 2026-12-12T12:09:46Z with green checks; `gh pr list` shows no open cu130-slim PRs. Live endpoints healthy: social.cloudless.gr 200, cloudless.gr 307, ntfy.cloudless.gr 200; social-api/celery/publishing/default/messenger/meta/media workers healthy.
+- account_truth live inside social-api: zero non-MATCH rows; the earlier twitter/TBaltzakis UNDERSTATED drift is cleared. X token expiry remains a token-lifecycle/reconcile lane concern, not a current drift or publish blocker.
+- Waiting-item watchers verified alive: meta-reply-watch fresh `scanned=5 new=0`, li-grant/devapp-mail fresh with no transitions/hits, li-product in cadence, viber watcher fresh at 14:00 EET with no commercial terms accepted, report-delivery last pass 10:45 EET rc=0 and next due 14:45 EET. notify-ingest is fresh (12:00Z, <90min).
+- Human gates unchanged and not re-reported: GBP video recording, Galaxy S22+ physical unlock/keyguard for Termux sshd, cloudlessgr passkey/account decision, and the owner decision on the media-undepictable post. No subagent delegation was needed; all work this tick was small mechanical probe/repair within the inline budget.
 
 ## Tick delta 2026-12-12T12:15Z (WSL cron lane, overrun closeout)
 
@@ -897,7 +908,7 @@ first_seen: 2026-12-12T08:30:54Z
 last_reported: -
 
 ### notify-ntfy-ops-cloudless-warning-quality-gate-timed-ou-1212 — state: done
-2026-12-12T13:30Z resolution (serena-first investigation + online research): deferrals were real but transient — confined to the morning RAM-pressure window; publish_queue now shows 445 completed / 0 pending / 0 future-deferred rows, zero gate timeouts in 24h of publishing-worker logs, and the production inference path (social-api → host.docker.internal:12435 → hf.co/unsloth/Qwen3-4B-Instruct-2507) serves in 1.1s. KEY CORRECTION to the 08:55Z probe verdict: nothing in the publish path uses qwen3:8b — every DMR_*_MODEL env var points at the 2.3GB 4B-instruct (already pulled, loaded, serving); the 'ai/qwen3:8b' in the Slack warning is a hardcoded hint string in publishing.py:829, and the 8b model only survives as request-param defaults in the messaging APIs (whatsapp/telegram/messenger — latent, not publish-path). Structural defense-in-depth fix for gate starvation on a hung provider delegated to subagent e0587e01 (per-call budget enforcement in quality_pipeline, fail-open semantics preserved). Online-researched DMR RAM knobs recorded in memory dmr-ram-pressure-knobs-2026-12-12.
+2026-12-12T13:30Z resolution (serena-first investigation + online research): deferrals were real but transient — confined to the morning RAM-pressure window; publish_queue now shows 445 completed / 0 pending / 0 future-deferred rows, zero gate timeouts in 24h of publishing-worker logs, and the production inference path (social-api → host.docker.internal:12435 → hf.co/unsloth/Qwen3-4B-Instruct-2507) serves in 1.1s. KEY CORRECTION to the 08:55Z probe verdict: nothing in the publish path uses qwen3:8b — every DMR_*_MODEL env var points at the 2.3GB 4B-instruct (already pulled, loaded, serving); the 'ai/qwen3:8b' in the Slack warning is a hardcoded hint string in publishing.py:829, and the 8b model only survives as request-param defaults in the messaging APIs (whatsapp/telegram/messenger — latent, not publish-path). Structural defense-in-depth fix LANDED 2026-12-12T12:02Z: PR #3711 (squash fcc8e368) merged+deployed — PUBLISH_GATE_INFERENCE_TIMEOUT_S=25s per-call budget inside the 600s outer gate, fail-open gate_infra_timeout semantics, verified live in social-api + all workers (7 celery nodes pong). Online-researched DMR RAM knobs recorded in memory dmr-ram-pressure-knobs-2026-12-12.
 2026-12-12T08:55Z brain probe: REAL ongoing degradation, not noise. ai/qwen3:8b-q4_K_M chat completion times out at 60s via dmr-lan-proxy (model present but cannot load/serve — host RAM starvation after eviction waves). llama3.2 serves in 1.4s. LinkedIn posts deferring 900s. Root cause = host RAM pressure (host-resource-ops structural lane). Open question for next-tick delegation: why doesn't the quality gate fall back to CF Workers AI or the lighter model instead of deferring — inspect publish-path fallback logic.
 source: notify-ingest | surface: ntfy | lane: dmr-ops
 ntfy open cluster: [ops] cloudless :warning: *Quality gate timed out* — linkedin target of post `<id>` deferr (x2)
@@ -975,3 +986,24 @@ last_reported: -
 source: notify-ingest | surface: ntfy | lane: threads-engagement
 2026-12-12 11:47 pass exit 7 was not logout/wrong-account: the Threads PWA window existed but was a blank renderer with no feed/nav DOM exposed to UIA. Root-caused with live windows-desktop/UIA probes plus online research; normal dedicated-process restart restored the feed and extension-free restart is retained as fallback. Structural autoheal is in cu130-slim PR #3715 (auto-merge armed) and the live deployed `C:\Users\tbaltzakis\devin-scripts\threads_pwa_engage.py` already carries it. Verified cold-launch dry pass: cloudless.gr identity, like/follow candidates, clean owned-window cleanup. No passkey or login human gate.
 last_reported: -
+### notify-telegram-channel-credential-expired-eng-brain-1212 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: [critical] cloudless
+[2026-12-12 12:26] telegram-channel/credential_expired on eng-brain sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-12T12:30:28Z
+last_reported: -
+
+### notify-ntfy-docker-wsl-sync-event-starting-exited-conta-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
+ntfy open cluster: Docker-WSL Sync Event starting exited containers: metabase, env-manager-backend, env-manag (x1)
+topics=devoptimizer-alerts prio=4 window 12-12 03:15..12-12 03:15 sample: starting exited containers: metabase, env-manager-backend, env-manager-frontend, instagram-private-api, languagetool, linkedin-mcp-server, warp-proxy, portainer
+first_seen: 2026-12-12T12:30:28Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-warning-master-deploy-watch-9-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless :warning: master-deploy-watch: 90515c8d97018d960740c88136e9809cd6d7de12 de (x1)
+topics=cloudless-alerts prio=3 window 12-12 14:20..12-12 14:20 sample: :warning: master-deploy-watch: 90515c8d97018d960740c88136e9809cd6d7de12 deployed but health gate failed (attempt 1/3) — will retry next run
+first_seen: 2026-12-12T12:30:28Z
+last_reported: -
+
