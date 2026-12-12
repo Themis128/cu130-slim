@@ -486,3 +486,163 @@ async def test_gate_budget_timeout_does_not_pass_known_gibberish(monkeypatch):
     assert result.passed is False
     assert "GGr" in result.reason
     assert result.report["budget_exhausted"] is True
+
+
+# ── budget-timeout contract ────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_zero_budget_exhausts_every_step(monkeypatch):
+    """time_budget_s=0 → every step's early-raise path fires before its
+    factory runs; the pipeline stays advisory and returns the raw content."""
+    monkeypatch.setattr(qp, "auto_correct", AsyncMock(side_effect=lambda t: t))
+    monkeypatch.setattr(
+        plain_english,
+        "run_nlp_check_and_fix",
+        AsyncMock(
+            side_effect=lambda **kw: (
+                [],
+                kw.get("caption", ""),
+                SimpleNamespace(to_dict=lambda: {}),
+            )
+        ),
+    )
+    monkeypatch.setattr(qp, "detect_gibberish", AsyncMock(return_value=[]))
+    monkeypatch.setattr(plain_english, "sofia_nlp_score", lambda t: (50, []))
+    seo = AsyncMock(return_value={"score": {"overall": 0}})
+    monkeypatch.setattr(seo_service, "analyze_seo", seo)
+
+    r = await qp.apply_quality_pipeline(
+        "body text", "linkedin", run_seo=False, time_budget_s=0.0
+    )
+
+    assert r.content == "body text"
+    assert r.budget_exhausted is True
+    assert set(r.timeout_steps) >= {"spellcheck", "nlp", "gibberish"}
+    seo.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_slow_step_consumes_budget_via_wait_for(monkeypatch):
+    """A step slower than the remaining budget → wait_for TimeoutError →
+    step lands in timeout_steps; the next step takes the early-raise path."""
+
+    async def _slow(text):
+        await asyncio.sleep(1)
+        return text
+
+    monkeypatch.setattr(qp, "auto_correct", AsyncMock(side_effect=_slow))
+    monkeypatch.setattr(qp, "detect_gibberish", AsyncMock(return_value=[]))
+    monkeypatch.setattr(plain_english, "sofia_nlp_score", lambda t: (50, []))
+
+    r = await qp.apply_quality_pipeline(
+        "body", "linkedin", run_nlp=False, run_seo=False, time_budget_s=0.05
+    )
+
+    assert r.budget_exhausted is True
+    assert "spellcheck" in r.timeout_steps
+    assert r.spellcheck_applied is False
+
+
+@pytest.mark.asyncio
+async def test_inner_gibberish_timeout_reraises_to_loop_break(monkeypatch):
+    """_PipelineBudgetTimeout inside the SEO loop's gibberish re-check must
+    propagate (raise) to the loop break — not be swallowed non-fatally."""
+    monkeypatch.setattr(
+        qp,
+        "detect_gibberish",
+        AsyncMock(side_effect=qp._PipelineBudgetTimeout("gibberish")),
+    )
+    monkeypatch.setattr(plain_english, "sofia_nlp_score", lambda t: (50, []))
+    seo = AsyncMock(return_value={"score": {"overall": 95}})
+    monkeypatch.setattr(seo_service, "analyze_seo", seo)
+
+    r = await qp.apply_quality_pipeline(
+        "body", "linkedin", run_spellcheck=False, run_nlp=False, run_seo=True
+    )
+
+    assert r.gibberish_tokens == []
+    seo.assert_not_awaited()  # loop broke before SEO analyze
+
+
+@pytest.mark.asyncio
+async def test_improve_spellcheck_timeout_propagates(monkeypatch):
+    """A budget timeout while spellchecking improved content re-raises —
+    the content/hashtag swap is skipped entirely."""
+    improved = "A much longer body " * 12
+
+    async def _correct(text):
+        if text.startswith("A much longer"):
+            raise qp._PipelineBudgetTimeout("improve_spellcheck")
+        return text
+
+    monkeypatch.setattr(qp, "auto_correct", AsyncMock(side_effect=_correct))
+    monkeypatch.setattr(qp, "detect_gibberish", AsyncMock(return_value=[]))
+    monkeypatch.setattr(plain_english, "sofia_nlp_score", lambda t: (50, []))
+    monkeypatch.setattr(
+        seo_service,
+        "analyze_seo",
+        AsyncMock(return_value={"score": {"overall": 40, "recommendations": ["x"]}}),
+    )
+    monkeypatch.setattr(
+        inference,
+        "call_inference",
+        AsyncMock(return_value={"content": improved, "hashtags": ["h1"]}),
+    )
+
+    r = await qp.apply_quality_pipeline(
+        "short body",
+        "linkedin",
+        run_nlp=False,
+        run_spellcheck=True,
+        run_seo=True,
+        max_iterations=1,
+    )
+
+    assert r.content == "short body"  # timeout → content NOT swapped
+    assert r.improved is False
+    assert r.hashtags == []  # hashtag update skipped too
+
+
+@pytest.mark.asyncio
+async def test_seo_loop_skips_gibberish_on_empty_content(monkeypatch):
+    """Empty content skips the in-loop gibberish call but still scores."""
+    monkeypatch.setattr(qp, "detect_gibberish", AsyncMock(return_value=[]))
+    monkeypatch.setattr(plain_english, "sofia_nlp_score", lambda t: (0, []))
+    monkeypatch.setattr(
+        seo_service,
+        "analyze_seo",
+        AsyncMock(return_value={"score": {"overall": 95, "recommendations": []}}),
+    )
+
+    r = await qp.apply_quality_pipeline("", "linkedin", run_seo=True)
+
+    qp.detect_gibberish.assert_not_awaited()
+    assert r.seo_score.get("overall") == 95
+
+
+@pytest.mark.asyncio
+async def test_with_quality_object_without_fields_covers_skip_arcs(monkeypatch):
+    """Non-dict result missing the named attrs → every ``elif isinstance(dict)``
+    takes the false arc; the platform arg-scan iterates multiple args."""
+    seen = {}
+
+    async def fake_pipeline(**kw):
+        seen.update(kw)
+        return qp.QualityResult(
+            content="q9", hashtags=["t"], seo_score={"overall": 1}, nlp_report={}
+        )
+
+    monkeypatch.setattr(qp, "apply_quality_pipeline", fake_pipeline)
+
+    class _Resp:
+        def model_dump(self):
+            return {"content": "raw", "platform": ""}
+
+    @qp.with_quality()
+    async def endpoint(a, b):
+        return _Resp()
+
+    out = await endpoint(1, 2)
+    assert seen["platform"] == "linkedin"  # args scanned, no .platform → default
+    assert not hasattr(out, "seo_score")  # non-dict: meta writes skipped
