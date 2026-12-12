@@ -72,9 +72,10 @@ WSL cron at `9,39 * * * *` with `--reconcile` against the deployed
 in the shared checkout with path-limited commits, propagates the memory tree through a fresh detached worktree branch
 (`serena/memory-git-sync-*`), reuses one open batched PR, verifies pushes with
 `git ls-remote`, and arms squash auto-merge pinned to the verified head.
-It hard-stops on non-memory dirty
-paths, memory deletions, and plaintext-secret scanner findings; it never
-pushes master and never deletes memories.
+Memory deletions and plaintext-secret scanner findings are hard stops.
+Non-memory dirty paths are logged and left untouched by propagation, while
+reconciliation still requires a clean tree; the lane never pushes master and
+never deletes memories.
 
 Health commands:
 

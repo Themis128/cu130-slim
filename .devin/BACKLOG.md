@@ -7440,6 +7440,12 @@ mounted in this session's server list.
   plaintext-secret hard stops, fresh detached worktree PRs, open-PR reuse,
   `git ls-remote` push verification, squash auto-merge arming, and guarded
   post-merge reconciliation.
+- Hot-checkout correction after websearch-backed `--only` validation: unrelated
+  non-memory dirt is not a propagation hard-stop because memory staging and
+  the buffer commit are both path-limited. It is logged and left untouched;
+  only reconciliation still requires a fully clean checkout. This matters
+  because the operational checkout is often legitimately dirty with another
+  lane's in-flight work.
 - Restored the missing repo source copy of `serena_mem_sync.py`; that lane is
   Windows↔WSL file parity only, not git sync.
 - Verified end-to-end in a temporary local git remote with a mocked `gh`: a
