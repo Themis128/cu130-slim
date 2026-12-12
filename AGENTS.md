@@ -1141,3 +1141,20 @@ The stack runs on an **8 GB VRAM** GPU (RTX 3070 Laptop). System RAM: Windows ho
     `engagement-ops` SKILL.md "Meta engagement = MOBILE APPS ONLY".
     SocialAuto still owns candidates/queue/scoring — the phone app is
     the actuator.
+- **2026-12-12 — Unknown-identifier Meta recovery lane
+  (`meta-recovery-ops` skill, PR #3630)**: when a Meta Account exists but
+  its login email/phone is unknown (e.g. BM person `cloudlessgr`),
+  probe `facebook.com/login/identify` per candidate in FRESH incognito
+  CDP contexts (`Target.createBrowserContext` on :9229 — shared tabs
+  carry the Themistoklis session). MATCH → `/recover/initiate` reveals
+  the account display name + masked contact (`s*****x@c*******`);
+  NO-ACCOUNT = not bound. Verified: usernames are invalid identify
+  inputs (valid on /login only); identify rate-limits after the first
+  MATCH; the masked contact never appears unmasked — only the recovery
+  email itself has it. Tools: `fb_identify_probe.py` (sweep),
+  `fb_login_probe.py` (credential verdicts, secrets via stdin/env),
+  `cdp_ctx.py` (context plumbing). Handoff: `fb_recover_drive.py` code
+  lane → session → `meta_passkey.py` enrollment. Live case: `cloudlessgr`
+  = Meta Account "Sunny Cloudless"; recovery code sent to an
+  unidentified non-cloudless.gr mailbox — owner gate tracked in
+  BACKLOG `winhello-passkeys`.
