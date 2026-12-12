@@ -76,6 +76,52 @@ def run_ids_for_branch(branch: str, status: str) -> list[int]:
     return [r["databaseId"] for r in runs if r.get("conclusion") == status]
 
 
+_STRICT_CACHE: dict[str, bool] = {}
+
+
+def strict_up_to_date_required(repo: str) -> bool:
+    """True when branch protection requires branches to be up to date.
+
+    When false (loose mode), update-branch is pure CI amplification: every
+    merge already invalidates nothing, and mass-updating every open PR
+    re-triggers the full check matrix on saturated self-hosted runners.
+    """
+    if repo not in _STRICT_CACHE:
+        data = gh_json("api", f"repos/{repo}/branches/master/protection")
+        checks = data.get("required_status_checks") or {}
+        _STRICT_CACHE[repo] = bool(checks.get("strict"))
+    return _STRICT_CACHE[repo]
+
+
+ZOMBIE_MINUTES = 75  # max job timeout in the estate is 60min; beyond = dead runner
+
+
+def cancel_zombie_runs(branch: str, repo: str) -> list[int]:
+    """Cancel in_progress runs older than any real job could survive.
+
+    Web-verified GitHub runner bug (actions/runner#1377, #700): when a
+    self-hosted runner process dies mid-job, the run stays 'in_progress'
+    forever server-side, blocking merge queues for hours. timeout-minutes
+    cannot help — it is enforced BY the runner, and the runner is dead.
+    The only cure is explicit cancellation.
+    """
+    runs = gh_json(
+        "run", "list", "--branch", branch, "--status", "in_progress",
+        "--limit", "20", "--json", "databaseId,createdAt",
+    )
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=ZOMBIE_MINUTES)
+    cancelled = []
+    for r in runs:
+        try:
+            when = datetime.fromisoformat(r["createdAt"].replace("Z", "+00:00"))
+        except (KeyError, ValueError):
+            continue
+        if when < cutoff:
+            gh("run", "cancel", str(r["databaseId"]), "--repo", repo)
+            cancelled.append(r["databaseId"])
+    return cancelled
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--fix", action="store_true", help="approve action_required, update BEHIND, arm auto-merge")
@@ -131,10 +177,18 @@ def main() -> int:
             gh("api", "-X", "POST", f"repos/{args.repo}/actions/runs/{rid}/approve")
             notes.append(f"#{n}: approved run {rid}")
 
-        # BEHIND -> update-branch
-        if state == "BEHIND":
+        # BEHIND -> update-branch ONLY when protection strict-mode requires it.
+        # Loose mode (strict=false): merging does not require up-to-date, so
+        # mass-updating every PR just re-fires the whole CI matrix on saturated
+        # self-hosted runners — the treadmill is self-inflicted. (Research:
+        # Mergify merge-on-green loose vs strict; GitHub merge-queue docs.)
+        if state == "BEHIND" and strict_up_to_date_required(args.repo):
             msg = gh("api", "-X", "PUT", f"repos/{args.repo}/pulls/{n}/update-branch").strip()
             notes.append(f"#{n}: update-branch -> {msg[:60]}")
+
+        # Zombie runs: cancel in_progress runs impossibly old (dead runner).
+        for rid in cancel_zombie_runs(branch, args.repo):
+            notes.append(f"#{n}: cancelled zombie run {rid}")
 
         # arm auto-merge
         if not auto:
