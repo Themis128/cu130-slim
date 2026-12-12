@@ -105,9 +105,10 @@ item with `state: actionable` + a pointer to the relevant skill lane.
   pass. Serialized by flock; uses path-limited memory staging plus
   `git commit --only` so unrelated non-memory dirt is explicitly left
   untouched, refuses memory deletions, runs the plaintext memory-secret gate,
-  buffers memory-only commits locally, propagates
-  the current memory tree through a fresh detached worktree branch
-  (`serena/memory-git-sync-*`; reuses an open sync PR), verifies pushes with
+  buffers memory-only commits locally, three-way-merges the local memory
+  state into a fresh detached upstream worktree branch without clobbering
+  upstream memory changes (`serena/memory-git-sync-*`; reuses an open sync
+  PR; conflicting simultaneous edits hard-stop for review), verifies pushes with
   `git ls-remote`, opens/updates one batched PR, and arms squash auto-merge
   with `--match-head-commit` pinned to the verified head.
   `--status` is read-only; `--dry-run` is non-writing; `--reconcile` performs

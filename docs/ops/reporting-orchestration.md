@@ -69,10 +69,10 @@ operational git store, so a second lane,
 `.devin/skills/meta-brain-ops/scripts/serena_memory_git_sync.py`, runs from
 WSL cron at `9,39 * * * *` with `--reconcile` against the deployed
 `~/scripts/serena_memory_git_sync.py` copy. It buffers memory-only dirt
-in the shared checkout with path-limited commits, propagates the memory tree through a fresh detached worktree branch
-(`serena/memory-git-sync-*`), reuses one open batched PR, verifies pushes with
+in the shared checkout with path-limited commits, three-way-merges the local memory state into a fresh upstream worktree branch
+without clobbering upstream memory changes (`serena/memory-git-sync-*`), reuses one open batched PR, verifies pushes with
 `git ls-remote`, and arms squash auto-merge pinned to the verified head.
-Memory deletions and plaintext-secret scanner findings are hard stops.
+Memory deletions, plaintext-secret scanner findings, and conflicting simultaneous edits of the same memory region are hard stops.
 Non-memory dirty paths are logged and left untouched by propagation, while
 reconciliation still requires a clean tree; the lane never pushes master and
 never deletes memories.
