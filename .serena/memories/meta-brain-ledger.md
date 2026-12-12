@@ -1064,3 +1064,17 @@ topics=cloudless-alerts prio=4 window 12-12 15:28..12-12 15:28 sample: Docker WS
 first_seen: 2026-12-12T13:30:36Z
 last_reported: -
 
+
+## Leftover-sweep delta 2026-12-12T14:30Z
+
+- comment-autoreply credential_expired: CLOSED stale — sweep succeeds clean (15:32 run rc-ok, zero errors), ALL linkedin/facebook/instagram rows active with tokens valid into 2027. The 12:26Z escalation was the tail of the morning validator/deploy noise.
+- devapp_channel_actions + datalake_reward_sweep infra_alerts: CLOSED stale — all 7 datalake/devapp tasks verified REGISTERED in live workers (reports+default nodes) via celery control inspect; the 'task not registered' RCA was deploy-window image drift, healed by the PR #3711-era recreates. No recurrence in 2h of logs.
+- PR #3672: merged 11:39Z (community moderation) — conveyor item done.
+- eng-brain credential_expired: CLOSED upstream — eng-brain issue #3669 resolved by its own lane; treaty respected, no re-delegation.
+- worker-health redis-connection incident (recurrence 26): correlated with the flap/restart waves — Redis connections die when containers mass-restart under host RAM pressure. Mesh-owned; structural fix is the host RAM lane, not app code.
+- bec95b1c subagent (comment-autoreply+devapp investigation) vanished without report — items re-verified inline instead, both stale. Orchestration note: subagent completion notifications can be lost; re-probe state rather than assume failure.
+- DELEGATED: DevOptimizer --selftest hang (0d102da3); continuwuity appservice-ping restart loop (dce24aa9). Harvest on completion.
+
+## Harvest 2026-12-12T15:05Z — continuwuity OOM loop FIXED
+
+- continuwuity restart loop: root-caused conclusively — upstream cache defaults scale per-core (db_cache 128+64×8=640MB on this 8-core host) inside mem_limit 384m → silent cgroup-OOM SIGKILL every ~10min at cache-fill. Zero panics in 11k log lines; OOMKilled=false masked by mass-wave SIGTERMs. Fix in PR #3742 (db_cache 96/write 32/modifier 0.5, fits 384m), auto-merge armed, cherry-picked onto clean branch via worktree since the main checkout rides other agents' unpushed commits. Mesh action post-merge: recreate continuwuity. Secondary findings for future triage: corrupt room !wCe4b4y3_IjYcnn-Gvh3Z3pPE19hMQs6ibAgZZWiQcE hammered by facebookbot; mautrix-meta crash-loops ~30s when homeserver unreachable. Verification lane: docker stats plateau <384MiB + no silent log gaps over 24h.
