@@ -248,6 +248,9 @@ async def act(action, db) -> dict:
     if action.action == "comment":
         # Only community replies to our own media are auto-acted — outbound
         # comments on other people's posts stay on the phone-ADB lane.
+        md = getattr(action, "meta_data", None) or {}
+        if not md.get("reply_to_comment"):
+            return {"error": "ig: comment not auto-acted", "skip": True}
         return await _api_comment_reply(action, db)
     if action.action not in ("like", "repost"):
         return {"error": f"ig: {action.action} not auto-acted", "skip": True}
