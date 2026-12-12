@@ -65,6 +65,40 @@ rebase per pr-landing-ops, never blind `--ours`/`--theirs`), actionable
 CI failures (read the log, fix on branch), PRs mid-review by other
 agents (comment, don't rebuild).
 
+## Stale-snapshot deletions (dominant failure mode, 2026-12-12)
+
+Lanes that merge a **stale local master** into a PR branch produce heads
+where files that landed on master minutes earlier appear as `D`
+deletions vs current `origin/master` — observed 14 files on #3631, 12 on
+#3632 and #3642, and one predated memory file on six docs PRs in a
+single burst (#3649–3657, #3625). If merged, those heads silently revert
+other lanes' work.
+
+Detect before anything else:
+
+```bash
+git fetch origin master pull/<N>/head
+git diff origin/master..FETCH_HEAD --name-status | grep '^D'
+```
+
+Fix that has worked every time (≈12 merges, zero conflicts — git unions
+the missing files back):
+
+```bash
+git worktree add /tmp/wt-<N> --detach && cd /tmp/wt-<N>
+git reset --hard FETCH_HEAD && git merge origin/master --no-edit
+git diff origin/master..HEAD --name-status | grep -c '^D'   # must be 0
+git push origin HEAD:refs/heads/<headRefName>
+```
+
+- A merge into a docs-only PR pulls code-file changes into its diff, so
+  the `changes` filter fires the full integration-test suite (~15 min).
+  Expected — not a wedge.
+- Non-fast-forward rejects mean a lane pushed mid-merge: refetch the PR
+  head and repeat on top. Check `gh pr view <N> --json state` first —
+  lanes close-and-reland PRs (#3631→#3632, #3642); never push to a
+  closed PR's dead head.
+
 ## Multi-lane collision traps
 
 - Parallel agent lanes share `~/cu130-slim` and can switch branches
@@ -82,3 +116,4 @@ agents (comment, don't rebuild).
 | Date | Change |
 |---|---|
 | 2026-12-12 | Treadmill root cause identified + fixed (PR #3645): conditional update-branch, zombie reaper; initial version of this document |
+| 2026-12-12 | Stale-snapshot deletions documented after an 11-PR burst — detect `^D` vs origin/master, fix = merge origin/master into the PR head |
