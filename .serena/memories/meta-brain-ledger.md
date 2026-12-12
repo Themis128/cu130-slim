@@ -1031,3 +1031,36 @@ ops-agent escalated: [critical] cloudless
 first_seen: 2026-12-12T13:00:24Z
 last_reported: -
 
+
+## Delegation harvest 2026-12-12T14:10Z
+
+- dispatch_engagements MissingGreenlet: DELEGATED+FIXED in PR #3729 (auto-merge armed). Root cause was NOT the guessed lazy-load/expire_on_commit gap — the real chain: LinkedIn sidecar DNS failure → per-row httpx handler calls `db.rollback()` → rollback expires ALL ORM objects unconditionally (expire_on_commit=False covers commit only) → next line read `r.meta_data` off the expired object → implicit refresh outside the greenlet bridge → crash, whole sweep died every pass, starving all platforms. Fix: snapshot attrs into plain locals pre-rollback in both handlers. Regression tests reproduce via real aiosqlite rollback (fake-DB fixtures structurally can't); 210 existing tests pass. Deploy note: needs backend image build + social-worker-default recreate post-merge.
+### notify-telegram-channel-container-restart-loop-eng-brai-1212 — state: actionable
+source: notify-ingest | surface: incidents | lane: manual-triage
+ops-agent escalated: [critical] cloudless
+[2026-12-12 13:08] telegram-channel/container_restart_loop on eng-brain sev=critical — ops-agent RCA exhausted, needs brain-level delegation. Route hint: unrouted — inspect manually
+first_seen: 2026-12-12T13:30:36Z
+last_reported: -
+
+### notify-ntfy-ops-cloudless-mass-restart-watch-wave-detec-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: manual-triage
+ntfy open cluster: [ops] cloudless [mass-restart-watch] wave detected — 5 containers (re)started together ~<n (x1)
+topics=cloudless-alerts prio=4 window 12-12 08:30..12-12 08:30 sample: [mass-restart-watch] wave detected — 5 containers (re)started together ~06:18:00 UTC: celery-beat, n8n, social-worker-default, social-worker-messenger, social-w
+first_seen: 2026-12-12T13:30:36Z
+last_reported: -
+
+### notify-ntfy-ops-diskguard-disk-warning-c-n-used-n-free-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: windows-host-ops + omv-disk-ops
+ntfy open cluster: [ops] diskguard ⚠️ DISK WARNING C: <n> used (<n> free) Top: Docker(VHDX) <n>, Downloads <n (x1)
+topics=cloudless-alerts prio=4 window 12-12 15:02..12-12 15:02 sample: ⚠️ DISK WARNING C: 91.1% used (65.5GB free)
+Top: Docker(VHDX) 202GB, Downloads 9GB, Packages 5GB, devin 3GB
+first_seen: 2026-12-12T13:30:36Z
+last_reported: -
+
+### notify-ntfy-ops-docker-wsl-watch-docker-wsl-integration-1212 — state: actionable
+source: notify-ingest | surface: ntfy | lane: docker-engine-ops + wsl-docker-doctor
+ntfy open cluster: [ops] docker-wsl-watch Docker WSL integration OK again: Ubuntu-<n>.<n> can reach Docker De (x1)
+topics=cloudless-alerts prio=4 window 12-12 15:28..12-12 15:28 sample: Docker WSL integration OK again: Ubuntu-24.04 can reach Docker Desktop (was VsockDegraded).
+first_seen: 2026-12-12T13:30:36Z
+last_reported: -
+
