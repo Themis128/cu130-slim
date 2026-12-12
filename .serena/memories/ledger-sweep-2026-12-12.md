@@ -52,3 +52,10 @@ Fresh watcher/state evidence for every open `mem:meta-brain-ledger` item.
   @23:18Z) — caught concurrent WSL-side agent writes incl. a
   `meta-brain-ledger` conflict resolved wsl-newer; content verified
   intact both sides post-sync. schtasks firing on schedule.
+
+## Meta-brain tick 2026-12-12T06:50Z harvest
+- INSTAGRAM_TOTP_SECRET_T_BALTZAKIS drift repaired: store hash f0ba18f06a20 canonical (server-verified enrollment), root+standalone mirrors resynced via cred_audit.py --fix-mirror; full audit 38 keys / 0 diverged.
+- Meta validator false positives fixed in PR #3679 (fix/meta-validator-probes): token refresh probes fields=id only, only Graph code 190 = expiry, unified_login/fb_onboarding route to graph.facebook.com, business_login to graph.instagram.com; account_status_reconcile healed facebook/Themistoklis 9355ed63 to active; stale reconnect metadata clears when the fixed refresh lane deploys. CAUTION: old code in live containers until merge+deploy — one more false-positive wave possible.
+- media-heal x16 ntfy cluster root cause: workforce-audit escalation SQL counted media_heal_alerted posts forever (4/5 already archived); fixed in PR #3678 (filter status IN failed/suppressed). Post 339c8d68 genuinely stuck — anonymous-client EUR-claim copy is media-undepictable AND sanitizer-blocked; owner kill-or-rewrite decision staged in ledger as human-gate.
+- X token expiry sweep alerts are refresh-lane timing noise: live x_tool validate inside social-api resolves @TBaltzakis fine minutes after the sweep fires.
+- devoptimizer docker-port-forward probe false-positives on 9390: social-metrics publishes it and WSL ss shows LISTEN; the probe's Windows-side check does not see Docker Desktop NAT correctly.
