@@ -13,6 +13,7 @@ import asyncio
 import logging
 import os
 import random
+import time
 import urllib.parse
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -126,8 +127,15 @@ async def probe_object(
 
     delays = (0.4, 0.9) if retry_unavailable else ()
     for attempt in range(len(delays) + 1):
+        started = time.monotonic()
         probe = await once()
+        elapsed = time.monotonic() - started
         if probe.status != "unavailable" or attempt >= len(delays):
+            return probe
+        if elapsed >= 5.0:
+            # A wedged backend already consumed the useful retry budget;
+            # repeating a 30s head timeout per backend would multiply sweep
+            # latency without meaningfully improving transient-error recovery.
             return probe
         await asyncio.sleep(delays[attempt] + random.uniform(0, 0.2))
     return probe  # unreachable; keeps type-checkers honest
