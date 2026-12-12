@@ -60,12 +60,14 @@ routine patching:
   shares `/tmp/docker-backend-maintenance.lock` with the 03:20 backend restart
   so the two cannot collide. It verifies the engine afterward and alerts on
   failure; it does not force a WSL shutdown.
-- WSL stable: the same script compares `wsl.exe --version` with the latest
-  stable microsoft/WSL GitHub release and runs the documented
-  `wsl.exe --update --web-download` only when stable is ahead. It deliberately
-  does not downgrade a newer pre-release (currently 3.1.x while stable is
-  3.0.x). Kernel activation happens on the next VM launch, normally the
-  existing Sunday `WSL-Weekly-Bounce`.
+- WSL: the same script compares `wsl.exe --version` with microsoft/WSL
+  GitHub releases. Stable installs use only the documented
+  `wsl.exe --update --web-download`. Because this host is already ahead of
+  stable on the 3.1.x prerelease lane (adopted for the heavier VMBus fixes),
+  the script keeps THAT lane current with `wsl.exe --update --pre-release`
+  after a 48h public soak; it never moves a stable install onto prerelease
+  and never downgrades prerelease to stable. Kernel activation happens on
+  the next VM launch, normally the existing Sunday `WSL-Weekly-Bounce`.
 - Docker's `AutoDownloadUpdates` only downloads in the background; it is not
   an apply/restart mechanism and is not relied on.
 
